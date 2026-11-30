@@ -1054,7 +1054,7 @@ if (!function_exists('get_booking_received_and_settlement')) {
             ];
         }
 
-        // Loss-making (scaled): net shares are proportional to amount paid by customer (same ratio as full booking).
+        // Loss-making (scaled): final share = full-booking share minus that side’s loss (company final may be negative).
         if ($booking instanceof Booking) {
             $outcomeMain = trim((string) ($booking->settlement_outcome ?? ''));
             if ($outcomeMain === BookingFinancialSettlementService::OUTCOME_SCALED_TO_PAYMENTS) {
@@ -1062,12 +1062,12 @@ if (!function_exists('get_booking_received_and_settlement')) {
                 $cfg = is_array($booking->settlement_config) ? $booking->settlement_config : [];
                 $gt = get_booking_total_amount($booking);
                 $paidMain = $svc->totalPaidForMainBooking($booking);
-                [$customerPaid, , , ] = $svc->resolveScaledLossBreakdown($booking, $cfg, $gt, $paidMain);
-                [$companyShare, $providerShare] = $svc->scaledNetSharesFromCustomerPaid(
-                    $gt,
-                    $customerPaid,
+                [, , $lossCompany, $lossProvider] = $svc->resolveScaledLossBreakdown($booking, $cfg, $gt, $paidMain);
+                [$companyShare, $providerShare] = $svc->scaledNetSharesAfterLoss(
                     $companyShare,
-                    $providerShare
+                    $providerShare,
+                    $lossCompany,
+                    $lossProvider
                 );
             }
         }

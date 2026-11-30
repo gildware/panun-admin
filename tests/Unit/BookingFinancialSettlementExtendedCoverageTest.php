@@ -257,12 +257,12 @@ class BookingFinancialSettlementExtendedCoverageTest extends TestCase
         $this->assertSame(0.0, $preview['amount_to_collect_from_customer']);
     }
 
-    public function test_scaled_net_shares_are_proportional_to_customer_paid_not_gross_minus_loss(): void
+    public function test_scaled_net_shares_are_full_booking_share_minus_each_sides_loss(): void
     {
-        [$netCo, $netPr] = $this->service->scaledNetSharesFromCustomerPaid(1000.0, 600.0, 300.0, 700.0);
+        [$netCo, $netPr] = $this->service->scaledNetSharesAfterLoss(1810.0, 16290.0, 3000.0, 0.0);
 
-        $this->assertSame(180.0, $netCo);
-        $this->assertSame(420.0, $netPr);
+        $this->assertSame(-1190.0, $netCo);
+        $this->assertSame(16290.0, $netPr);
 
         $b = $this->memoryBooking();
         $b->settlement_outcome = BookingFinancialSettlementService::OUTCOME_SCALED_TO_PAYMENTS;
@@ -278,7 +278,7 @@ class BookingFinancialSettlementExtendedCoverageTest extends TestCase
         $details = $this->service->calculateAdminCommissionDetails($b, $b->provider_id);
         $grossCo = (float) $details['adminCommissionWithoutCost'];
         $grossPr = round(1000.0 - $grossCo, 2);
-        [$expectedCo, $expectedPr] = $this->service->scaledNetSharesFromCustomerPaid(1000.0, 600.0, $grossCo, $grossPr);
+        [$expectedCo, $expectedPr] = $this->service->scaledNetSharesAfterLoss($grossCo, $grossPr, 200.0, 200.0);
 
         $preview = $this->service->buildPreview($b);
         $settlement = get_booking_received_and_settlement($b);
@@ -287,7 +287,8 @@ class BookingFinancialSettlementExtendedCoverageTest extends TestCase
         $this->assertSame($expectedPr, $preview['scaled_net_provider_share']);
         $this->assertSame($expectedCo, $settlement['company_share']);
         $this->assertSame($expectedPr, $settlement['provider_share']);
-        $this->assertNotSame(round($grossCo - 200.0, 2), $preview['scaled_net_company_share']);
+        $this->assertSame(round($grossCo - 200.0, 2), $preview['scaled_net_company_share']);
+        $this->assertSame(600.0, round($expectedCo + $expectedPr, 2));
     }
 
     public function test_build_preview_scaled_reflects_additional_partials_beyond_saved_scaled_customer_paid(): void
