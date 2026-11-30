@@ -533,7 +533,7 @@ class BookingFinancialSettlementService
             [$sx, $sLoss, $sy, $sz] = $this->resolveScaledLossBreakdown($booking, $config, $grandTotal, $paid);
             $commissionWo = (float) $details['adminCommissionWithoutCost'];
             $providerGross = round(max(0.0, $grandTotal - $commissionWo), 2);
-            [$netCompany, $netProvider] = $this->scaledNetSharesFromCustomerPaid($grandTotal, $sx, $commissionWo, $providerGross);
+            [$netCompany, $netProvider] = $this->scaledNetSharesAfterLoss($commissionWo, $providerGross, $sy, $sz);
             $scaledLossBlock = [
                 'scaled_loss_mode' => true,
                 'scaled_total_booking_amount' => round($grandTotal, 2),
@@ -708,33 +708,20 @@ class BookingFinancialSettlementService
     }
 
     /**
-     * Loss-making (scaled): net company/provider shares from amount paid by customer, using the same
-     * company vs provider ratio as on the full booking total (not gross minus loss allocation).
+     * Loss-making (scaled): final shares are the full-booking split minus each side’s loss.
+     * Company final can be negative when the company bears more loss than its commission.
+     * Cash settlement then pays the gap between these finals and cash already held.
      *
      * @return array{0: float, 1: float} [net_company_share, net_provider_share]
      */
-    public function scaledNetSharesFromCustomerPaid(
-        float $grandTotal,
-        float $customerPaidCapped,
+    public function scaledNetSharesAfterLoss(
         float $grossCompanyCommission,
-        float $grossProviderShare
+        float $grossProviderShare,
+        float $companyLoss,
+        float $providerLoss
     ): array {
-        $grandTotal = round(max(0.0, $grandTotal), 2);
-        $customerPaid = round(max(0.0, min($grandTotal, $customerPaidCapped)), 2);
-        $grossCompany = round(max(0.0, $grossCompanyCommission), 2);
-        $grossProvider = round(max(0.0, $grossProviderShare), 2);
-
-        if ($customerPaid <= 0.009 || $grandTotal <= 0.009) {
-            return [0.0, 0.0];
-        }
-
-        $grossSum = round($grossCompany + $grossProvider, 2);
-        if ($grossSum <= 0.009) {
-            return [0.0, $customerPaid];
-        }
-
-        $netCompany = round($customerPaid * ($grossCompany / $grossSum), 2);
-        $netProvider = round($customerPaid - $netCompany, 2);
+        $netCompany = round($grossCompanyCommission - max(0.0, $companyLoss), 2);
+        $netProvider = round($grossProviderShare - max(0.0, $providerLoss), 2);
 
         return [$netCompany, $netProvider];
     }
