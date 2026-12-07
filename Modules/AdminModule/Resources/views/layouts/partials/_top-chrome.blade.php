@@ -43,6 +43,16 @@
     @endif
     <div class="top-utility-bar">
         <div class="top-utility-brand-wrap">
+            <button type="button"
+                    id="top-nav-mobile-toggle"
+                    class="top-nav-mobile-toggle"
+                    aria-expanded="false"
+                    aria-controls="top-nav-bar"
+                    title="{{ translate('menu') }}"
+                    aria-label="{{ translate('menu') }}">
+                <span class="material-icons top-nav-mobile-toggle-icon top-nav-mobile-toggle-icon--open" aria-hidden="true">menu</span>
+                <span class="material-icons top-nav-mobile-toggle-icon top-nav-mobile-toggle-icon--close" aria-hidden="true">close</span>
+            </button>
             <a href="{{ route('admin.dashboard') }}" class="top-utility-brand">
                 <img class="top-utility-brand-logo js-nav-img-fallback"
                      src="{{ $logo }}"
@@ -204,7 +214,7 @@
         </div>
     </div>
 
-    <nav class="top-nav-bar">
+    <nav class="top-nav-bar" id="top-nav-bar">
         <div class="top-nav-shell">
             <div class="top-nav-scroll">
                 @include('adminmodule::layouts.partials._top-nav-menu')

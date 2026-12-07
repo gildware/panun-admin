@@ -21,12 +21,12 @@
                        aria-label="{{ translate('Select_call') }}">
             </td>
         @endif
-        <td data-col="time">
+        <td data-col="time" data-label="{{ translate('Time') }}">
             <a href="{{ route('admin.calls.show', $call) }}">
                 {{ $call->formatIst('started_at') }}
             </a>
         </td>
-        <td data-col="direction">
+        <td data-col="direction" data-label="{{ translate('Direction') }}">
             @if($call->direction === 'INBOUND')
                 <span class="call-pill call-pill--in">
                     <span class="material-icons">call_received</span>
@@ -41,9 +41,9 @@
                 {{ $call->directionLabel() }}
             @endif
         </td>
-        <td data-col="phone" title="{{ $call->customer_phone }}">{{ $call->customer_phone ?: '—' }}</td>
-        <td data-col="employee" title="{{ $call->staff_name }}">{{ $call->staff_name ?: '—' }}</td>
-        <td class="calls-result-cell" data-col="result">
+        <td data-col="phone" data-label="{{ translate('Phone') }}" title="{{ $call->customer_phone }}">{{ $call->customer_phone ?: '—' }}</td>
+        <td data-col="employee" data-label="{{ translate('Employee') }}" title="{{ $call->staff_name }}" @class(['calls-mobile-empty' => blank($call->staff_name)])>{{ $call->staff_name ?: '—' }}</td>
+        <td class="calls-result-cell" data-col="result" data-label="{{ translate('Result') }}">
             @php
                 $outcome = $call->outcome ?: 'unknown';
                 if ($outcome === 'missed' && $call->direction === 'OUTBOUND') {
@@ -82,8 +82,8 @@
                 @endif
             </span>
         </td>
-        <td data-col="duration">{{ $call->durationLabel() }}</td>
-        <td data-col="recording">
+        <td data-col="duration" data-label="{{ translate('Duration') }}">{{ $call->durationLabel() }}</td>
+        <td data-col="recording" data-label="{{ translate('Recording') }}" @class(['calls-mobile-empty' => ! $call->hasRecording() && ! $call->summary_text])>
             @if($call->hasRecording())
                 <button type="button"
                         class="call-pill call-pill--rec calls-play-recording"
@@ -100,7 +100,7 @@
                 —
             @endif
         </td>
-        <td data-col="party">
+        <td data-col="party" data-label="{{ translate('Customer_or_Provider') }}" @class(['calls-mobile-empty' => ! $call->provider && ! $call->customer])>
             @php
                 $partyProvider = trim((string) ($call->provider->company_name ?? $call->provider->contact_person_name ?? ''));
                 $partyCustomer = trim((string) (($call->customer->first_name ?? '').' '.($call->customer->last_name ?? '')));
@@ -113,14 +113,14 @@
                 <span class="text-muted">—</span>
             @endif
         </td>
-        <td class="calls-lead-cell" data-col="lead">
+        <td @class(['calls-lead-cell', 'calls-mobile-empty' => ! $call->lead]) data-col="lead" data-label="{{ translate('Lead') }}">
             @include('leadmanagement::admin.calls._lead_cell', [
                 'call' => $call,
                 'openBookings' => $bookingChoices[$call->id] ?? collect(),
                 'rowsOnly' => $rowsOnly ?? false,
             ])
         </td>
-        <td class="calls-booking-cell" data-col="booking">
+        <td @class(['calls-booking-cell', 'calls-mobile-empty' => ! $call->booking]) data-col="booking" data-label="{{ translate('Booking') }}">
             @if($call->booking)
                 @php $bookingStatus = (string) ($call->booking->booking_status ?: 'pending'); @endphp
                 <a class="booking-chip booking-chip--{{ $bookingStatus }}" href="{{ route('admin.booking.details', [$call->booking_id, 'web_page' => 'details']) }}">
@@ -131,7 +131,7 @@
                 <span class="text-muted">—</span>
             @endif
         </td>
-        <td class="calls-actions-cell" data-col="actions">
+        <td class="calls-actions-cell" data-col="actions" data-label="{{ translate('Actions') }}">
             <div class="calls-actions-stack">
             @if($showingDeleted)
                 <div class="calls-actions-primary">

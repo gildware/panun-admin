@@ -97,6 +97,58 @@
         syncChromeExpandedState();
     }
 
+    var mobileNavQuery = window.matchMedia('(max-width: 767px)');
+
+    function isMobileNav() {
+        return mobileNavQuery.matches;
+    }
+
+    function setMobileNavOpen(open) {
+        document.body.classList.toggle('top-nav-mobile-open', !!open);
+
+        var toggle = document.getElementById('top-nav-mobile-toggle');
+        if (toggle) {
+            toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+            var label = toggle.getAttribute('title') || 'Menu';
+            toggle.setAttribute('aria-label', open ? 'Close ' + label : label);
+        }
+
+        if (!open) {
+            closeDropdowns();
+            return;
+        }
+
+        var active = document.querySelector('.top-nav-bar .top-nav-trigger.is-active, .top-nav-bar .top-nav-trigger.active-menu');
+        var item = active ? active.closest('.top-nav-item') : null;
+        if (item && item.querySelector('.top-nav-dropdown')) {
+            closeDropdowns();
+            item.classList.add('is-open');
+            resetDropdownPosition(item.querySelector('.top-nav-dropdown'));
+        }
+    }
+
+    function bindMobileNav() {
+        var toggle = document.getElementById('top-nav-mobile-toggle');
+        if (!toggle || toggle.dataset.mobileNavBound === '1') {
+            return;
+        }
+
+        toggle.dataset.mobileNavBound = '1';
+        toggle.addEventListener('click', function (event) {
+            event.preventDefault();
+            event.stopPropagation();
+            setMobileNavOpen(!document.body.classList.contains('top-nav-mobile-open'));
+        });
+
+        if (typeof mobileNavQuery.addEventListener === 'function') {
+            mobileNavQuery.addEventListener('change', function () {
+                if (!isMobileNav()) {
+                    setMobileNavOpen(false);
+                }
+            });
+        }
+    }
+
     function onDocumentScroll(event) {
         var target = event.target;
         if (target && target.nodeType === 1 && target.closest('.top-nav-dropdown')) {
@@ -160,6 +212,7 @@
         }
 
         if (hidden) {
+            setMobileNavOpen(false);
             closeDropdowns();
             disposeChromeBootstrapDropdowns();
             document.body.classList.remove('top-chrome-expanded');
@@ -297,6 +350,7 @@
         bindChromeAutoHide();
         bindChromeModeToggle();
         bindChromeVisibilityToggle();
+        bindMobileNav();
 
         document.addEventListener('click', function (e) {
             if (!document.body.classList.contains('nav-top')) {
@@ -323,21 +377,39 @@
                     closeDropdowns();
                     if (willOpen) {
                         item.classList.add('is-open');
-                        positionDropdown(item);
+                        if (isMobileNav()) {
+                            resetDropdownPosition(item.querySelector('.top-nav-dropdown'));
+                        } else {
+                            positionDropdown(item);
+                        }
                     }
                     syncChromeExpandedState();
                     return;
                 }
+
+                if (isMobileNav() && trigger.tagName === 'A') {
+                    setMobileNavOpen(false);
+                }
+            }
+
+            if (isMobileNav() && e.target.closest('.top-nav-dropdown a, .top-group-subnav a')) {
+                setMobileNavOpen(false);
             }
 
             if (!e.target.closest('.top-chrome')) {
                 closeDropdowns();
+                if (document.body.classList.contains('top-nav-mobile-open')) {
+                    setMobileNavOpen(false);
+                }
             }
         });
 
         document.addEventListener('keydown', function (e) {
             if (e.key === 'Escape') {
                 closeDropdowns();
+                if (document.body.classList.contains('top-nav-mobile-open')) {
+                    setMobileNavOpen(false);
+                }
             }
         });
 
@@ -359,12 +431,14 @@
 
     document.addEventListener('admin:chrome-updated', function () {
         closeDropdowns();
+        setMobileNavOpen(false);
         disposeChromeBootstrapDropdowns();
         cleanupStaleAdminOverlays();
         bindNavImageFallbacks(document.querySelector('.top-chrome'));
         bindChromeAutoHide();
         bindChromeModeToggle();
         bindChromeVisibilityToggle();
+        bindMobileNav();
         applyChromeVisibility(isChromeHidden());
         syncChromeExpandedState();
     });
