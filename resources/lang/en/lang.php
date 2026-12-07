@@ -11940,4 +11940,5 @@ _Message' => 'Customer notification for provider bid offer
   'Read_more' => 'Read more',
   'Show_less' => 'Show less',
   'Next_follow_up_reason_is_required' => 'Next follow up reason is required',
+  'No_notes_yet' => 'No notes yet',
 );

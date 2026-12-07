@@ -27,6 +27,9 @@
         .calls-list-scroll { max-height: calc(100dvh - 16.5rem); overflow-x: hidden; overflow-y: auto; }
         .calls-list-table thead th { position: sticky; top: 0; z-index: 2; background: #fff; box-shadow: inset 0 -1px 0 #e5e7eb; }
         .calls-list-table { width: 100%; max-width: 100%; table-layout: fixed; font-size: 0.75rem; border-collapse: separate; border-spacing: 0; --bs-table-striped-bg: #f3f5f8; --bs-table-hover-bg: #e7eef6; }
+        .calls-list-table td.calls-mobile-break,
+        .calls-list-table td.calls-card-line,
+        .calls-card-only { display: none; }
         .calls-select-cell { width: 32px; text-align: center; overflow: visible !important; text-overflow: clip !important; }
         .calls-select-cell .form-check-input { margin: 0; cursor: pointer; }
         .calls-bulk-bar {
@@ -351,20 +354,22 @@
             }
             .calls-list-table colgroup,
             .calls-list-table thead { display: none; }
-            .calls-list-table tbody { display: flex; flex-direction: column; gap: 0.5rem; padding: 0.5rem; }
+            .calls-list-table tbody { display: flex; flex-direction: column; gap: 0.65rem; padding: 0.5rem; }
             .calls-list-table tbody tr {
+                position: relative;
                 display: flex;
                 flex-wrap: wrap;
+                gap: 0.4rem 0.45rem;
                 align-items: center;
-                gap: 0.12rem 0.35rem;
                 margin: 0;
-                padding: 0.7rem 0.8rem 0;
-                border: 1px solid #e5e7eb;
-                border-radius: 0.75rem;
+                padding: 0.75rem 0.8rem 0.65rem;
+                border: 1px solid #e6e8ee;
+                border-radius: 1rem;
                 background: #fff;
-                box-shadow: 0 1px 2px rgba(16, 24, 40, 0.04);
+                box-shadow: inset 4px 0 0 #e5e7eb, 0 1px 2px rgba(16, 24, 40, 0.05);
                 overflow: hidden;
             }
+            .calls-list-table tbody tr:has(.calls-select-cell) { padding-left: 2.15rem; }
             .calls-list-table.table-striped > tbody > tr > * { --bs-table-bg-type: transparent; background-color: transparent; }
             .calls-list-table.table > tbody > tr > td {
                 display: flex;
@@ -386,94 +391,156 @@
                 color: #4b5563;
             }
             .calls-list-table.table > tbody > tr > td::before { content: none; }
-            .calls-list-table td.calls-mobile-empty { display: none !important; }
-            .calls-list-table td.calls-select-cell { order: 1; flex: 0 0 auto; align-self: center; overflow: visible !important; }
-            .calls-list-table td[data-col="time"] { order: 2; flex: 1 1 auto; color: #6b7280; font-size: 0.75rem; font-weight: 600; }
-            .calls-list-table td[data-col="time"] a { color: inherit; text-decoration: none; }
-            .calls-list-table td[data-col="phone"] { order: 3; flex: 1 0 100%; margin-top: 0.15rem; color: #111827; font-size: 1rem; font-weight: 700; letter-spacing: -0.01em; }
-            .calls-list-table td[data-col="direction"] { order: 4; overflow: visible !important; }
+            .calls-list-table td.calls-mobile-empty,
+            .calls-list-table td.calls-mobile-break,
+            .calls-list-table td[data-col="duration"],
+            .calls-list-table td[data-col="employee"],
+            .calls-desktop-only { display: none !important; }
+            .calls-card-only { display: inline-flex !important; align-items: center; gap: 0.2rem; }
+            .calls-list-table td.calls-select-cell { position: absolute; top: 0.85rem; left: 0.7rem; width: auto !important; overflow: visible !important; }
+            .calls-list-table td.calls-select-cell .form-check-input { margin: 0; }
+            .calls-list-table.table > tbody > tr > td[data-col="direction"] { order: 1; flex: 0 0 auto; min-width: max-content !important; overflow: visible !important; white-space: nowrap !important; text-overflow: clip !important; }
             .calls-list-table td[data-col="direction"] .call-pill {
                 background: transparent !important;
-                color: #4b5563 !important;
                 padding: 0 !important;
                 border-radius: 0;
-                font-size: 0.75rem;
-                font-weight: 500;
-                gap: 0.15rem;
+                color: #111827 !important;
+                font-size: 0.95rem;
+                font-weight: 700;
+                gap: 0.3rem;
             }
-            .calls-list-table td[data-col="direction"] .material-icons { font-size: 15px; color: #6b7280; }
-            .calls-list-table td[data-col="duration"] { order: 5; font-variant-numeric: tabular-nums; }
-            .calls-list-table td[data-col="duration"]::before,
-            .calls-list-table td[data-col="employee"]::before { content: "·"; margin-right: 0.3rem; color: #9ca3af; }
-            .calls-list-table td[data-col="employee"] { order: 6; flex: 1 1 auto; }
-            .calls-list-table td[data-col="recording"] { order: 7; margin-left: auto; overflow: visible !important; }
-            .calls-list-table td[data-col="result"] {
-                order: 8;
-                flex: 1 0 100%;
-                max-width: none;
-                margin: 0.2rem 0 0;
+            .calls-list-table td[data-col="direction"] .call-pill--in .material-icons { color: #ef4444; font-size: 18px; }
+            .calls-list-table td[data-col="direction"] .call-pill--out .material-icons { color: #16a34a; font-size: 18px; }
+            .calls-list-table.table > tbody > tr > td[data-col="result"] {
+                order: 2;
+                flex: 1 1 auto;
+                justify-content: flex-end;
+                align-self: center;
+                flex-wrap: wrap;
+                margin-left: auto;
+                gap: 0.3rem;
                 overflow: visible !important;
                 white-space: normal !important;
+                text-overflow: clip !important;
             }
+            .calls-list-table.table > tbody > tr > td[data-col="time"] {
+                order: 3;
+                flex: 1 0 100%;
+                gap: 0.3rem;
+                min-width: 0;
+                overflow: visible !important;
+                white-space: nowrap !important;
+                text-overflow: clip !important;
+                color: #6b7280;
+                font-size: 0.75rem;
+                font-weight: 500;
+            }
+            .calls-list-table td[data-col="time"] a { color: inherit; text-decoration: none; }
+            .calls-card-meta-icon { font-size: 14px; color: #9ca3af; }
+            .calls-list-table td[data-col="phone"] {
+                order: 4;
+                flex: 1 0 100%;
+                gap: 0.45rem;
+                min-width: 0;
+                margin-top: 0.15rem;
+                color: #111827;
+                font-size: 0.95rem;
+                font-weight: 700;
+            }
+            .calls-card-avatar { width: 1.7rem; height: 1.7rem; border-radius: 999px; background: #f3f4f6; color: #6b7280; justify-content: center; }
+            .calls-card-avatar .material-icons { font-size: 16px; }
+            .calls-copy-phone { display: inline-flex; padding: 0; border: 0; background: transparent; color: #9ca3af; }
+            .calls-copy-phone .material-icons { font-size: 15px; }
+            .calls-list-table.table > tbody > tr > td[data-col="recording"] { order: 5; flex: 1 0 100%; overflow: visible !important; white-space: normal !important; text-overflow: clip !important; color: #9ca3af; }
+            .calls-card-notes { gap: 0.35rem; font-size: 0.8rem; font-weight: 500; }
+            .calls-card-notes .material-icons { font-size: 16px; }
+            .calls-list-table td[data-col="recording"] .calls-play-recording,
+            .calls-list-table td[data-col="recording"] .call-pill--note {
+                display: inline-flex;
+                align-items: center;
+                gap: 0.35rem;
+                max-width: 100%;
+                padding: 0.28rem 0.7rem;
+                border: 0;
+                border-radius: 999px;
+                background: #eff6ff !important;
+                color: #2563eb !important;
+                font-size: 0.75rem;
+                font-weight: 600;
+            }
+            .calls-list-table td[data-col="recording"] .material-icons { font-size: 16px; }
+            .calls-list-table td.calls-card-line {
+                display: flex !important;
+                order: 6;
+                flex: 1 0 100%;
+                gap: 0.85rem;
+                color: #6b7280;
+                font-size: 0.75rem;
+            }
+            .calls-list-table td.calls-card-line .material-icons { font-size: 14px; color: #9ca3af; margin-right: 0.2rem; }
+            .calls-card-more { width: 1.6rem; height: 1.6rem; border-radius: 999px; color: #9ca3af; justify-content: center; text-decoration: none; }
+            .calls-card-more .material-icons { font-size: 18px; }
             .calls-list-table td[data-col="party"],
             .calls-list-table td[data-col="lead"],
-            .calls-list-table td[data-col="booking"] { flex: 1 0 100%; margin-top: 0.15rem; overflow: visible !important; }
-            .calls-list-table td[data-col="party"] { order: 9; }
-            .calls-list-table td[data-col="lead"] { order: 10; }
-            .calls-list-table td[data-col="booking"] { order: 11; }
-            .calls-list-table td.calls-select-cell ~ td[data-col="phone"],
-            .calls-list-table td.calls-select-cell ~ td[data-col="direction"],
-            .calls-list-table td.calls-select-cell ~ td[data-col="result"],
-            .calls-list-table td.calls-select-cell ~ td[data-col="party"],
-            .calls-list-table td.calls-select-cell ~ td[data-col="lead"],
-            .calls-list-table td.calls-select-cell ~ td[data-col="booking"] { padding-left: 1.1rem !important; }
-            .calls-list-table td.calls-actions-cell {
-                order: 12;
-                display: flex !important;
-                justify-content: space-between;
-                align-items: center;
-                flex: 1 0 calc(100% + 1.6rem);
+            .calls-list-table td[data-col="booking"] { flex: 1 0 100%; overflow: visible !important; white-space: normal !important; }
+            .calls-list-table td[data-col="party"] { order: 7; }
+            .calls-list-table td[data-col="lead"] { order: 8; }
+            .calls-list-table td[data-col="booking"] { order: 9; }
+            .calls-list-table.table > tbody > tr > td.calls-actions-cell {
+                order: 10;
+                flex: 1 0 100%;
+                display: grid !important;
+                grid-template-columns: repeat(auto-fit, minmax(7.4rem, 1fr));
+                gap: 0.4rem;
                 width: auto !important;
-                margin: 0.55rem -0.8rem 0;
-                padding: 0 0.35rem !important;
-                border-top: 1px solid #e5e7eb !important;
-                background: #f9fafb !important;
-                overflow: hidden !important;
+                margin-top: 0.2rem;
+                padding: 0.15rem 0 0 !important;
+                border: 0 !important;
+                background: transparent !important;
+                overflow: visible !important;
                 white-space: normal !important;
             }
             .calls-list-table .calls-actions-stack,
             .calls-list-table .calls-actions-primary { display: contents; }
-            .calls-list-table td.calls-actions-cell form { display: flex; flex: 0 1 auto; margin: 0; }
+            .calls-list-table td.calls-actions-cell form { display: flex; margin: 0; min-width: 0; }
             .calls-list-table td.calls-actions-cell .btn {
-                flex: 0 1 auto;
-                width: auto;
-                min-height: 2.5rem;
+                display: inline-flex;
+                align-items: center;
+                justify-content: center;
+                gap: 0.25rem;
+                width: 100%;
+                min-height: 2.15rem;
                 margin: 0;
-                padding: 0.4rem 0.55rem;
-                border: 0 !important;
-                border-radius: 0 !important;
-                background: transparent !important;
+                padding: 0.35rem 0.4rem;
+                border: 1px solid #e5e7eb !important;
+                border-radius: 0.7rem !important;
+                background: #fff !important;
                 box-shadow: none !important;
                 color: #374151 !important;
-                font-size: 0.75rem;
+                font-size: 0.72rem;
                 font-weight: 600;
                 line-height: 1.15;
                 white-space: nowrap;
             }
-            .calls-list-table td.calls-actions-cell .btn--primary { color: #1e3a8a !important; }
-            .calls-list-table td.calls-actions-cell .btn-outline-danger,
-            .calls-list-table td.calls-actions-cell .calls-unmatch-btn,
-            .calls-list-table td.calls-actions-cell .calls-delete-btn { color: #b91c1c !important; }
-            .calls-list-table td.calls-actions-cell .calls-delete-btn { margin-left: auto; padding-inline: 0.65rem; }
-            .calls-list-table .calls-result-pills { display: inline-flex; flex-direction: row; flex-wrap: wrap; justify-content: flex-start; align-items: center; gap: 0.25rem; }
-            .calls-list-table td[data-col="result"] .call-pill { padding: 0.08rem 0.4rem; font-size: 0.68rem; }
-            .calls-list-table.table > tbody > tr > td[colspan] { flex: 1 0 100%; display: block; text-align: center; white-space: normal !important; padding: 0.75rem !important; }
+            .calls-list-table td.calls-actions-cell .btn .material-icons { font-size: 15px; }
+            .calls-list-table td.calls-actions-cell .calls-contact-btn { color: #16a34a !important; border-color: #bbf7d0 !important; background: #f0fdf4 !important; }
+            .calls-list-table td.calls-actions-cell .btn--primary { color: #2563eb !important; border-color: #bfdbfe !important; background: #eff6ff !important; }
+            .calls-list-table td.calls-actions-cell .calls-unmatch-btn { color: #dc2626 !important; border-color: #fecaca !important; background: #fff !important; }
+            .calls-list-table td.calls-actions-cell .calls-delete-btn { color: #dc2626 !important; border-color: #fecaca !important; background: #fef2f2 !important; }
+            .calls-list-table .calls-result-pills { display: inline-flex; flex-direction: row; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 0.25rem; }
+            .calls-list-table td[data-col="result"] .call-pill { padding: 0.12rem 0.45rem; border-radius: 999px; font-size: 0.68rem; font-weight: 700; }
+            .calls-list-table.table > tbody > tr > td[colspan] { grid-column: 1 / -1; display: block; text-align: center; white-space: normal !important; padding: 0.75rem !important; }
             .calls-list-table tbody tr.calls-row--needs-callback,
             .calls-list-table tbody tr.calls-row--contacted,
-            .calls-list-table tbody tr.calls-row--not-picked { background: #fff; }
-            .calls-list-table tbody tr.calls-row--needs-callback { box-shadow: inset 3px 0 0 #dc2626, 0 1px 2px rgba(16, 24, 40, 0.04); }
-            .calls-list-table tbody tr.calls-row--contacted { box-shadow: inset 3px 0 0 #16a34a, 0 1px 2px rgba(16, 24, 40, 0.04); }
-            .calls-list-table tbody tr.calls-row--not-picked { box-shadow: inset 3px 0 0 #d97706, 0 1px 2px rgba(16, 24, 40, 0.04); }
+            .calls-list-table tbody tr.calls-row--not-picked,
+            .calls-list-table tbody tr:has(.call-pill--answered),
+            .calls-list-table tbody tr:has(.call-pill--missed) { background: #fff; }
+            .calls-list-table tbody tr:has(.call-pill--answered) { box-shadow: inset 4px 0 0 #22c55e, 0 1px 2px rgba(16, 24, 40, 0.05); }
+            .calls-list-table tbody tr:has(.call-pill--missed),
+            .calls-list-table tbody tr.calls-row--needs-callback { box-shadow: inset 4px 0 0 #ef4444, 0 1px 2px rgba(16, 24, 40, 0.05); }
+            .calls-list-table tbody tr.calls-row--contacted { box-shadow: inset 4px 0 0 #22c55e, 0 1px 2px rgba(16, 24, 40, 0.05); }
+            .calls-list-table tbody tr.calls-row--not-picked,
+            .calls-list-table tbody tr:has(.call-pill--unanswered) { box-shadow: inset 4px 0 0 #f59e0b, 0 1px 2px rgba(16, 24, 40, 0.05); }
         }
     </style>
 @endpush
@@ -1205,6 +1272,21 @@
                 if (!done) loadMore();
             }
         })();
+
+        document.addEventListener('click', function (event) {
+            var button = event.target.closest('.calls-copy-phone');
+            if (!button) return;
+            var text = button.getAttribute('data-copy') || '';
+            var icon = button.querySelector('.material-icons');
+            var done = function () {
+                if (!icon) return;
+                icon.textContent = 'check';
+                setTimeout(function () { icon.textContent = 'content_copy'; }, 1200);
+            };
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+                navigator.clipboard.writeText(text).then(done).catch(function () {});
+            }
+        });
 
         (function () {
             var modalEl = document.getElementById('call-contact-modal');

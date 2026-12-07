@@ -22,26 +22,36 @@
             </td>
         @endif
         <td data-col="time" data-label="{{ translate('Time') }}">
+            <span class="calls-card-only material-icons calls-card-meta-icon" aria-hidden="true">calendar_today</span>
             <a href="{{ route('admin.calls.show', $call) }}">
                 {{ $call->formatIst('started_at') }}
             </a>
         </td>
+        <td class="calls-mobile-break" aria-hidden="true"></td>
         <td data-col="direction" data-label="{{ translate('Direction') }}">
             @if($call->direction === 'INBOUND')
                 <span class="call-pill call-pill--in">
                     <span class="material-icons">call_received</span>
-                    {{ translate('Inbound') }}
+                    {{ translate('Inbound') }}<span class="calls-card-only"> {{ translate('Call') }}</span>
                 </span>
             @elseif($call->direction === 'OUTBOUND')
                 <span class="call-pill call-pill--out">
                     <span class="material-icons">call_made</span>
-                    {{ translate('Outbound') }}
+                    {{ translate('Outbound') }}<span class="calls-card-only"> {{ translate('Call') }}</span>
                 </span>
             @else
                 {{ $call->directionLabel() }}
             @endif
         </td>
-        <td data-col="phone" data-label="{{ translate('Phone') }}" title="{{ $call->customer_phone }}">{{ $call->customer_phone ?: '—' }}</td>
+        <td data-col="phone" data-label="{{ translate('Phone') }}">
+            <span class="calls-card-only calls-card-avatar" aria-hidden="true"><span class="material-icons">person</span></span>
+            <span class="calls-phone-text">{{ $call->customer_phone ?: '—' }}</span>
+            @if($call->customer_phone)
+                <button type="button" class="calls-card-only calls-copy-phone" data-copy="{{ $call->customer_phone }}" aria-label="{{ translate('Copy') }}">
+                    <span class="material-icons" aria-hidden="true">content_copy</span>
+                </button>
+            @endif
+        </td>
         <td data-col="employee" data-label="{{ translate('Employee') }}" title="{{ $call->staff_name }}" @class(['calls-mobile-empty' => blank($call->staff_name)])>{{ $call->staff_name ?: '—' }}</td>
         <td class="calls-result-cell" data-col="result" data-label="{{ translate('Result') }}">
             @php
@@ -81,23 +91,36 @@
                     </span>
                 @endif
             </span>
+            <a href="{{ route('admin.calls.show', $call) }}" class="calls-card-only calls-card-more" data-turbo="false" aria-label="{{ translate('view') }}">
+                <span class="material-icons" aria-hidden="true">more_horiz</span>
+            </a>
         </td>
         <td data-col="duration" data-label="{{ translate('Duration') }}">{{ $call->durationLabel() }}</td>
-        <td data-col="recording" data-label="{{ translate('Recording') }}" @class(['calls-mobile-empty' => ! $call->hasRecording() && ! $call->summary_text])>
+        <td class="calls-card-line">
+            <span><span class="material-icons" aria-hidden="true">schedule</span>{{ translate('Duration') }}: {{ $call->durationLabel() }}</span>
+            @if(filled($call->staff_name))
+                <span><span class="material-icons" aria-hidden="true">person</span>{{ $call->staff_name }}</span>
+            @endif
+        </td>
+        <td data-col="recording" data-label="{{ translate('Recording') }}">
             @if($call->hasRecording())
                 <button type="button"
                         class="call-pill call-pill--rec calls-play-recording"
                         title="{{ translate('Play_recording') }}"
                         data-recording-url="{{ route('admin.calls.recording', $call) }}"
                         data-recording-title="{{ $call->customer_phone ?: translate('Recording') }}">
-                    <span class="material-icons">mic</span>
+                    <span class="material-icons calls-desktop-only">mic</span>
+                    <span class="material-icons calls-card-only">play_arrow</span>
+                    <span class="calls-card-only">0:00 / {{ $call->durationLabel() }}</span>
                 </button>
             @elseif($call->summary_text)
-                <span class="call-pill call-pill--note" title="{{ translate('Summary') }}">
-                    <span class="material-icons">notes</span>
+                <span class="call-pill call-pill--note" title="{{ $call->summary_text }}">
+                    <span class="material-icons">sticky_note_2</span>
+                    <span class="calls-card-only">{{ \Illuminate\Support\Str::limit($call->summary_text, 72) }}</span>
                 </span>
             @else
-                —
+                <span class="calls-card-only calls-card-notes"><span class="material-icons" aria-hidden="true">sticky_note_2</span>{{ translate('No_notes_yet') }}</span>
+                <span class="calls-desktop-only text-muted">—</span>
             @endif
         </td>
         <td data-col="party" data-label="{{ translate('Customer_or_Provider') }}" @class(['calls-mobile-empty' => ! $call->provider && ! $call->customer])>
@@ -161,6 +184,7 @@
                         data-bs-target="#call-contact-modal"
                         data-contact-action="{{ route('admin.calls.contact', $call) }}"
                         data-contact-phone="{{ $call->customer_phone }}">
+                    <span class="calls-card-only material-icons" aria-hidden="true">check</span>
                     {{ translate('Mark_contacted') }}
                 </button>
             @endif
@@ -173,6 +197,7 @@
                             data-bs-target="#call-create-lead-modal"
                             data-create-lead-action="{{ route('admin.calls.create-lead', $call) }}"
                             data-create-lead-phone="{{ $call->customer_phone }}">
+                        <span class="calls-card-only material-icons" aria-hidden="true">person_add</span>
                         {{ translate('New_lead') }}
                     </button>
                 @endif
@@ -209,6 +234,7 @@
                                 data-create-lead-phone="{{ $call->customer_phone }}"
                             @endif
                         @endcan>
+                    <span class="calls-card-only material-icons" aria-hidden="true">link</span>
                     {{ translate('Link_call') }}
                 </button>
                 @if($reopenLead)
@@ -223,7 +249,7 @@
             @else
                 <form method="post" action="{{ route('admin.calls.unmatch', $call) }}" onsubmit="return confirm(@json(translate('Unmatch_this_call')));">
                     @csrf
-                    <button type="submit" class="btn btn--danger calls-unmatch-btn">{{ translate('Unmatch') }}</button>
+                    <button type="submit" class="btn btn--danger calls-unmatch-btn"><span class="calls-card-only material-icons" aria-hidden="true">close</span>{{ translate('Unmatch') }}</button>
                 </form>
             @endif
             @if(is_super_admin())
@@ -236,6 +262,7 @@
                         title="{{ translate('Delete') }}"
                         aria-label="{{ translate('Delete') }}">
                     <span class="material-icons" aria-hidden="true">delete</span>
+                    <span class="calls-card-only">{{ translate('Delete') }}</span>
                 </button>
             @endif
             </div>
