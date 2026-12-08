@@ -86,7 +86,11 @@ class LeadCommentService
         $extension = strtolower($file->getClientOriginalExtension() ?: 'bin');
         $isImage = str_starts_with((string) $file->getMimeType(), 'image/');
         $format = $isImage ? APPLICATION_IMAGE_FORMAT : $extension;
-        $stored = file_uploader($directory, $format, $file);
+        try {
+            $stored = file_uploader($directory, $format, $file);
+        } catch (\Throwable) {
+            $stored = null;
+        }
 
         if ($stored && $stored !== 'def.png') {
             return $stored;

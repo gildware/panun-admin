@@ -622,6 +622,12 @@ if (!function_exists('file_uploader')) {
             default      => $format,
         };
 
+        // Some production PHP builds ship GD without WebP. Calling imagewebp()
+        // there is a fatal error and aborts the request (comments, uploads).
+        if ($format === 'webp' && ! function_exists('imagewebp')) {
+            $format = $mime === 'image/jpeg' ? 'jpg' : 'png';
+        }
+
         $imageName = now()->toDateString() . "-" . uniqid() . "." . $format;
         $savePath = upload_processing_temp_path($disk, $dir, $imageName);
 
@@ -631,9 +637,17 @@ if (!function_exists('file_uploader')) {
         }
 
         /**
-         *  GIF & already-WEBP → copy only (no convert)
+         *  GIF & already-WEBP → copy only (no convert).
+         *  Also keep a WebP source as-is when GD cannot decode it.
          */
-        if ($mime === 'image/gif' || ($mime === 'image/webp' && $format === 'webp')) {
+        $copyAsIs = $mime === 'image/gif'
+            || ($mime === 'image/webp' && ($format === 'webp' || ! function_exists('imagecreatefromwebp')));
+
+        if ($copyAsIs) {
+            if ($mime === 'image/webp' && ! str_ends_with($imageName, '.webp')) {
+                $imageName = now()->toDateString() . "-" . uniqid() . ".webp";
+                $savePath = upload_processing_temp_path($disk, $dir, $imageName);
+            }
             if (! copy($sourcePath, $savePath)) {
                 return $old_image ?? 'def.png';
             }
@@ -664,12 +678,16 @@ if (!function_exists('file_uploader')) {
         /**
          * Convert other images to GD for processing
          */
-        $gdImage = match ($mime) {
-            'image/jpeg' => imagecreatefromjpeg($sourcePath),
-            'image/png'  => imagecreatefrompng($sourcePath),
-            'image/webp' => imagecreatefromwebp($sourcePath),
-            default      => null
-        };
+        try {
+            $gdImage = match ($mime) {
+                'image/jpeg' => function_exists('imagecreatefromjpeg') ? @imagecreatefromjpeg($sourcePath) : false,
+                'image/png'  => function_exists('imagecreatefrompng') ? @imagecreatefrompng($sourcePath) : false,
+                'image/webp' => function_exists('imagecreatefromwebp') ? @imagecreatefromwebp($sourcePath) : false,
+                default      => false,
+            };
+        } catch (\Throwable) {
+            return $old_image ?? 'def.png';
+        }
 
         if (!$gdImage) return $old_image ?? 'def.png';
 
@@ -703,12 +721,30 @@ if (!function_exists('file_uploader')) {
         /**
          *  Save final image (convert to webp/png/jpg)
          */
-        $saved = match ($format) {
-            'jpg','jpeg' => imagejpeg($gdImage, $savePath, 85),
-            'png'        => imagepng($gdImage, $savePath, -1),
-            'webp'       => imagewebp($gdImage, $savePath, 78),
-            default      => false,
-        };
+        try {
+            $saved = match ($format) {
+                'jpg','jpeg' => imagejpeg($gdImage, $savePath, 85),
+                'png'        => imagepng($gdImage, $savePath, -1),
+                'webp'       => function_exists('imagewebp') ? imagewebp($gdImage, $savePath, 78) : false,
+                default      => false,
+            };
+        } catch (\Throwable) {
+            $saved = false;
+        }
+
+        if (! $saved && $format === 'webp') {
+            $format = in_array($mime, ['image/png', 'image/webp'], true) ? 'png' : 'jpg';
+            upload_processing_temp_cleanup($savePath, $disk);
+            $imageName = now()->toDateString() . "-" . uniqid() . "." . $format;
+            $savePath = upload_processing_temp_path($disk, $dir, $imageName);
+            try {
+                $saved = $format === 'png'
+                    ? imagepng($gdImage, $savePath, -1)
+                    : imagejpeg($gdImage, $savePath, 85);
+            } catch (\Throwable) {
+                $saved = false;
+            }
+        }
 
         imagedestroy($gdImage);
 
