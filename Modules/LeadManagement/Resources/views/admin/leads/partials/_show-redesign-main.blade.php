@@ -249,9 +249,7 @@
                                     <td>
                                         @if($enquiry->hasRecording() && $enquiry->recording_url)
                                             <div class="d-flex flex-column align-items-start gap-1">
-                                                <audio controls preload="metadata" style="height: 54px; width: 260px; max-width: 100%;">
-                                                    <source src="{{ $enquiry->recording_url }}" type="{{ $enquiry->recording_mime ?: 'audio/mpeg' }}">
-                                                </audio>
+                                                <audio controls preload="none" style="height: 54px; width: 260px; max-width: 100%;" src="{{ $enquiry->recording_url }}"></audio>
                                                 <button type="button"
                                                         class="btn btn-sm btn-outline-secondary outbound-enquiry-recording-toggle"
                                                         data-target="#outbound-enquiry-recording-{{ $enquiry->id }}">

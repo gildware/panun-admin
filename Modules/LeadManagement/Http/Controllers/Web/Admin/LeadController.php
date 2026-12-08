@@ -895,6 +895,61 @@ class LeadController extends Controller
         ?string $leadTemperatureScope = null
     ): array {
         $tabs = ['all', 'unknown', 'customer', 'future_customer', 'future_provider', 'provider', 'invalid'];
+        $sharedFiltersOnly = $leadStatusFilter === 'all'
+            && ! $hasProviderFilters
+            && ! $hasCustomerFilters
+            && $outboundEnquiryFilter === 'all'
+            && $leadTemperatures === []
+            && ! $followupFrom
+            && ! $followupTo;
+
+        if ($sharedFiltersOnly) {
+            $byType = $this->adminLeadListFilteredBaseQuery(
+                'all',
+                $search,
+                $sourceIds,
+                $adSourceIds,
+                $filterHandledUnassigned,
+                $handledByFilterIds,
+                $dateFrom,
+                $dateTo,
+                false,
+                false,
+                $filterStatusIds,
+                $filterDistrictIds,
+                $filterZoneIds,
+                $filterCategoryIds,
+                $filterCustomerStatusIds,
+                $filterCustomerZoneIds,
+                $filterCustomerCategoryIds,
+                $filterCustomerSubCategoryIds,
+                $estimatedDateFrom,
+                $estimatedDateTo,
+                $customerHasBooking,
+                'all',
+                null,
+                null,
+                null,
+                [],
+                null
+            )
+                ->select('lead_type')
+                ->selectRaw('COUNT(*) as aggregate')
+                ->groupBy('lead_type')
+                ->pluck('aggregate', 'lead_type');
+
+            $out = [];
+            foreach ($tabs as $scopeTab) {
+                if ($scopeTab === 'all') {
+                    continue;
+                }
+                $out[$scopeTab] = (int) ($byType[$scopeTab] ?? 0);
+            }
+            $out['all'] = (int) $byType->sum();
+
+            return $out;
+        }
+
         $out = [];
         foreach ($tabs as $scopeTab) {
             $q = $this->adminLeadListFilteredBaseQuery(
