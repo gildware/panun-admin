@@ -7,7 +7,8 @@ use Illuminate\Support\Facades\Cache;
 
 class AdminDashboardCache
 {
-    public const METRICS_TTL = 120;
+    /** Long enough that opening the dashboard is not a cold rebuild every couple of minutes. */
+    public const METRICS_TTL = 600;
 
     public static function rememberMetrics(string $key, Closure $callback): mixed
     {
@@ -26,6 +27,7 @@ class AdminDashboardCache
             'work_team_progress:v4:'.date('Y-m').':'.date('Y-m-d'),
             'team_rank:daily:'.date('Y-m-d'),
             'team_rank:monthly:'.date('Y-m'),
+            'work_attention:v2:admin:'.date('Y-m-d'),
         ];
 
         foreach ($keys as $key) {
