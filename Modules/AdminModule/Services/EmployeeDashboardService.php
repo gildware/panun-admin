@@ -37,6 +37,12 @@ class EmployeeDashboardService
     /** @var array<string, true>|null */
     private ?array $closedWhatsAppPhoneKeySet = null;
 
+    /** @var Collection<string, int>|null */
+    private ?Collection $whatsappUnreadByDigits = null;
+
+    /** @var array<string, string> */
+    private array $handlerLabelCache = [];
+
     public function __construct(
         protected LeadOpenStatusService $leadOpenStatus,
         protected LeadFollowupService $leadFollowupService,
@@ -54,7 +60,10 @@ class EmployeeDashboardService
         $today = Carbon::today();
         $employeeScope = $this->usesEmployeeDashboardScope($user);
 
-        $attentionContext = $this->buildAttentionContext($userId, $today, $employeeScope);
+        $attentionContext = AdminDashboardCache::rememberMetrics(
+            'work_attention:v2:'.($employeeScope ? 'employee:'.$userId : 'admin').':'.$today->toDateString(),
+            fn () => $this->buildAttentionContext($userId, $today, $employeeScope),
+        );
         $workQueue = $this->buildWorkQueue($userId, $attentionContext, $employeeScope);
         $focus = $this->focusLineFromWorkQueue($workQueue);
 
@@ -477,14 +486,37 @@ class EmployeeDashboardService
      */
     private function teamMissedFollowupStats(Collection $employees): array
     {
-        $missed = 0;
-        $due = 0;
-
-        foreach ($employees as $employee) {
-            $stats = $this->followupAccuracyStats((string) $employee->id)['overall'];
-            $missed += (int) ($stats['missed'] ?? 0);
-            $due += (int) ($stats['due'] ?? 0);
+        $employeeIds = $employees->pluck('id')->map(fn ($id) => (string) $id)->filter()->values()->all();
+        if ($employeeIds === []) {
+            return [
+                'missed' => 0,
+                'due' => 0,
+                'accuracy_pct' => 100.0,
+            ];
         }
+
+        $today = Carbon::today();
+        $now = Carbon::now();
+        $bookingDueQuery = BookingFollowup::query()
+            ->where('status', 'scheduled')
+            ->whereDate('date', '<=', $today)
+            ->whereHas('booking', function ($query) use ($employeeIds) {
+                $query->whereIn('assignee_id', $employeeIds)
+                    ->whereIn('booking_status', Booking::STATUSES_FOR_SCHEDULED_FOLLOWUP_LISTS);
+            });
+        $bookingMissed = (clone $bookingDueQuery)->where('date', '<', $now)->count();
+        $bookingDue = (clone $bookingDueQuery)->count();
+
+        $leadDueQuery = Lead::query()
+            ->whereIn('handled_by', $employeeIds)
+            ->whereNotNull('next_followup_at')
+            ->whereDate('next_followup_at', '<=', $today);
+        $this->leadOpenStatus->restrictQueryToOpenLeads($leadDueQuery);
+        $leadMissed = (clone $leadDueQuery)->where('next_followup_at', '<', $now)->count();
+        $leadDue = (clone $leadDueQuery)->count();
+
+        $missed = $leadMissed + $bookingMissed;
+        $due = $leadDue + $bookingDue;
 
         return [
             'missed' => $missed,
@@ -1235,34 +1267,22 @@ class EmployeeDashboardService
      */
     private function buildPerEmployeeAttentionData(Carbon $today, Collection $employees): array
     {
-        $leads = [];
-        $bookings = [];
-        $tasks = [];
-        $whatsappAssignedUnread = [];
+        $employeeIds = $employees->pluck('id')->map(fn ($id) => (string) $id)->filter()->values()->all();
+        $leads = $this->leadFollowupsPendingForEmployees($today, $employeeIds);
+        $bookings = $this->bookingFollowupsPendingForEmployees($today, $employeeIds);
+        $tasks = $this->pendingTasksForEmployees($today, $employeeIds);
+        $whatsappAssignedUnread = $this->whatsappAssignedUnreadForEmployees($employeeIds);
 
-        foreach ($employees as $employee) {
-            $employeeId = (string) $employee->id;
-            $leads[$employeeId] = array_merge(
-                $this->leadFollowupsPendingTillToday($today, $employeeId),
-                ['view_all_url' => route('admin.lead.todays_followups', ['handled_by' => $employeeId])],
-            );
-            $bookings[$employeeId] = array_merge(
-                $this->bookingFollowupsPendingTillToday($today, $employeeId),
-                ['view_all_url' => route('admin.booking.todays_followups', ['assignee_id' => $employeeId])],
-            );
-            $tasks[$employeeId] = array_merge(
-                $this->pendingTasksList($today, $employeeId),
-                ['view_all_url' => route('admin.task-board.index')],
-            );
-            $whatsappAssignedUnread[$employeeId] = array_merge(
-                $this->whatsappAssignedUnreadThreadItems($employeeId),
-                ['view_all_url' => route('admin.whatsapp.conversations.index', [
-                    'channel' => 'whatsapp',
-                    'tab' => 'chats',
-                    'handlers' => [$employeeId],
-                    'unread_state' => ['unread'],
-                ])],
-            );
+        foreach ($employeeIds as $employeeId) {
+            $leads[$employeeId]['view_all_url'] = route('admin.lead.todays_followups', ['handled_by' => $employeeId]);
+            $bookings[$employeeId]['view_all_url'] = route('admin.booking.todays_followups', ['assignee_id' => $employeeId]);
+            $tasks[$employeeId]['view_all_url'] = route('admin.task-board.index');
+            $whatsappAssignedUnread[$employeeId]['view_all_url'] = route('admin.whatsapp.conversations.index', [
+                'channel' => 'whatsapp',
+                'tab' => 'chats',
+                'handlers' => [$employeeId],
+                'unread_state' => ['unread'],
+            ]);
         }
 
         return [
@@ -2925,6 +2945,7 @@ class EmployeeDashboardService
         $candidates = collect();
         $openCount = 0;
         $defaultOpenStatus = $this->defaultOpenWhatsAppStatusName();
+        $this->rememberHandlerLabels($users, $userId);
 
         foreach ($users as $waUser) {
             $phone = (string) $waUser->phone;
@@ -2957,22 +2978,27 @@ class EmployeeDashboardService
 
             $openCount++;
 
-            $lastMessage = null;
-            if (Schema::hasTable('whatsapp_messages')) {
-                $lastMessage = WhatsAppMessage::query()
-                    ->whereIn('phone', WhatsAppThreadPhoneKeys::keys($phone))
-                    ->orderByDesc('created_at')
-                    ->first(['message_text', 'created_at']);
-            }
-
             $candidates->push([
                 'phone' => $phone,
                 'digits' => $digits,
                 'waUser' => $waUser,
                 'unread_count' => $unreadCount,
-                'last_message' => $lastMessage,
+                'last_message' => null,
             ]);
         }
+
+        $lookupPhones = $candidates
+            ->flatMap(fn (array $candidate) => WhatsAppThreadPhoneKeys::keys($candidate['phone']))
+            ->filter()
+            ->unique()
+            ->values()
+            ->all();
+        $latestByPhone = $this->latestWhatsAppMessagesByPhone($lookupPhones);
+        $candidates = $candidates->map(function (array $candidate) use ($latestByPhone) {
+            $candidate['last_message'] = $this->latestMessageForPhone($candidate['phone'], $latestByPhone);
+
+            return $candidate;
+        });
 
         $phonesForLookup = $candidates
             ->flatMap(fn (array $candidate) => WhatsAppThreadPhoneKeys::keys($candidate['phone']))
@@ -3104,9 +3130,94 @@ class EmployeeDashboardService
             return translate('You');
         }
 
+        $handledBy = (string) $handledBy;
+        if (isset($this->handlerLabelCache[$handledBy])) {
+            return $this->handlerLabelCache[$handledBy];
+        }
+
         $user = User::query()->find($handledBy);
 
-        return $this->employeeDisplayName($user, translate('Assigned'));
+        return $this->handlerLabelCache[$handledBy] = $this->employeeDisplayName($user, translate('Assigned'));
+    }
+
+    /**
+     * @param  Collection<int, WhatsAppUser>  $users
+     */
+    private function rememberHandlerLabels(Collection $users, string $currentUserId): void
+    {
+        $ids = $users->pluck('handled_by')
+            ->filter(fn ($id) => is_string($id) || is_numeric($id))
+            ->map(fn ($id) => (string) $id)
+            ->unique()
+            ->reject(function (string $id) use ($currentUserId) {
+                return $id === ''
+                    || $id === Lead::HANDLED_BY_AI
+                    || $id === $currentUserId
+                    || isset($this->handlerLabelCache[$id]);
+            })
+            ->values();
+
+        if ($ids->isEmpty()) {
+            return;
+        }
+
+        User::query()->whereIn('id', $ids->all())->get()->each(function (User $user) {
+            $this->handlerLabelCache[(string) $user->id] = $this->employeeDisplayName($user, translate('Assigned'));
+        });
+
+        foreach ($ids as $id) {
+            $this->handlerLabelCache[$id] ??= translate('Assigned');
+        }
+    }
+
+    /**
+     * @param  list<string>  $phones
+     * @return Collection<string, object>
+     */
+    private function latestWhatsAppMessagesByPhone(array $phones): Collection
+    {
+        if ($phones === [] || ! Schema::hasTable('whatsapp_messages')) {
+            return collect();
+        }
+
+        $messages = collect();
+        foreach (array_chunk(array_values(array_unique($phones)), 500) as $chunk) {
+            $latestIds = WhatsAppMessage::query()
+                ->selectRaw('MAX(id) as id')
+                ->whereIn('phone', $chunk)
+                ->groupBy('phone')
+                ->pluck('id');
+            if ($latestIds->isEmpty()) {
+                continue;
+            }
+
+            $messages = $messages->merge(
+                WhatsAppMessage::query()
+                    ->whereIn('id', $latestIds->all())
+                    ->get(['phone', 'message_text', 'created_at'])
+            );
+        }
+
+        return $messages->keyBy(fn ($row) => (string) $row->phone);
+    }
+
+    /**
+     * @param  Collection<string, object>  $latestByPhone
+     */
+    private function latestMessageForPhone(string $phone, Collection $latestByPhone): ?object
+    {
+        $best = null;
+        foreach (WhatsAppThreadPhoneKeys::keys($phone) as $key) {
+            $row = $latestByPhone->get($key);
+            if ($row === null) {
+                continue;
+            }
+            if ($best === null || Carbon::parse($row->created_at)->greaterThan(Carbon::parse($best->created_at))) {
+                $best = $row;
+            }
+        }
+
+        return $best;
     }
 
     /**
@@ -3114,11 +3225,15 @@ class EmployeeDashboardService
      */
     private function whatsappUnreadCountByPhoneDigits(): Collection
     {
-        if (! Schema::hasTable('whatsapp_messages')) {
-            return collect();
+        if ($this->whatsappUnreadByDigits !== null) {
+            return $this->whatsappUnreadByDigits;
         }
 
-        return WhatsAppMessage::query()
+        if (! Schema::hasTable('whatsapp_messages')) {
+            return $this->whatsappUnreadByDigits = collect();
+        }
+
+        return $this->whatsappUnreadByDigits = WhatsAppMessage::query()
             ->where('channel', SocialInboxChannel::WHATSAPP)
             ->where('direction', 'IN')
             ->whereNull('admin_seen_at')
@@ -3223,6 +3338,202 @@ class EmployeeDashboardService
     private function normalizeWaPhoneDigits(?string $phone): string
     {
         return ltrim((string) $phone, '+');
+    }
+
+    /**
+     * @param  list<string>  $employeeIds
+     * @return array<string, array{total: int, items: Collection<int, array<string, mixed>>}>
+     */
+    private function leadFollowupsPendingForEmployees(Carbon $today, array $employeeIds, int $previewLimit = 8): array
+    {
+        $buckets = [];
+        foreach ($employeeIds as $employeeId) {
+            $buckets[$employeeId] = ['total' => 0, 'items' => collect()];
+        }
+        if ($employeeIds === []) {
+            return $buckets;
+        }
+
+        $base = Lead::query()
+            ->whereNotNull('next_followup_at')
+            ->whereDate('next_followup_at', '<=', $today)
+            ->whereIn('handled_by', $employeeIds);
+        $this->leadOpenStatus->restrictQueryToOpenLeads($base);
+
+        $counts = (clone $base)
+            ->select('handled_by', DB::raw('COUNT(*) as aggregate'))
+            ->groupBy('handled_by')
+            ->pluck('aggregate', 'handled_by')
+            ->mapWithKeys(fn ($count, $id) => [(string) $id => (int) $count]);
+
+        $grouped = (clone $base)
+            ->with('latestFollowup')
+            ->orderBy('next_followup_at')
+            ->get()
+            ->groupBy(fn (Lead $lead) => (string) $lead->handled_by);
+
+        foreach ($employeeIds as $employeeId) {
+            $rows = $grouped->get($employeeId, collect())->take($previewLimit)->values();
+            $buckets[$employeeId] = [
+                'total' => (int) ($counts[$employeeId] ?? 0),
+                'items' => $this->formatLeadPendingItems($rows, $today, false),
+            ];
+        }
+
+        return $buckets;
+    }
+
+    /**
+     * @param  list<string>  $employeeIds
+     * @return array<string, array{total: int, items: Collection<int, array<string, mixed>>}>
+     */
+    private function bookingFollowupsPendingForEmployees(Carbon $today, array $employeeIds, int $previewLimit = 8): array
+    {
+        $buckets = [];
+        foreach ($employeeIds as $employeeId) {
+            $buckets[$employeeId] = ['total' => 0, 'items' => collect()];
+        }
+        if ($employeeIds === []) {
+            return $buckets;
+        }
+
+        $followups = BookingFollowup::query()
+            ->where('status', 'scheduled')
+            ->whereDate('date', '<=', $today)
+            ->whereHas('booking', function ($bookingQuery) use ($employeeIds) {
+                $bookingQuery->whereIn('booking_status', Booking::STATUSES_FOR_SCHEDULED_FOLLOWUP_LISTS)
+                    ->whereIn('assignee_id', $employeeIds);
+            })
+            ->with(['booking.customer', 'booking.assignee'])
+            ->orderBy('date')
+            ->get()
+            ->groupBy(fn (BookingFollowup $followup) => (string) ($followup->booking?->assignee_id ?? ''));
+
+        foreach ($employeeIds as $employeeId) {
+            $rows = $followups->get($employeeId, collect());
+            $buckets[$employeeId] = [
+                'total' => $rows->count(),
+                'items' => $this->formatBookingPendingItems($rows->take($previewLimit)->values(), $today, false),
+            ];
+        }
+
+        return $buckets;
+    }
+
+    /**
+     * @param  list<string>  $employeeIds
+     * @return array<string, array{total: int, items: Collection<int, array<string, mixed>>}>
+     */
+    private function pendingTasksForEmployees(Carbon $today, array $employeeIds, int $previewLimit = 8): array
+    {
+        $buckets = [];
+        foreach ($employeeIds as $employeeId) {
+            $buckets[$employeeId] = ['total' => 0, 'models' => collect()];
+        }
+        if ($employeeIds === [] || ! Schema::hasTable('task_tickets')) {
+            foreach ($employeeIds as $employeeId) {
+                $buckets[$employeeId] = ['total' => 0, 'items' => collect()];
+            }
+
+            return $buckets;
+        }
+
+        $doneColumnIds = TaskColumn::query()
+            ->where(function ($query) {
+                $query->whereRaw('LOWER(name) LIKE ?', ['%done%'])
+                    ->orWhereRaw('LOWER(name) LIKE ?', ['%complete%'])
+                    ->orWhereRaw('LOWER(name) LIKE ?', ['%closed%']);
+            })
+            ->pluck('id')
+            ->all();
+
+        $tasks = TaskTicket::query()
+            ->with(['column', 'assignees'])
+            ->whereHas('assignees', fn ($assigneeQuery) => $assigneeQuery->whereIn('users.id', $employeeIds))
+            ->when($doneColumnIds !== [], fn ($query) => $query->whereNotIn('column_id', $doneColumnIds))
+            ->whereNotNull('end_date')
+            ->whereDate('end_date', '<=', $today)
+            ->orderBy('end_date')
+            ->get();
+
+        $employeeIdSet = array_fill_keys($employeeIds, true);
+        foreach ($tasks as $task) {
+            $seen = [];
+            foreach ($task->assignees as $assignee) {
+                $assigneeId = (string) $assignee->id;
+                if (! isset($employeeIdSet[$assigneeId]) || isset($seen[$assigneeId])) {
+                    continue;
+                }
+                $seen[$assigneeId] = true;
+                $buckets[$assigneeId]['total']++;
+                $buckets[$assigneeId]['models']->push($task);
+            }
+        }
+
+        $formatted = [];
+        foreach ($employeeIds as $employeeId) {
+            $formatted[$employeeId] = [
+                'total' => (int) $buckets[$employeeId]['total'],
+                'items' => $buckets[$employeeId]['models']
+                    ->take($previewLimit)
+                    ->map(function (TaskTicket $task) use ($today) {
+                        $isOverdue = $task->end_date !== null && $task->end_date->lt($today->copy()->startOfDay());
+                        $urgency = $isOverdue
+                            ? BookingFollowup::URGENCY_HIGH
+                            : ($task->end_date?->isToday() ? BookingFollowup::URGENCY_MEDIUM : BookingFollowup::URGENCY_LOW);
+
+                        return $this->formatTaskListRow(
+                            route('admin.task-board.index'),
+                            $task->title,
+                            $task->column->name ?? translate('Task'),
+                            $task->end_date,
+                            $urgency,
+                            $isOverdue,
+                        );
+                    })
+                    ->values(),
+            ];
+        }
+
+        return $formatted;
+    }
+
+    /**
+     * @param  list<string>  $employeeIds
+     * @return array<string, array{total: int, items: Collection<int, array<string, mixed>>}>
+     */
+    private function whatsappAssignedUnreadForEmployees(array $employeeIds): array
+    {
+        $buckets = [];
+        foreach ($employeeIds as $employeeId) {
+            $buckets[$employeeId] = ['total' => 0, 'items' => collect()];
+        }
+        if ($employeeIds === [] || ! Schema::hasTable('whatsapp_users')) {
+            return $buckets;
+        }
+
+        $unreadByDigits = $this->whatsappUnreadCountByPhoneDigits();
+        if ($unreadByDigits->isEmpty()) {
+            return $buckets;
+        }
+
+        $usersByHandler = WhatsAppUser::query()
+            ->select(['phone', 'name', 'handled_by'])
+            ->whereIn('handled_by', $employeeIds)
+            ->get()
+            ->groupBy(fn (WhatsAppUser $user) => (string) $user->handled_by);
+
+        foreach ($employeeIds as $employeeId) {
+            $buckets[$employeeId] = $this->buildWhatsAppPickupThreadList(
+                $usersByHandler->get($employeeId, collect()),
+                $unreadByDigits,
+                userId: $employeeId,
+                requireUnread: true,
+                previewLimit: 8,
+            );
+        }
+
+        return $buckets;
     }
 
     /**
