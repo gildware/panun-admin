@@ -104,5 +104,14 @@
                 </div>
             @endif
         </div>
+        @if(! empty($showSeriesAddPayment) && ! $isVisitPay)
+            <button type="button"
+                    class="btn btn--primary btn-sm w-100 mt-3 d-inline-flex align-items-center justify-content-center gap-1"
+                    data-bs-toggle="modal"
+                    data-bs-target="#addPaymentModal-{{ $booking->id }}">
+                <span class="material-icons" style="font-size:1rem;line-height:1;">payments</span>
+                {{ translate('Add payment') }}
+            </button>
+        @endif
     </div>
 </div>

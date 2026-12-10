@@ -24,6 +24,16 @@
         $customer_phone = $customerPhone;
         $openVisitId = (string) request()->query('visit', '');
         $repeatPaymentHistoryModalId = 'bookingPaymentHistoryModal-' . $booking->id;
+        $seriesAddPaymentRemaining = round((float) get_booking_admin_add_payment_remaining_amount($booking), 2);
+        $seriesAddPaymentStatus = strtolower(trim((string) ($booking->booking_status ?? '')));
+        $seriesAddPaymentAllowedByStatus = in_array($seriesAddPaymentStatus, ['pending', 'accepted', 'ongoing'], true)
+            || ($seriesAddPaymentStatus === 'on_hold' && booking_on_hold_is_after_visit_from_ongoing($booking))
+            || ($seriesAddPaymentStatus === 'completed' && $seriesAddPaymentRemaining > 0.009);
+        $showSeriesAddPayment = auth()->check()
+            && auth()->user()->can('booking_can_manage_status')
+            && $seriesAddPaymentAllowedByStatus
+            && $seriesAddPaymentRemaining > 0.009
+            && ! in_array($seriesAddPaymentStatus, ['canceled', 'cancelled', 'refunded'], true);
     @endphp
     <div class="main-content">
         <div class="container-fluid">
@@ -792,6 +802,13 @@
         'booking' => $booking,
         'repeatPaymentHistoryModalId' => $repeatPaymentHistoryModalId,
     ])
+    @if(! empty($showSeriesAddPayment))
+        @include('bookingmodule::admin.booking.partials._repeat-series-add-payment-modal', [
+            'booking' => $booking,
+            'seriesAddPaymentRemaining' => $seriesAddPaymentRemaining,
+            'seriesAddPaymentStatus' => $seriesAddPaymentStatus,
+        ])
+    @endif
     @include('bookingmodule::admin.booking.partials._wallet-refund-revert-modal', ['booking' => $booking])
     @include('bookingmodule::admin.booking.partials._transfer-refund-revert-modal', ['booking' => $booking])
 
@@ -2037,4 +2054,7 @@
         });
     </script>
     @include('bookingmodule::admin.booking.partials._repeat-visit-status-script')
+    @if(! empty($showSeriesAddPayment))
+        @include('bookingmodule::admin.booking.partials._repeat-series-add-payment-script')
+    @endif
 @endpush
