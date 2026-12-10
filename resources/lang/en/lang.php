@@ -7457,6 +7457,7 @@ _Message' => 'Customer notification for provider bid offer
   'Provider_Type' => 'Provider Type',
   'Received by' => 'Received by',
   'Add payment' => 'Add payment',
+  'This payment is recorded on the whole repeat series.' => 'This payment is recorded on the whole repeat series.',
   'Add_payment_only_while_booking_ongoing' => 'Payments can only be added while the booking status is Ongoing.',
   'Add_payment_blocked_after_disputed_close' => 'Customer payments cannot be added after this booking was closed with a disputed settlement snapshot.',
   'Reopen_not_allowed_after_disputed_close' => 'This booking was closed with a disputed settlement snapshot and cannot be reopened.',
