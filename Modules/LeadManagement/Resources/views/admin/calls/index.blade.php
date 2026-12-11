@@ -24,7 +24,7 @@
         .calls-filter-card .card-body { padding: 0.65rem 0.75rem; }
         .calls-list-card .card-body { padding: 0; }
         .calls-list-card { overflow: hidden; }
-        .calls-list-scroll { max-height: calc(100dvh - 16.5rem); overflow-x: hidden; overflow-y: auto; }
+        .calls-list-scroll { max-height: calc(100dvh - 16.5rem); overflow-x: auto; overflow-y: auto; }
         .calls-list-table thead th { position: sticky; top: 0; z-index: 2; background: #fff; box-shadow: inset 0 -1px 0 #e5e7eb; }
         .calls-list-table { width: 100%; max-width: 100%; table-layout: fixed; font-size: 0.75rem; border-collapse: separate; border-spacing: 0; --bs-table-striped-bg: #f3f5f8; --bs-table-hover-bg: #e7eef6; }
         .calls-list-table td.calls-mobile-break,
@@ -53,6 +53,42 @@
             padding: 0.25rem 0.4rem;
             text-align: left;
             vertical-align: middle;
+        }
+        @media (min-width: 768px) {
+            .calls-list-table thead th.calls-actions-cell,
+            .calls-list-table tbody td.calls-actions-cell {
+                position: sticky;
+                right: 0;
+                background-clip: padding-box;
+            }
+            .calls-list-table thead th.calls-actions-cell {
+                z-index: 4;
+                background-color: #fff;
+                box-shadow: inset 1px 0 0 #e5e7eb;
+            }
+            .calls-list-table tbody td.calls-actions-cell {
+                z-index: 1;
+                background-color: #fff;
+                box-shadow: inset 1px 0 0 #e5e7eb;
+            }
+            .calls-list-table.table-striped > tbody > tr:nth-of-type(odd) > td.calls-actions-cell {
+                background-color: #f3f5f8;
+            }
+            .calls-list-table.table-hover > tbody > tr:hover > td.calls-actions-cell {
+                background-color: #e7eef6;
+            }
+            .calls-list-table.table > tbody > tr.calls-row--needs-callback > td.calls-actions-cell {
+                background-color: #fff6f6;
+            }
+            .calls-list-table.table > tbody > tr.calls-row--contacted > td.calls-actions-cell {
+                background-color: #f3fbf6;
+            }
+            .calls-list-table.table > tbody > tr.calls-row--not-picked > td.calls-actions-cell {
+                background-color: #fffaf3;
+            }
+            .calls-list-table.table-hover > tbody > tr.calls-row--needs-callback:hover > td.calls-actions-cell {
+                background-color: #f8d7d4;
+            }
         }
         .calls-actions-stack {
             display: flex;
@@ -1557,7 +1593,7 @@
                 var key = colKey(index);
                 if (key === 'duration' || key === 'recording') return 52;
                 if (key === 'direction') return 88;
-                if (key === 'actions') return 120;
+                if (key === 'actions') return 168;
                 return minFlex;
             };
 
@@ -1614,38 +1650,76 @@
                 }
             };
 
+            var sumWidths = function (list) {
+                return list.reduce(function (total, width) { return total + width; }, 0);
+            };
+
             var fitToContainer = function (preferred) {
                 var available = containerWidth();
-                var next = preferred.slice();
-                var fixed = 0;
-                var flexSum = 0;
-                next.forEach(function (width, index) {
-                    if (isSelect(index)) {
-                        next[index] = selectWidth;
-                        fixed += selectWidth;
-                    } else {
-                        next[index] = Math.max(minFor(index), Math.min(maxFor(index), width || minFor(index)));
-                        flexSum += next[index];
+                var next = cols.map(function (_, index) {
+                    if (isSelect(index)) return selectWidth;
+                    var width = preferred && typeof preferred[index] === 'number' ? preferred[index] : minFor(index);
+                    return Math.max(minFor(index), Math.min(maxFor(index), width));
+                });
+
+                var total = sumWidths(next);
+                var delta = available - total;
+
+                if (delta > 0) {
+                    var room = next.map(function (width, index) {
+                        return isSelect(index) ? 0 : Math.max(0, maxFor(index) - width);
+                    });
+                    var roomTotal = sumWidths(room);
+                    if (roomTotal > 0) {
+                        var grow = Math.min(delta, roomTotal);
+                        var usedGrow = 0;
+                        next.forEach(function (width, index) {
+                            if (room[index] <= 0) return;
+                            var add = Math.min(room[index], Math.round(grow * (room[index] / roomTotal)));
+                            next[index] = width + add;
+                            usedGrow += add;
+                        });
+                        var leftover = grow - usedGrow;
+                        for (var growIndex = next.length - 1; growIndex >= 0 && leftover > 0; growIndex--) {
+                            var cap = maxFor(growIndex) - next[growIndex];
+                            if (cap <= 0) continue;
+                            var give = Math.min(cap, leftover);
+                            next[growIndex] += give;
+                            leftover -= give;
+                        }
                     }
-                });
-                var flexBudget = Math.max(flexSum, available - fixed);
-                if (flexSum <= 0) flexSum = 1;
-                var scale = flexBudget / flexSum;
-                var used = fixed;
-                var lastFlex = -1;
-                next.forEach(function (width, index) {
-                    if (isSelect(index)) return;
-                    lastFlex = index;
-                    next[index] = Math.max(minFor(index), Math.round(width * scale));
-                    used += next[index];
-                });
-                if (lastFlex >= 0) {
-                    next[lastFlex] = Math.max(minFor(lastFlex), next[lastFlex] + (available - used));
+                } else if (delta < 0) {
+                    var need = -delta;
+                    var slack = next.map(function (width, index) {
+                        return Math.max(0, width - minFor(index));
+                    });
+                    var slackTotal = sumWidths(slack);
+                    if (slackTotal > 0) {
+                        var cut = Math.min(need, slackTotal);
+                        var usedCut = 0;
+                        next.forEach(function (width, index) {
+                            if (slack[index] <= 0) return;
+                            var sub = Math.min(slack[index], Math.round(cut * (slack[index] / slackTotal)));
+                            next[index] = width - sub;
+                            usedCut += sub;
+                        });
+                        var remain = cut - usedCut;
+                        for (var shrinkIndex = 0; shrinkIndex < next.length && remain > 0; shrinkIndex++) {
+                            var canShrink = next[shrinkIndex] - minFor(shrinkIndex);
+                            if (canShrink <= 0) continue;
+                            var take = Math.min(canShrink, remain);
+                            next[shrinkIndex] -= take;
+                            remain -= take;
+                        }
+                    }
                 }
+
                 widths = next;
                 applyWidths();
-                table.style.width = '100%';
-                if (scroller) scroller.style.overflowX = 'hidden';
+                if (sumWidths(widths) <= available + 1) {
+                    table.style.width = '100%';
+                    if (scroller) scroller.style.overflowX = 'hidden';
+                }
             };
 
             var measurePreferred = function () {
