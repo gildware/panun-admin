@@ -96,6 +96,15 @@
     @endif
 
     <div class="d-flex flex-wrap align-items-center gap-2">
+        @can('booking_edit')
+            <button type="button" class="btn btn-demo-outline btn-sm js-edit-repeat-visit-services"
+                    data-visit-id="{{ $visitId }}"
+                    data-visit-label="{{ ($visit['readable_id'] ?? '') !== '' ? '#'.$visit['readable_id'] : '' }}"
+                    data-lines="{{ e(json_encode($visit['service_cart'] ?? [])) }}">
+                <span class="material-symbols-outlined" style="font-size: 16px;">edit</span>
+                {{ translate('Edit_visit_services') }}
+            </button>
+        @endcan
         @include('bookingmodule::admin.booking.partials._repeat-visit-status-actions', ['visit' => $visit])
         @if($hasInvoiceUrl)
             <a href="{{ $invoiceUrl }}" target="_blank" class="btn btn-demo-outline btn-sm">

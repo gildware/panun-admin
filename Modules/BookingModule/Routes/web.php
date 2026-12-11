@@ -38,6 +38,7 @@ Route::group(['prefix' => 'admin', 'as' => 'admin.', 'namespace' => 'Web\Admin',
         Route::post('convert-to-repeat/{id}', [BookingController::class, 'convertToRepeat'])->name('convert_to_repeat');
         Route::post('stop-repeat/{id}', [BookingController::class, 'stopRepeat'])->name('stop_repeat');
         Route::post('extend-repeat/{id}', [BookingController::class, 'extendRepeat'])->name('extend_repeat');
+        Route::post('repeat-visit/{repeatId}/services', [BookingController::class, 'updateRepeatVisitServices'])->name('repeat_visit_services');
         Route::post('repeat-series-dates/{id}', [BookingController::class, 'updateRepeatSeriesDates'])->name('repeat_series_dates');
         Route::post('store', [BookingController::class, 'store'])->name('store');
         Route::post('whatsapp-automation-prompt/send', [BookingWhatsAppAdminPromptController::class, 'send'])->name('whatsapp_automation_prompt.send');
