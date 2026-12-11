@@ -134,7 +134,8 @@
                     <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ translate('Close') }}"></button>
                 </div>
                 <div class="modal-body">
-                    <p class="small text-muted">{{ translate('Add_or_remove_services') }}</p>
+                    <p class="small text-muted" id="visit-modal-services-help">{{ translate('Add_or_remove_services') }}</p>
+                    <div id="visit-modal-lines-error" class="text-danger small mb-2 d-none" role="alert"></div>
                     <div class="row g-2 mb-3">
                         <div class="col-md-4">
                             <label class="form-label small">{{ translate('category') }}</label>
@@ -185,6 +186,11 @@
             </div>
         </div>
     </div>
+
+    <form method="POST" action="" id="edit-repeat-visit-services-form" class="d-none">
+        @csrf
+        <input type="hidden" name="booking_create_cart_json" id="edit-visit-cart-json" value="">
+    </form>
 
     <div class="modal fade" id="addExtraServiceModal--visit" tabindex="-1" aria-hidden="true">
         <div class="modal-dialog">
@@ -268,6 +274,15 @@
             var extraServicesLabel = @json(translate('Extra_Services'));
             var grandTotalLabel = @json(translate('Grand_Total'));
             var selectOneServiceLabel = @json(translate('Select_at_least_one_service'));
+            var editVisitServicesBase = @json(url('/admin/booking/repeat-visit'));
+            var defaultServiceModalTitle = @json(translate('update_booking_list'));
+            var editVisitServicesTitle = @json(translate('Edit_visit_services'));
+            var editVisitServicesHelp = @json(translate('Edit_visit_services_help'));
+            var defaultServiceModalHelp = @json(translate('Add_or_remove_services'));
+            var updateCartLabel = @json(translate('update_cart'));
+            var saveVisitServicesLabel = @json(translate('Save_visit_services'));
+            var editVisitId = null;
+            var cartSnapshot = null;
             var scheduleVisitLabel = @json(translate('Schedule_visit'));
             var addVisitLabel = @json(translate('Add_visit'));
             var visitCart = { lines: [], extras: [] };
@@ -724,8 +739,60 @@
                 updateVisitAddLineEnabled();
             });
 
+            function resetVisitServiceEditor() {
+                editVisitId = null;
+                cartSnapshot = null;
+                $('#serviceUpdateModal--visit .modal-title').text(defaultServiceModalTitle);
+                $('#visit-modal-services-help').text(defaultServiceModalHelp);
+                $('#visit-modal-save-cart').text(updateCartLabel);
+                $('#visit-modal-lines-error').addClass('d-none').text('');
+            }
+
+            function openEditVisitServices(visitId, lines, label) {
+                if (!visitId) {
+                    return;
+                }
+                cartSnapshot = JSON.parse(JSON.stringify(visitCart));
+                editVisitId = String(visitId);
+                visitCart = { lines: Array.isArray(lines) ? lines : [], extras: [] };
+                var title = editVisitServicesTitle;
+                if (label) {
+                    title += ' ' + label;
+                }
+                $('#serviceUpdateModal--visit .modal-title').text(title);
+                $('#visit-modal-services-help').text(editVisitServicesHelp);
+                $('#visit-modal-save-cart').text(saveVisitServicesLabel);
+                $('#visit-modal-lines-error').addClass('d-none').text('');
+                openVisitServiceModal();
+            }
+
+            $(document).on('click', '.js-edit-repeat-visit-services', function (e) {
+                e.preventDefault();
+                var raw = $(this).attr('data-lines') || '[]';
+                var lines = [];
+                try {
+                    lines = JSON.parse(raw);
+                } catch (err) {
+                    lines = [];
+                }
+                openEditVisitServices($(this).attr('data-visit-id'), lines, $(this).attr('data-visit-label') || '');
+            });
+
             $('#visit-modal-save-cart').on('click', function () {
                 readVisitModalLinesIntoCart();
+                if (editVisitId) {
+                    if (!visitCart.lines.length) {
+                        $('#visit-modal-lines-error').removeClass('d-none').text(selectOneServiceLabel);
+                        return;
+                    }
+                    $('#visit-modal-lines-error').addClass('d-none').text('');
+                    $('#edit-visit-cart-json').val(JSON.stringify(visitCart.lines));
+                    $('#edit-repeat-visit-services-form').attr('action', editVisitServicesBase + '/' + encodeURIComponent(editVisitId) + '/services');
+                    editVisitId = null;
+                    cartSnapshot = null;
+                    document.getElementById('edit-repeat-visit-services-form').submit();
+                    return;
+                }
                 persistCart();
                 refreshVisitSummary();
                 hideStackedModal('serviceUpdateModal--visit');
@@ -780,7 +847,20 @@
 
             $('#serviceUpdateModal--visit, #addExtraServiceModal--visit').on('shown.bs.modal', function () {
                 $('.modal-backdrop').last().css('z-index', 1060);
-            }).on('hidden.bs.modal', keepParentOpen);
+            }).on('hidden.bs.modal', function () {
+                keepParentOpen();
+                if (this.id !== 'serviceUpdateModal--visit') {
+                    return;
+                }
+                if (editVisitId && cartSnapshot) {
+                    visitCart = cartSnapshot;
+                    persistCart();
+                    if ($('#addRepeatVisitModal').hasClass('show')) {
+                        refreshVisitSummary();
+                    }
+                }
+                resetVisitServiceEditor();
+            });
 
             modal.addEventListener('show.bs.modal', function (event) {
                 var button = event.relatedTarget;

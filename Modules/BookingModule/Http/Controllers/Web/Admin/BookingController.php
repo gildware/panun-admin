@@ -2553,6 +2553,74 @@ class BookingController extends Controller
         return redirect()->route('admin.booking.repeat_details', [$booking->id, 'web_page' => 'service_log']);
     }
 
+    public function updateRepeatVisitServices(Request $request, string $repeatId): RedirectResponse
+    {
+        try {
+            $this->authorize('booking_edit');
+        } catch (AuthorizationException $e) {
+            Toastr::error(translate('Access_denied'));
+            return redirect()->back();
+        }
+
+        $visit = $this->bookingRepeat->with('booking')->find($repeatId);
+        $booking = $visit?->booking;
+        if (! $visit || ! $booking) {
+            Toastr::error(translate('Booking not found'));
+            return redirect()->back();
+        }
+
+        $cartLines = $this->parseBookingCreateCartLinesFromRequest($request);
+        if ($cartLines === []) {
+            Toastr::error(translate('Select_at_least_one_service'));
+            return redirect()->back();
+        }
+        if (empty($booking->zone_id) || empty($booking->provider_id)) {
+            Toastr::error(translate('Provider_and_zone_are_required_to_price_services'));
+            return redirect()->back();
+        }
+
+        try {
+            $cartPricing = $this->buildAdminCreateBookingCartPricing(
+                (string) $booking->zone_id,
+                (string) $booking->provider_id,
+                $cartLines,
+                [],
+                []
+            );
+        } catch (ValidationException $e) {
+            Toastr::error(collect($e->errors())->flatten()->first() ?: translate('Invalid_service'));
+            return redirect()->back();
+        }
+
+        $cartPricing['extra_fee'] = round((float) ($visit->extra_fee ?? 0), 2);
+
+        try {
+            DB::transaction(function () use ($booking, $visit, $cartPricing) {
+                app(AdminRepeatBookingWriter::class)->replaceVisitServicesFromCart($booking, $visit, $cartPricing);
+                $booking->refresh();
+                $this->assertBookingTotalNotBelowPaid($booking);
+            });
+        } catch (ValidationException $e) {
+            Toastr::error(collect($e->errors())->flatten()->first() ?: translate('Visit_services_could_not_be_updated'));
+            return redirect()->back();
+        } catch (\Throwable $e) {
+            Log::error('ADMIN_BOOKING_UPDATE_REPEAT_VISIT_SERVICES_FAILED', [
+                'booking_id' => $booking->id,
+                'booking_repeat_id' => $visit->id,
+                'message' => $e->getMessage(),
+            ]);
+            Toastr::error(translate('Visit_services_could_not_be_updated'));
+            return redirect()->back();
+        }
+
+        Toastr::success(translate('Visit_services_updated'));
+
+        $seriesUrl = route('admin.booking.repeat_details', [$booking->id, 'web_page' => 'details']);
+        $join = str_contains($seriesUrl, '?') ? '&' : '?';
+
+        return redirect()->to($seriesUrl . $join . 'visit=' . $visit->id . '#repeat-service-log');
+    }
+
     /**
      * Extra service / spare part lines submitted with add/schedule visit.
      *
@@ -5238,7 +5306,7 @@ class BookingController extends Controller
             return $this->repeatDetailsActivitySubpage($id, $webPage);
         }
 
-        $booking = $this->booking->with(['repeat.detail.service','repeat.scheduleHistories','repeat.repeatHistories','repeat.extra_services','repeat.serviceman.user', 'detail.service' => function ($query) {
+        $booking = $this->booking->with(['repeat.detail.service','repeat.details_amounts','repeat.scheduleHistories','repeat.repeatHistories','repeat.extra_services','repeat.serviceman.user', 'detail.service' => function ($query) {
             $query->withTrashed();
         }, 'detail.service.category', 'detail.service.subCategory', 'customer', 'provider',
             'serviceman', 'status_histories.user', 'booking_partial_payments.ledgerTransactions', 'booking_offline_payments',
@@ -5359,6 +5427,28 @@ class BookingController extends Controller
                         'tax' => (float) ($detail->tax_amount ?? 0),
                         'total' => (float) ($detail->total_cost ?? 0),
                     ];
+                })->values()->all();
+                $row['service_cart'] = $repeat->detail->map(function ($detail) use ($repeat) {
+                    $svc = $detail->service;
+                    $unit = (float) ($detail->service_cost ?? 0);
+                    $amount = $repeat->details_amounts->firstWhere('booking_repeat_details_id', $detail->id);
+                    $discount = (float) ($detail->discount_amount ?? 0) + (float) ($detail->campaign_discount_amount ?? 0);
+
+                    return [
+                        'service_id' => (string) ($detail->service_id ?? ''),
+                        'variant_key' => (string) ($detail->variant_key ?? ''),
+                        'quantity' => max(1, (int) ($detail->quantity ?? 1)),
+                        'service_name' => (string) ($detail->service_name ?? ($svc->name ?? '')),
+                        'variant_label' => (string) ($detail->variant_key ?? ''),
+                        'category_id' => $svc && ! empty($svc->category_id) ? (string) $svc->category_id : null,
+                        'sub_category_id' => $svc && ! empty($svc->sub_category_id) ? (string) $svc->sub_category_id : null,
+                        'unit_price' => $unit > 0 ? $unit : null,
+                        'line_discount' => $discount,
+                        'line_discount_cost_bearer' => DiscountCostBearer::normalize($amount->discount_cost_bearer ?? null),
+                        'catalog_unit_price' => 0,
+                    ];
+                })->filter(function ($line) {
+                    return $line['service_id'] !== '' && $line['variant_key'] !== '';
                 })->values()->all();
                 $row['extra_lines'] = $repeat->extra_services->map(function ($extra) {
                     return [

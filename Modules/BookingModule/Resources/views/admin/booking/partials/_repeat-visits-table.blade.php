@@ -29,6 +29,8 @@
                 $visitModalId = 'repeat-visit-modal-' . $visitId;
                 $visitInvoiceUrl = (string) ($visit['invoice_url'] ?? '');
                 $hasVisitInvoice = $visitInvoiceUrl !== '';
+                $visitServiceCart = $visit['service_cart'] ?? [];
+                $visitReadable = (string) ($visit['readable_id'] ?? '');
             @endphp
             <tr class="repeat-visit-row" id="repeat-visit-row-{{ $visitId }}">
                 <td>
@@ -63,6 +65,15 @@
                                 </button>
                             @endcan
                         @endif
+                        @can('booking_edit')
+                            <button type="button" class="action-btn btn--light-primary js-edit-repeat-visit-services" style="--size: 30px"
+                                    data-visit-id="{{ $visitId }}"
+                                    data-visit-label="{{ $visitReadable !== '' ? '#'.$visitReadable : '' }}"
+                                    data-lines="{{ e(json_encode($visitServiceCart)) }}"
+                                    title="{{ translate('Edit_visit_services') }}">
+                                <span class="material-icons">edit</span>
+                            </button>
+                        @endcan
                         @if($hasVisitInvoice)
                             <a href="{{ $visitInvoiceUrl }}" target="_blank"
                                class="action-btn btn--light-primary text-primary" style="--size: 30px"
