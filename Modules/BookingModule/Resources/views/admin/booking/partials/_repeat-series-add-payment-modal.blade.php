@@ -14,6 +14,7 @@
                   data-loss-allocation="0"
                   novalidate>
                 @csrf
+                <input type="hidden" name="submit_token" value="{{ (string) \Illuminate\Support\Str::uuid() }}">
                 <div class="modal-header">
                     <h5 class="modal-title">{{ translate('Add payment') }}</h5>
                     <button type="button" class="btn-close" data-bs-dismiss="modal"></button>

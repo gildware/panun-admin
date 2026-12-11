@@ -778,6 +778,29 @@
                             </div>
                         </div>
                     </div>
+                    @php
+                        $revenueSettlement = get_booking_received_and_settlement($booking);
+                        $bookingTotalForPayment = round((float) get_booking_payable_total_for_partial_dues($booking), 2);
+                        $__bfsScaledLive = null;
+                        if (trim((string) ($booking->settlement_outcome ?? '')) === \Modules\BookingModule\Services\BookingFinancialSettlementService::OUTCOME_SCALED_TO_PAYMENTS) {
+                            $__bfsScaledLive = app(\Modules\BookingModule\Services\BookingFinancialSettlementService::class)->buildPreview($booking);
+                        }
+                        $__headerHasDisputedSnapshot = ! empty($booking->reopen_disputed_snapshot) && is_array($booking->reopen_disputed_snapshot);
+                        $__disputedSnap = $__headerHasDisputedSnapshot ? (array) $booking->reopen_disputed_snapshot : [];
+                        $__dsFinalAdmin = $__headerHasDisputedSnapshot ? round((float) ($__disputedSnap['final_admin_commission'] ?? 0), 2) : 0.0;
+                        $__dsFinalProvider = $__headerHasDisputedSnapshot ? round((float) ($__disputedSnap['final_provider_earning'] ?? 0), 2) : 0.0;
+                        $__dsCompanyAfter = $__headerHasDisputedSnapshot ? round((float) ($__disputedSnap['company_cash_after_refund'] ?? 0), 2) : 0.0;
+                        $__dsProviderAfter = $__headerHasDisputedSnapshot ? round((float) ($__disputedSnap['provider_cash_after_refund'] ?? 0), 2) : 0.0;
+                        $__dsCustomerPaid = $__headerHasDisputedSnapshot ? round((float) ($__disputedSnap['customer_paid_total'] ?? 0), 2) : 0.0;
+                        $__dsCompanyPaysProvider = $__headerHasDisputedSnapshot ? round((float) ($__disputedSnap['company_pays_provider_total'] ?? ($__disputedSnap['company_owes_provider'] ?? 0)), 2) : 0.0;
+                        $__dsProviderPaysCompany = $__headerHasDisputedSnapshot ? round((float) ($__disputedSnap['provider_total_remittance_to_company'] ?? ($__disputedSnap['provider_owes_company'] ?? 0)), 2) : 0.0;
+                    @endphp
+                    <div class="mt-3">
+                        @include('bookingmodule::admin.booking.partials._booking-overview-revenue-settlement', [
+                            'booking' => $booking,
+                            'revenueSettlement' => $revenueSettlement,
+                        ])
+                    </div>
                 </div>
             </div>
 
