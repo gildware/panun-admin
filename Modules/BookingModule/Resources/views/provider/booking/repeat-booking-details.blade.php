@@ -26,6 +26,9 @@
 @section('content')
     @php
         $bookingHasTax = (float)($booking->total_tax_amount ?? 0) > 0;
+        $seriesPayable = round((float) get_booking_total_amount($booking), 2);
+        $seriesPaid = round((float) get_booking_total_paid($booking), 2);
+        $seriesDue = round((float) get_booking_admin_add_payment_remaining_amount($booking), 2);
     @endphp
     <div class="main-content">
         <div class="container-fluid">
@@ -382,40 +385,33 @@
                                                 <tr>
                                                     <td><strong>{{ translate('Grand_Total') }}</strong></td>
                                                     <td class="text--end pe--4">
-                                                        <strong>{{ with_currency_symbol($booking->total_booking_amount) }}</strong>
+                                                        <strong>{{ with_currency_symbol($seriesPayable) }}</strong>
                                                     </td>
                                                 </tr>
-                                                <?php
-                                                    $repeats = collect($booking->repeats); // Convert repeats to a collection
-                                                    $paidAmount = $repeats->where('booking_status', 'completed')->sum('total_booking_amount');
-                                                    $canceledAmount = $repeats->where('booking_status', 'canceled')->sum('total_booking_amount');
-                                                    $paid = $repeats->where('booking_status', 'completed')->count();
-                                                ?>
+                                                @php
+                                                    $canceledAmount = collect($booking->repeats ?? [])
+                                                        ->whereIn('booking_status', ['canceled', 'cancelled'])
+                                                        ->sum('total_booking_amount');
+                                                @endphp
                                                 <tr>
-                                                    <td>
-                                                        {{ translate('Paid') }}
-                                                        <small
-                                                            class="fz-12">({{ translate('for ' . $paid . ' Bookings') }})</small>
-                                                    </td>
+                                                    <td>{{ translate('Paid') }}</td>
                                                     <td class="text--end pe--4">
-                                                        {{ with_currency_symbol($paidAmount) }}
+                                                        {{ with_currency_symbol($seriesPaid) }}
                                                     </td>
                                                 </tr>
+                                                @if ($canceledAmount > 0)
                                                 <tr>
                                                     <td>{{ translate('Canceled_Amount') }}</td>
                                                     <td class="text--end pe--4">
                                                         {{ with_currency_symbol($canceledAmount) }}</td>
                                                 </tr>
+                                                @endif
 
-                                                <?php
-                                                    $dueAmount = $booking->total_booking_amount - ($paidAmount + $canceledAmount);
-                                                ?>
-
-                                                @if ($dueAmount > 0 && $booking['booking_status'] != 'canceled')
+                                                @if ($seriesDue > 0 && ! in_array($booking['booking_status'], ['canceled', 'cancelled', 'refunded'], true))
                                                     <tr>
                                                         <td>{{ translate('Due_Amount') }}</td>
                                                         <td class="text--end pe--4">
-                                                            {{ with_currency_symbol($dueAmount) }}</td>
+                                                            {{ with_currency_symbol($seriesDue) }}</td>
                                                     </tr>
                                                 @endif
 

@@ -322,6 +322,12 @@ if (! function_exists('sync_repeat_series_additional_charges')) {
             return;
         }
 
+        if (app(\Modules\BookingModule\Services\AdminRepeatBookingWriter::class)->visitingChargePolicy($parent)['mode'] !== '') {
+            app(\Modules\BookingModule\Services\AdminRepeatBookingWriter::class)->reapplyVisitingChargePolicy($parent);
+
+            return;
+        }
+
         $totalExtra = 0.0;
         $mergedLines = [];
 

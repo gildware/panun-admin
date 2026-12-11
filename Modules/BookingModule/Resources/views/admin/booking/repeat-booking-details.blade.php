@@ -24,6 +24,8 @@
         $customer_phone = $customerPhone;
         $openVisitId = (string) request()->query('visit', '');
         $repeatPaymentHistoryModalId = 'bookingPaymentHistoryModal-' . $booking->id;
+        $seriesPayable = round((float) get_booking_total_amount($booking), 2);
+        $seriesPaid = round((float) get_booking_total_paid($booking), 2);
         $seriesAddPaymentRemaining = round((float) get_booking_admin_add_payment_remaining_amount($booking), 2);
         $seriesAddPaymentStatus = strtolower(trim((string) ($booking->booking_status ?? '')));
         $seriesAddPaymentAllowedByStatus = in_array($seriesAddPaymentStatus, ['pending', 'accepted', 'ongoing'], true)
@@ -403,7 +405,7 @@
                             </div>
                             <div class="repeat-series-facts__item">
                                 <span class="repeat-series-facts__label">{{ translate('Total_Amount') }}</span>
-                                <span class="repeat-series-facts__value">{{ with_currency_symbol($booking->total_booking_amount) }}</span>
+                                <span class="repeat-series-facts__value">{{ with_currency_symbol($seriesPayable) }}</span>
                             </div>
                             @if($hasWeekNames)
                                 <div class="repeat-series-facts__item">
@@ -444,11 +446,17 @@
                                         @can('booking_edit')
                                             <button type="button" class="btn btn-demo-outline btn-sm" data-bs-toggle="modal"
                                                 data-bs-target="#serviceUpdateModal--{{ $booking['id'] }}" data-toggle="tooltip"
-                                                title="{{ translate('Add or remove services') }}">
+                                                title="{{ translate('Repeat_series_edit_services_help') }}">
                                                 <span class="material-symbols-outlined">edit</span>{{ translate('Edit Services') }}
                                             </button>
                                         @endcan
                                     @endif
+                                    @can('booking_edit')
+                                        <button type="button" class="btn btn-demo-outline btn-sm" data-bs-toggle="modal"
+                                            data-bs-target="#repeatVisitingChargeModal">
+                                            <span class="material-symbols-outlined">payments</span>{{ translate('Visiting_charges') }}
+                                        </button>
+                                    @endcan
                                     <a href="#repeat-service-log" class="btn btn-demo-outline btn-sm">{{translate('View_all_visits')}}</a>
                             </div>
                         </div>
@@ -469,9 +477,21 @@
                                     <tbody>
                                         @php
                                             $subTotal = 0;
+                                            $summaryDetails = !empty($booking->nextService['detail'])
+                                                ? $booking->nextService['detail']
+                                                : ($booking->detail ?? []);
+                                            $visitLinesTotal = 0;
+                                            foreach ($booking['repeats'] ?? [] as $repeatRow) {
+                                                if (in_array($repeatRow['booking_status'] ?? '', ['canceled', 'cancelled', 'refunded'], true)) {
+                                                    continue;
+                                                }
+                                                foreach ($repeatRow['detail'] ?? [] as $repeatLine) {
+                                                    $visitLinesTotal += (float) ($repeatLine['total_cost'] ?? 0);
+                                                }
+                                            }
                                         @endphp
-                                        @if (!empty($booking?->detail))
-                                            @foreach ($booking?->detail as $detail)
+                                        @if (!empty($summaryDetails))
+                                            @foreach ($summaryDetails as $detail)
                                                 <tr>
                                                     <td class="text-wrap ps-lg-3">
                                                         @if (isset($detail['service']))
@@ -525,7 +545,7 @@
                                                 @if($booking['repeatHistory'])
                                                     <tr>
                                                         <td class="text-capitalize">{{ translate('Initial Sub Total') }} x {{ count($booking->repeat) }} {{translate('days')}}</td>
-                                                        <td class="text--end pe--4">{{ with_currency_symbol($subTotal * $booking->totalCount) }}</td>
+                                                        <td class="text--end pe--4">{{ with_currency_symbol($visitLinesTotal > 0 ? $visitLinesTotal : ($subTotal * $booking->totalCount)) }}</td>
                                                     </tr>
                                                     <tr>
                                                         <td class="text-capitalize">{{translate('Updated Sub Total')}}  <span class="text-primary fs-12 fw-semibold" data-bs-toggle="modal" data-bs-target="#tableModal">({{translate('view_History')}})</span></td>
@@ -542,7 +562,7 @@
                                                                 {{ translate('Quoted_per_visit') }}
                                                             @endif
                                                         </td>
-                                                        <td class="text--end pe--4">{{ with_currency_symbol((int) $booking->totalCount > 0 ? $subTotal * $booking->totalCount : $subTotal) }}</td>
+                                                        <td class="text--end pe--4">{{ with_currency_symbol($visitLinesTotal > 0 ? $visitLinesTotal : ((int) $booking->totalCount > 0 ? $subTotal * $booking->totalCount : $subTotal)) }}</td>
                                                     </tr>
                                                 @endif
                                                 @if (($booking->total_discount_amount ?? 0) > 0)
@@ -604,39 +624,34 @@
                                                 <tr>
                                                     <td><strong>{{ translate('Grand_Total') }}</strong></td>
                                                     <td class="text--end pe--4">
-                                                        <strong>{{ with_currency_symbol($booking->total_booking_amount) }}</strong>
+                                                        <strong>{{ with_currency_symbol($seriesPayable) }}</strong>
                                                     </td>
                                                 </tr>
-                                                <?php
-                                                    $repeats = collect($booking->repeats); // Convert repeats to a collection
-                                                    $paidAmount = $repeats->where('booking_status', 'completed')->sum('total_booking_amount');
-                                                    $canceledAmount = $repeats->where('booking_status', 'canceled')->sum('total_booking_amount');
-                                                    $paid = $repeats->where('booking_status', 'completed')->count();
-                                                ?>
+                                                @php
+                                                    $canceledAmount = collect($booking->repeats ?? [])
+                                                        ->whereIn('booking_status', ['canceled', 'cancelled'])
+                                                        ->sum('total_booking_amount');
+                                                @endphp
                                                 <tr>
-                                                    <td>
-                                                        {{ translate('Paid') }}
-                                                        <small class="fz-12">({{ translate('for ' . $paid . ' Bookings') }})</small>
-                                                    </td>
+                                                    <td>{{ translate('Paid') }}</td>
                                                     <td class="text--end pe--4">
-                                                        {{ with_currency_symbol($paidAmount) }}
+                                                        {{ with_currency_symbol($seriesPaid) }}
                                                     </td>
                                                 </tr>
 
-                                                <?php
-                                                    $dueAmount = $booking->total_booking_amount - ($paidAmount + $canceledAmount);
-                                                ?>
+                                                @if ($canceledAmount > 0)
                                                 <tr>
                                                     <td>{{ translate('Canceled_Amount') }}</td>
                                                     <td class="text--end pe--4">
                                                         {{ with_currency_symbol($canceledAmount) }}</td>
                                                 </tr>
+                                                @endif
 
-                                                @if ($dueAmount > 0 && $booking['booking_status'] != 'canceled')
+                                                @if ($seriesAddPaymentRemaining > 0 && ! in_array($booking['booking_status'], ['canceled', 'cancelled', 'refunded'], true))
                                                     <tr>
                                                         <td>{{ translate('Due_Amount') }}</td>
                                                         <td class="text--end pe--4">
-                                                            {{ with_currency_symbol($dueAmount) }}</td>
+                                                            {{ with_currency_symbol($seriesAddPaymentRemaining) }}</td>
                                                     </tr>
                                                 @endif
 
@@ -874,6 +889,54 @@
     @endif
 
     @include('bookingmodule::admin.booking.partials._add-repeat-visit-modal')
+    @can('booking_edit')
+        @php
+            $visitingChargeMeta = is_array($booking->repeat_cadence_meta ?? null)
+                ? ($booking->repeat_cadence_meta['visiting_charge'] ?? [])
+                : [];
+            $visitingChargeMode = ($visitingChargeMeta['mode'] ?? '') === 'once' ? 'once' : 'each';
+            if (isset($visitingChargeMeta['amount'])) {
+                $visitingChargeAmount = (float) $visitingChargeMeta['amount'];
+            } else {
+                $firstVisitFee = collect($booking->repeat ?? [])->sortBy('service_schedule')->first();
+                $visitingChargeAmount = (float) ($firstVisitFee->extra_fee ?? 0);
+            }
+        @endphp
+        <div class="modal fade" id="repeatVisitingChargeModal" tabindex="-1" aria-hidden="true">
+            <div class="modal-dialog">
+                <div class="modal-content">
+                    <form method="POST" action="{{ route('admin.booking.repeat_visiting_charge', $booking->id) }}">
+                        @csrf
+                        <div class="modal-header">
+                            <h5 class="modal-title">{{ translate('Visiting_charges') }}</h5>
+                            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ translate('Close') }}"></button>
+                        </div>
+                        <div class="modal-body">
+                            <p class="text-muted">{{ translate('Visiting_charge_help') }}</p>
+                            <div class="mb-3">
+                                <div class="form-check">
+                                    <input class="form-check-input" type="radio" name="mode" id="visiting-charge-each" value="each" @checked($visitingChargeMode === 'each')>
+                                    <label class="form-check-label" for="visiting-charge-each">{{ translate('Visiting_charge_each_visit') }}</label>
+                                </div>
+                                <div class="form-check">
+                                    <input class="form-check-input" type="radio" name="mode" id="visiting-charge-once" value="once" @checked($visitingChargeMode === 'once')>
+                                    <label class="form-check-label" for="visiting-charge-once">{{ translate('Visiting_charge_once') }}</label>
+                                </div>
+                            </div>
+                            <div class="mb-0">
+                                <label class="form-label" for="visiting-charge-amount">{{ translate('Amount') }}</label>
+                                <input type="number" class="form-control" name="amount" id="visiting-charge-amount" min="0" step="0.01" value="{{ number_format($visitingChargeAmount, 2, '.', '') }}" required>
+                            </div>
+                        </div>
+                        <div class="modal-footer">
+                            <button type="button" class="btn btn--secondary" data-bs-dismiss="modal">{{ translate('Cancel') }}</button>
+                            <button type="submit" class="btn btn--primary">{{ translate('Save') }}</button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        </div>
+    @endcan
 
     @include('bookingmodule::admin.booking.partials._booking-status-reason-modal')
 
@@ -904,6 +967,7 @@
                     <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
                 </div>
                 <div class="modal-body px-4">
+                    <p class="text-muted">{{ translate('Repeat_series_edit_services_help') }}</p>
                     <div class="d-flex align-items-end justify-content-between gap-3 flex-wrap mb-4">
                         <div>
                             <h5 class="mb-2">
@@ -970,8 +1034,11 @@
                                                         class="badge badge-pill badge-danger">{{ translate('Service_unavailable') }}</span>
                                                 @endif
                                             </td>
-                                            <td class="text--end" id="service-cost-{{ $detail['variant_key'] }}">
-                                                {{ currency_symbol() . ' ' . $detail['service_cost'] }}</td>
+                                            <td class="text--end" id="service-cost-{{ $detail['variant_key'] }}" style="min-width: 8rem;">
+                                                <input type="number" min="0.01" step="0.01" name="service_cost[]"
+                                                    class="form-control text-end"
+                                                    value="{{ $detail['service_cost'] }}" required>
+                                            </td>
                                             <td>
                                                 <input type="number" min="1" name="qty[]"
                                                     class="form-control qty-width dark-color-bo m-auto"

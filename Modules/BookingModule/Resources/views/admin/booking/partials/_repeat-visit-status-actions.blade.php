@@ -7,6 +7,7 @@
     $isCompact = ! empty($compact);
     $hasNextStatuses = count($nextStatuses) > 0;
     $hasStatusUrl = $statusUrl !== '';
+    $ongoingBlockedBySchedule = false;
 @endphp
 @if($hasStatusUrl && $hasNextStatuses)
     @can('booking_can_manage_status')
@@ -19,6 +20,7 @@
                     if ($nextStatus === 'ongoing' && ! $canMarkOngoing) {
                         $btnDisabled = true;
                         $btnTitle = translate('Booking_ongoing_only_on_or_after_schedule_date');
+                        $ongoingBlockedBySchedule = true;
                     }
                     if (($nextStatus === 'accepted' || $nextStatus === 'ongoing') && ! $hasProvider) {
                         $btnDisabled = true;
@@ -55,6 +57,9 @@
                     {{ $btnLabel }}
                 </button>
             @endforeach
+            @if($ongoingBlockedBySchedule)
+                <div class="fz-12 text-muted">{{ translate('Booking_ongoing_only_on_or_after_schedule_date') }}</div>
+            @endif
         </div>
     @endcan
 @endif

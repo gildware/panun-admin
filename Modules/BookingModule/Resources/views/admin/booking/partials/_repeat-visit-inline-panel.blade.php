@@ -22,6 +22,7 @@
     $hasServiceman = $visitServiceman !== '';
     $hasRemarks = $visitRemarks !== '';
     $statusSelectId = 'repeat-visit-status-' . $visitId;
+    $hideVisitVisitingCharge = (bool) ($hideVisitVisitingCharge ?? false);
 @endphp
 <div class="repeat-visit-inline">
     <div class="repeat-visit-inline__meta">
@@ -37,6 +38,12 @@
             <span class="text-muted d-block fz-11 text-uppercase">{{ translate('Visit_total') }}</span>
             <strong>{{ with_currency_symbol($visitPayable) }}</strong>
         </div>
+        @unless($hideVisitVisitingCharge)
+        <div>
+            <span class="text-muted d-block fz-11 text-uppercase">{{ translate('Visiting_charges') }}</span>
+            <strong>{{ with_currency_symbol($visit['extra_fee'] ?? 0) }}</strong>
+        </div>
+        @endunless
         <div>
             <span class="text-muted d-block fz-11 text-uppercase">{{ translate('Serviceman') }}</span>
             <strong>{{ $hasServiceman ? $visitServiceman : translate('Not_assigned') }}</strong>
@@ -94,6 +101,22 @@
     @if($hasRemarks)
         <p class="mb-3 fz-12"><span class="text-muted">{{ translate('Visit_remarks') }}:</span> {{ $visitRemarks }}</p>
     @endif
+
+    @can('booking_edit')
+        @unless($hideVisitVisitingCharge)
+        <form method="POST" action="{{ route('admin.booking.repeat_visit_visiting_charge', $visitId) }}" class="border rounded-3 p-3 mb-3">
+            @csrf
+            <label class="form-label" for="visit-visiting-charge-{{ $visitId }}">{{ translate('Visiting_charge_this_visit') }}</label>
+            <div class="d-flex flex-wrap gap-2 align-items-center">
+                <input type="number" class="form-control" style="max-width: 10rem;" name="amount"
+                       id="visit-visiting-charge-{{ $visitId }}" min="0" step="0.01"
+                       value="{{ number_format((float) ($visit['extra_fee'] ?? 0), 2, '.', '') }}" required>
+                <button type="submit" class="btn btn-demo-outline btn-sm">{{ translate('Save') }}</button>
+            </div>
+            <p class="form-text mb-0">{{ translate('Visiting_charge_this_visit_help') }}</p>
+        </form>
+        @endunless
+    @endcan
 
     <div class="d-flex flex-wrap align-items-center gap-2">
         @can('booking_edit')
