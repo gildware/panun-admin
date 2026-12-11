@@ -817,6 +817,9 @@
         'booking' => $booking,
         'repeatPaymentHistoryModalId' => $repeatPaymentHistoryModalId,
     ])
+    @include('bookingmodule::admin.booking.partials._repeat-delete-payment-modal', [
+        'booking' => $booking,
+    ])
     @if(! empty($showSeriesAddPayment))
         @include('bookingmodule::admin.booking.partials._repeat-series-add-payment-modal', [
             'booking' => $booking,

@@ -9538,13 +9538,10 @@ class BookingController extends Controller
     }
 
     /**
-     * Parent bookings only; not canceled / refunded repeat children.
+     * Single bookings and repeat series parents. Canceled or refunded series cannot have a payment removed.
      */
     private function bookingAllowsAdminPartialPaymentDeletion(Booking $booking): bool
     {
-        if ((int) ($booking->is_repeated ?? 0) !== 0) {
-            return false;
-        }
         $status = strtolower(trim((string) ($booking->booking_status ?? '')));
 
         return ! in_array($status, ['canceled', 'cancelled', 'refunded'], true);
