@@ -9334,6 +9334,21 @@ class BookingController extends Controller
         $dueAfterThisPayment = round(max(0.0, $payableCapForPartialDue - $newTotalPaidAfterThis), 2);
 
         $partial = null;
+        $submitToken = substr(preg_replace('/[^a-zA-Z0-9_-]/', '', (string) $request->input('submit_token', '')), 0, 64);
+        $dedupeKey = $submitToken !== '' ? 'booking-add-payment:'.$booking->id.':'.$submitToken : null;
+        if ($dedupeKey !== null && ! \Illuminate\Support\Facades\Cache::add($dedupeKey, 1, now()->addMinutes(3))) {
+            if ($request->wantsJson()) {
+                $payload = response_formatter(DEFAULT_UPDATE_200, null);
+                $payload['message'] = translate('Payment added successfully.');
+
+                return response()->json($payload, 200);
+            }
+            Toastr::success(translate('Payment added successfully.'));
+
+            return back();
+        }
+
+        try {
         DB::transaction(function () use ($booking, $amount, $receivedBy, $inflow, $date, $dueAfterThisPayment, $isScaledSettlement, $splitProvider, $splitCompany, &$partial) {
             $attrs = [
                 'paid_with' => 'admin_entry',
@@ -9389,6 +9404,12 @@ class BookingController extends Controller
                 }
             }
         });
+        } catch (\Throwable $e) {
+            if ($dedupeKey !== null) {
+                \Illuminate\Support\Facades\Cache::forget($dedupeKey);
+            }
+            throw $e;
+        }
 
         $waPaymentPrompt = null;
         try {

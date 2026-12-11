@@ -200,9 +200,17 @@
         $form.find('button[type="submit"]').prop('disabled', false);
     });
 
-    $(document).on('submit', '.add-payment-form', function (e) {
+    function repeatPaymentSubmitToken() {
+        return 'pay-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10);
+    }
+
+    $(document).off('submit.repeatSeriesPayment', '.add-payment-form').on('submit.repeatSeriesPayment', '.add-payment-form', function (e) {
         e.preventDefault();
         var $form = $(this);
+        if ($form.data('paymentSubmitting')) {
+            return false;
+        }
+        $form.data('paymentSubmitting', true);
         var $modal = $form.closest('.modal');
         var $errBox = $form.find('.add-payment-modal-errors');
         $errBox.addClass('d-none').empty();
@@ -284,6 +292,8 @@
             }
             location.reload();
         }).fail(function (xhr) {
+            $form.data('paymentSubmitting', false);
+            $form.find('input[name="submit_token"]').val(repeatPaymentSubmitToken());
             $btn.prop('disabled', false);
             var msgs = [];
             var payload = xhr.responseJSON;
