@@ -4,6 +4,8 @@
     foreach ($installmentPayload['rows'] ?? [] as $row) {
         $dateRaw = (string) ($row['date'] ?? '');
         $installmentRows[] = [
+            'id' => (string) ($row['id'] ?? ''),
+            'paid_with' => (string) ($row['paid_with'] ?? ''),
             'serial' => $row['serial'] ?? 0,
             'date_label' => $dateRaw !== '' ? \Carbon\Carbon::parse($dateRaw)->format('d M Y, H:i:s') : '—',
             'received_by_label' => $row['received_by_label'] ?? '—',
@@ -14,6 +16,10 @@
         ];
     }
     $hasInstallments = count($installmentRows) > 0;
+    $showInstallmentPaymentDeleteColumn = auth()->check()
+        && auth()->user()->can('booking_can_manage_status')
+        && ! in_array(strtolower(trim((string) ($booking->booking_status ?? ''))), ['canceled', 'cancelled', 'refunded'], true);
+    $installmentColumnCount = $showInstallmentPaymentDeleteColumn ? 8 : 7;
     $refundLedgerRows = \Modules\TransactionModule\Entities\LedgerTransaction::query()
         ->where('booking_id', $booking->id)
         ->where('reason', \Modules\TransactionModule\Entities\LedgerTransaction::REASON_REFUND)
@@ -60,6 +66,9 @@
                 <th class="text-nowrap">{{ translate('Payment_Method') }}</th>
                 <th class="text-nowrap">{{ translate('transaction_id') }}</th>
                 <th class="text-nowrap">{{ translate('Due_after_this_payment') }}</th>
+                @if($showInstallmentPaymentDeleteColumn)
+                    <th class="text-nowrap text-end">{{ translate('Action') }}</th>
+                @endif
             </tr>
         </thead>
         <tbody>
@@ -73,11 +82,26 @@
                         <td class="text-break">{{ $pp['payment_method_label'] }}</td>
                         <td class="text-break">{{ $pp['transaction_id'] }}</td>
                         <td class="text-end">{{ with_currency_symbol($pp['due_after_payment']) }}</td>
+                        @if($showInstallmentPaymentDeleteColumn)
+                            <td class="text-end text-nowrap">
+                                @if($pp['paid_with'] === 'admin_entry' && $pp['id'] !== '')
+                                    <button type="button"
+                                        class="btn btn-outline-danger btn-sm py-0 px-2 fz-11"
+                                        title="{{ translate('Delete_payment_entry') }}"
+                                        data-bs-toggle="modal"
+                                        data-bs-target="#deleteAdminPartialPaymentConfirm-{{ $booking->id }}"
+                                        data-partial-payment-id="{{ $pp['id'] }}"
+                                        data-amount-line="{{ e(translate('Amount')) }}: {{ e(with_currency_symbol($pp['amount'])) }}">{{ translate('Delete') }}</button>
+                                @else
+                                    <span class="text-muted">—</span>
+                                @endif
+                            </td>
+                        @endif
                     </tr>
                 @endforeach
             @else
                 <tr>
-                    <td colspan="7" class="text-center text-muted py-3">{{ translate('No data available') }}</td>
+                    <td colspan="{{ $installmentColumnCount }}" class="text-center text-muted py-3">{{ translate('No data available') }}</td>
                 </tr>
             @endif
         </tbody>
