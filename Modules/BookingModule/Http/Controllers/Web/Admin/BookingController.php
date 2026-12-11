@@ -2621,6 +2621,104 @@ class BookingController extends Controller
         return redirect()->to($seriesUrl . $join . 'visit=' . $visit->id . '#repeat-service-log');
     }
 
+    public function updateRepeatVisitingCharge(Request $request, string $id): RedirectResponse
+    {
+        try {
+            $this->authorize('booking_edit');
+        } catch (AuthorizationException $e) {
+            Toastr::error(translate('Access_denied'));
+            return redirect()->back();
+        }
+
+        $booking = $this->booking->with('repeat')->find($id);
+        if (! $booking || ! (int) ($booking->is_repeated ?? 0)) {
+            Toastr::error(translate('Booking not found'));
+            return redirect()->back();
+        }
+
+        $validated = $request->validate([
+            'mode' => ['required', 'in:each,once'],
+            'amount' => ['required', 'numeric', 'min:0'],
+        ]);
+
+        try {
+            DB::transaction(function () use ($booking, $validated) {
+                app(AdminRepeatBookingWriter::class)->saveVisitingChargePolicy(
+                    $booking,
+                    (string) $validated['mode'],
+                    (float) $validated['amount']
+                );
+                $booking->refresh();
+                $this->assertBookingTotalNotBelowPaid($booking);
+            });
+        } catch (ValidationException $e) {
+            Toastr::error(collect($e->errors())->flatten()->first() ?: translate('Visiting_charge_could_not_be_updated'));
+            return redirect()->back();
+        } catch (\Throwable $e) {
+            Log::error('ADMIN_BOOKING_REPEAT_VISITING_CHARGE_FAILED', [
+                'booking_id' => $booking->id,
+                'message' => $e->getMessage(),
+            ]);
+            Toastr::error(translate('Visiting_charge_could_not_be_updated'));
+            return redirect()->back();
+        }
+
+        Toastr::success(translate('Visiting_charge_updated'));
+
+        return redirect()->route('admin.booking.repeat_details', [$booking->id, 'web_page' => 'details']);
+    }
+
+    public function updateRepeatVisitVisitingCharge(Request $request, string $repeatId): RedirectResponse
+    {
+        try {
+            $this->authorize('booking_edit');
+        } catch (AuthorizationException $e) {
+            Toastr::error(translate('Access_denied'));
+            return redirect()->back();
+        }
+
+        $visit = $this->bookingRepeat->with('booking')->find($repeatId);
+        $booking = $visit?->booking;
+        if (! $visit || ! $booking) {
+            Toastr::error(translate('Booking not found'));
+            return redirect()->back();
+        }
+
+        $validated = $request->validate([
+            'amount' => ['required', 'numeric', 'min:0'],
+        ]);
+
+        try {
+            DB::transaction(function () use ($booking, $visit, $validated) {
+                app(AdminRepeatBookingWriter::class)->saveVisitVisitingCharge(
+                    $booking,
+                    $visit,
+                    (float) $validated['amount']
+                );
+                $booking->refresh();
+                $this->assertBookingTotalNotBelowPaid($booking);
+            });
+        } catch (ValidationException $e) {
+            Toastr::error(collect($e->errors())->flatten()->first() ?: translate('Visiting_charge_could_not_be_updated'));
+            return redirect()->back();
+        } catch (\Throwable $e) {
+            Log::error('ADMIN_BOOKING_REPEAT_VISIT_VISITING_CHARGE_FAILED', [
+                'booking_id' => $booking->id,
+                'booking_repeat_id' => $visit->id,
+                'message' => $e->getMessage(),
+            ]);
+            Toastr::error(translate('Visiting_charge_could_not_be_updated'));
+            return redirect()->back();
+        }
+
+        Toastr::success(translate('Visiting_charge_updated'));
+
+        $seriesUrl = route('admin.booking.repeat_details', [$booking->id, 'web_page' => 'details']);
+        $join = str_contains($seriesUrl, '?') ? '&' : '?';
+
+        return redirect()->to($seriesUrl . $join . 'visit=' . $visit->id . '#repeat-service-log');
+    }
+
     /**
      * Extra service / spare part lines submitted with add/schedule visit.
      *
@@ -8498,10 +8596,14 @@ class BookingController extends Controller
         }
         $request->merge(['service_info' => collect($service_info)]);
         $booking = $this->bookingRepeat
-            ->with('detail')
+            ->with(['detail', 'details_amounts'])
             ->where('id', $request['booking_repeat_id'])->first();
         if ($redirect = $this->redirectIfLineItemsLocked($booking)) {
             return $redirect;
+        }
+
+        if (is_array($request->input('service_cost'))) {
+            return $this->applyRepeatVisitServicePrices($request, $booking);
         }
 
         $totalOldQuantity = 0;
@@ -8700,6 +8802,125 @@ class BookingController extends Controller
 
         Toastr::success(translate(DEFAULT_UPDATE_200['message']));
         return back();
+    }
+
+    private function applyRepeatVisitServicePrices(Request $request, BookingRepeat $visit): RedirectResponse
+    {
+        $parent = $this->booking->find($request['booking_id']);
+        if (! $parent || empty($parent->zone_id) || empty($parent->provider_id)) {
+            Toastr::error(translate('Provider_and_zone_are_required_to_price_services'));
+
+            return back();
+        }
+
+        $prices = $request->input('service_cost', []);
+        $lines = [];
+        foreach ($request['service_ids'] as $key => $serviceId) {
+            $variant = (string) ($request['variant_keys'][$key] ?? '');
+            $quantity = max(1, (int) ($request['qty'][$key] ?? 1));
+            $unit = round((float) ($prices[$key] ?? 0), 4);
+            if ($unit <= 0 || $variant === '' || empty($serviceId)) {
+                Toastr::error(translate('Invalid_service'));
+
+                return back();
+            }
+            $existing = $visit->detail->first(function ($row) use ($serviceId, $variant) {
+                return (string) $row->service_id === (string) $serviceId && (string) $row->variant_key === $variant;
+            });
+            $discount = $existing
+                ? (float) $existing->discount_amount + (float) $existing->campaign_discount_amount
+                : 0.0;
+            $amountRow = $existing
+                ? $visit->details_amounts->firstWhere('booking_repeat_details_id', $existing->id)
+                : null;
+            $lines[] = [
+                'service_id' => (string) $serviceId,
+                'variant_key' => $variant,
+                'quantity' => $quantity,
+                'unit_price' => $unit,
+                'line_discount' => max(0.0, $discount),
+                'line_discount_cost_bearer' => DiscountCostBearer::normalize($amountRow->discount_cost_bearer ?? null),
+            ];
+        }
+
+        try {
+            $pricing = $this->buildAdminCreateBookingCartPricing(
+                (string) $parent->zone_id,
+                (string) $parent->provider_id,
+                $lines,
+                [],
+                []
+            );
+        } catch (ValidationException $e) {
+            Toastr::error(collect($e->errors())->flatten()->first() ?: translate('Invalid_service'));
+
+            return back();
+        }
+
+        $targets = collect();
+        if ((string) $request->input('next_all_booking_change') === '1') {
+            $targets = $this->bookingRepeat
+                ->where('booking_id', $parent->id)
+                ->whereIn('booking_status', ['pending', 'accepted', 'ongoing'])
+                ->where('id', '!=', $visit->id)
+                ->get();
+        }
+
+        try {
+            DB::transaction(function () use ($parent, $visit, $pricing, $targets) {
+                $sourcePricing = $pricing;
+                $sourcePricing['extra_fee'] = round((float) ($visit->extra_fee ?? 0), 2);
+                $writer = app(AdminRepeatBookingWriter::class);
+                $writer->replaceVisitServicesFromCart($parent, $visit, $sourcePricing);
+                $this->syncParentServicePricesFromVisit($parent, $visit->fresh(['detail']));
+                foreach ($targets as $target) {
+                    $copy = $pricing;
+                    $copy['extra_fee'] = round((float) ($target->extra_fee ?? 0), 2);
+                    $writer->replaceVisitServicesFromCart($parent->fresh(), $target, $copy);
+                }
+                $parent->refresh();
+                $this->assertBookingTotalNotBelowPaid($parent);
+            });
+        } catch (ValidationException $e) {
+            Toastr::error(collect($e->errors())->flatten()->first() ?: translate('Booking_total_cannot_be_less_than_paid_amount'));
+
+            return back();
+        } catch (\Throwable $e) {
+            Log::error('ADMIN_BOOKING_REPEAT_SERVICE_PRICE_FAILED', [
+                'booking_id' => $parent->id,
+                'booking_repeat_id' => $visit->id,
+                'message' => $e->getMessage(),
+            ]);
+            Toastr::error(translate('Visit_services_could_not_be_updated'));
+
+            return back();
+        }
+
+        Toastr::success(translate(DEFAULT_UPDATE_200['message']));
+
+        return back();
+    }
+
+    private function syncParentServicePricesFromVisit(Booking $parent, BookingRepeat $visit): void
+    {
+        $parent->load('detail');
+        $visit->loadMissing('detail');
+        foreach ($visit->detail as $line) {
+            $parentLine = $parent->detail->first(function ($row) use ($line) {
+                return (string) $row->service_id === (string) $line->service_id
+                    && (string) $row->variant_key === (string) $line->variant_key;
+            });
+            if (! $parentLine) {
+                continue;
+            }
+            $parentLine->service_cost = $line->service_cost;
+            $parentLine->quantity = $line->quantity;
+            $parentLine->discount_amount = $line->discount_amount;
+            $parentLine->campaign_discount_amount = $line->campaign_discount_amount;
+            $parentLine->tax_amount = $line->tax_amount;
+            $parentLine->total_cost = $line->total_cost;
+            $parentLine->save();
+        }
     }
 
 

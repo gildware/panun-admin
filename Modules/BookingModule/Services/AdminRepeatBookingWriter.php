@@ -372,6 +372,7 @@ class AdminRepeatBookingWriter
         $added = 0;
         foreach ($dates as $date) {
             $index = $existingCount + $added;
+            $templateExtra = $this->visitingChargePolicy($booking)['mode'] !== '' ? 0.0 : (float) $template->extra_fee;
             $repeat = $this->makeRepeatRow(
                 $booking,
                 $type,
@@ -380,7 +381,7 @@ class AdminRepeatBookingWriter
                 (float) $template->total_tax_amount,
                 (float) $template->total_discount_amount,
                 (float) $template->total_campaign_discount_amount,
-                (float) $template->extra_fee,
+                $templateExtra,
                 $index,
                 $laterStatus,
                 $addressJson,
@@ -423,11 +424,18 @@ class AdminRepeatBookingWriter
             $booking->total_tax_amount = round((float) $booking->total_tax_amount + ((float) $template->total_tax_amount * $added), 2);
             $booking->total_discount_amount = round((float) $booking->total_discount_amount + ((float) $template->total_discount_amount * $added), 2);
             $booking->total_campaign_discount_amount = round((float) $booking->total_campaign_discount_amount + ((float) $template->total_campaign_discount_amount * $added), 2);
-            $booking->extra_fee = round((float) $booking->extra_fee + ((float) $template->extra_fee * $added), 2);
+            $policyActive = $this->visitingChargePolicy($booking)['mode'] !== '';
+            if (! $policyActive) {
+                $booking->extra_fee = round((float) $booking->extra_fee + ((float) $template->extra_fee * $added), 2);
+            }
             if ((string) ($booking->booking_status ?? '') === 'completed') {
                 $booking->booking_status = 'accepted';
             }
             $booking->save();
+            if ($policyActive) {
+                $booking->load('repeat');
+                $this->reapplyVisitingChargePolicy($booking);
+            }
         }
 
         return $added;
@@ -668,6 +676,147 @@ class AdminRepeatBookingWriter
         $booking->repeat_cadence_meta = $meta;
         $booking->repeat_until_stopped = $untilStopped ? 1 : 0;
         $booking->save();
+    }
+
+    /**
+     * @return array{mode: string, amount: float, overrides: array<string, float>}
+     */
+    public function visitingChargePolicy(Booking $booking): array
+    {
+        $meta = is_array($booking->repeat_cadence_meta) ? $booking->repeat_cadence_meta : [];
+        $policy = is_array($meta['visiting_charge'] ?? null) ? $meta['visiting_charge'] : [];
+        $mode = (string) ($policy['mode'] ?? '');
+        if (! in_array($mode, ['each', 'once', 'custom'], true)) {
+            $mode = '';
+        }
+        $overrides = [];
+        foreach ((array) ($policy['overrides'] ?? []) as $visitId => $amount) {
+            $overrides[(string) $visitId] = round(max(0, (float) $amount), 2);
+        }
+
+        return [
+            'mode' => $mode,
+            'amount' => round(max(0, (float) ($policy['amount'] ?? 0)), 2),
+            'overrides' => $overrides,
+        ];
+    }
+
+    public function saveVisitingChargePolicy(Booking $booking, string $mode, float $amount): void
+    {
+        $mode = $mode === 'once' ? 'once' : 'each';
+        $meta = is_array($booking->repeat_cadence_meta) ? $booking->repeat_cadence_meta : [];
+        $meta['visiting_charge'] = [
+            'mode' => $mode,
+            'amount' => round(max(0, $amount), 2),
+            'overrides' => [],
+        ];
+        $booking->repeat_cadence_meta = $meta;
+        $booking->save();
+        $this->reapplyVisitingChargePolicy($booking);
+    }
+
+    public function saveVisitVisitingCharge(Booking $booking, BookingRepeat $visit, float $amount): void
+    {
+        $policy = $this->visitingChargePolicy($booking);
+        $mode = in_array($policy['mode'], ['each', 'once', 'custom'], true) ? $policy['mode'] : 'custom';
+        $overrides = $policy['overrides'];
+        $overrides[(string) $visit->id] = round(max(0, $amount), 2);
+        $meta = is_array($booking->repeat_cadence_meta) ? $booking->repeat_cadence_meta : [];
+        $meta['visiting_charge'] = [
+            'mode' => $mode,
+            'amount' => $policy['amount'],
+            'overrides' => $overrides,
+        ];
+        $booking->repeat_cadence_meta = $meta;
+        $booking->save();
+        $this->reapplyVisitingChargePolicy($booking);
+    }
+
+    public function reapplyVisitingChargePolicy(Booking $booking): void
+    {
+        $policy = $this->visitingChargePolicy($booking);
+        if ($policy['mode'] === '') {
+            return;
+        }
+
+        $booking->load('repeat');
+        $repeats = $booking->repeat->sortBy(function ($repeat) {
+            return (string) ($repeat->service_schedule ?? '') . '|' . (string) ($repeat->readable_id ?? '');
+        })->values();
+
+        foreach ($repeats as $repeat) {
+            $visitId = (string) $repeat->id;
+            if ($this->visitSkipsVisitingCharge($repeat) || $policy['mode'] === 'once') {
+                $fee = 0.0;
+            } elseif (array_key_exists($visitId, $policy['overrides'])) {
+                $fee = $policy['overrides'][$visitId];
+            } elseif ($policy['mode'] === 'each') {
+                $fee = $policy['amount'];
+            } else {
+                $fee = round(max(0, (float) ($repeat->extra_fee ?? 0)), 2);
+            }
+            if (round((float) ($repeat->extra_fee ?? 0), 2) !== $fee) {
+                $repeat->extra_fee = $fee;
+                $repeat->save();
+            }
+        }
+
+        $active = $repeats->contains(fn ($repeat) => ! $this->visitSkipsVisitingCharge($repeat));
+        $total = $policy['mode'] === 'once'
+            ? ($active ? $policy['amount'] : 0.0)
+            : round((float) $repeats->sum(fn ($repeat) => (float) ($repeat->extra_fee ?? 0)), 2);
+        $booking->extra_fee = $total;
+        $booking->additional_charges_breakdown = $this->scaleChargeBreakdown(
+            is_array($booking->additional_charges_breakdown) ? $booking->additional_charges_breakdown : null,
+            $total
+        );
+        $booking->save();
+    }
+
+    private function visitSkipsVisitingCharge(BookingRepeat $repeat): bool
+    {
+        return in_array((string) ($repeat->booking_status ?? ''), ['canceled', 'cancelled', 'refunded'], true);
+    }
+
+    /**
+     * @param  list<array<string, mixed>>|null  $lines
+     * @return list<array<string, mixed>>|null
+     */
+    private function scaleChargeBreakdown(?array $lines, float $newTotal): ?array
+    {
+        $newTotal = round(max(0, $newTotal), 2);
+        if ($newTotal <= 0 || ! is_array($lines) || $lines === []) {
+            return null;
+        }
+
+        $old = 0.0;
+        foreach ($lines as $row) {
+            if (is_array($row)) {
+                $old += (float) ($row['amount'] ?? 0);
+            }
+        }
+        $old = round($old, 2);
+        $out = [];
+        $assigned = 0.0;
+        foreach ($lines as $row) {
+            if (! is_array($row)) {
+                continue;
+            }
+            $share = $old > 0 ? round(((float) ($row['amount'] ?? 0) / $old) * $newTotal, 2) : 0.0;
+            $row['amount'] = $share;
+            $assigned = round($assigned + $share, 2);
+            $out[] = $row;
+        }
+        if ($out === []) {
+            return null;
+        }
+        if ($old <= 0) {
+            $out[0]['amount'] = $newTotal;
+        } else {
+            $out[array_key_last($out)]['amount'] = round($out[array_key_last($out)]['amount'] + ($newTotal - $assigned), 2);
+        }
+
+        return $out;
     }
 
     private function syncParentAfterVisit(Booking $booking, string $schedule, string $kind): void

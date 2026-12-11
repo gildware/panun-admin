@@ -21,6 +21,10 @@
     $ongoingTabActive = $activeVisitTab === 'ongoing';
     $doneTabActive = $activeVisitTab === 'done';
     $canceledTabActive = $activeVisitTab === 'canceled';
+    $visitChargeMeta = is_array($booking->repeat_cadence_meta ?? null)
+        ? ($booking->repeat_cadence_meta['visiting_charge'] ?? [])
+        : [];
+    $hideVisitVisitingCharge = ($visitChargeMeta['mode'] ?? '') === 'once';
 @endphp
 
 <div class="repeat-visit-board">

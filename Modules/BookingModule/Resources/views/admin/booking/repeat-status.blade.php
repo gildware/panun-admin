@@ -702,8 +702,11 @@
                                                     class="badge badge-pill badge-danger">{{ translate('Service_unavailable') }}</span>
                                             @endif
                                         </td>
-                                        <td class="text--end" id="service-cost-{{ $detail?->variant_key }}">
-                                            {{ currency_symbol() . ' ' . $detail->service_cost }}</td>
+                                        <td class="text--end" id="service-cost-{{ $detail?->variant_key }}" style="min-width: 8rem;">
+                                            <input type="number" min="0.01" step="0.01" name="service_cost[]"
+                                                   class="form-control text-end"
+                                                   value="{{ $detail->service_cost }}" required>
+                                        </td>
                                         <td>
                                             <input type="number" min="1" name="qty[]"
                                                    class="form-control qty-width dark-color-bo m-auto"
