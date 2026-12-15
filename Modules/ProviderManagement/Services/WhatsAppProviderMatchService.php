@@ -1190,6 +1190,75 @@ class WhatsAppProviderMatchService
         return $indexed;
     }
 
+    /**
+     * Srinagar trade-group members matched to provider profiles on this database.
+     *
+     * @return array{
+     *   rows: list<array<string, mixed>>,
+     *   groups: list<array{id: string, title: string, full: string}>,
+     *   stats: array{members: int, registered: int, missing: int}
+     * }
+     */
+    public function srinagarGroupRoster(): array
+    {
+        $path = dirname(__DIR__).'/Data/srinagar_whatsapp_groups.json';
+        $decoded = is_file($path) ? json_decode((string) file_get_contents($path), true) : null;
+        $groups = is_array($decoded) ? $decoded : [];
+
+        $phones = [];
+        foreach ($groups as $group) {
+            foreach ($group['members'] ?? [] as $member) {
+                $digits = $this->last10($member['phone'] ?? null);
+                if ($digits !== null) {
+                    $phones[$digits] = true;
+                }
+            }
+        }
+
+        $indexed = $phones === [] ? [] : $this->indexProviders(array_keys($phones));
+        $rows = [];
+        $registered = 0;
+
+        foreach ($groups as $group) {
+            foreach ($group['members'] ?? [] as $member) {
+                $digits = $this->last10($member['phone'] ?? null);
+                $providers = [];
+                if ($digits !== null) {
+                    foreach ($indexed[$digits] ?? [] as $provider) {
+                        $providers[] = $this->enrichProvider($provider);
+                    }
+                }
+                if ($providers !== []) {
+                    $registered++;
+                }
+                $rows[] = [
+                    'group_id' => (string) ($group['id'] ?? ''),
+                    'group' => (string) ($group['title'] ?? ''),
+                    'group_full' => (string) ($group['full'] ?? ''),
+                    'name' => (string) ($member['name'] ?? ''),
+                    'phone' => (string) ($member['phone'] ?? ''),
+                    'role' => (string) ($member['role'] ?? ''),
+                    'providers' => $providers,
+                    'registered' => $providers !== [],
+                ];
+            }
+        }
+
+        return [
+            'rows' => $rows,
+            'groups' => array_map(static fn (array $group) => [
+                'id' => (string) ($group['id'] ?? ''),
+                'title' => (string) ($group['title'] ?? ''),
+                'full' => (string) ($group['full'] ?? ''),
+            ], $groups),
+            'stats' => [
+                'members' => count($rows),
+                'registered' => $registered,
+                'missing' => count($rows) - $registered,
+            ],
+        ];
+    }
+
     private function last10(mixed $value): ?string
     {
         if ($value === null) {

@@ -46,6 +46,13 @@
                     'label' => translate('Provider_List'),
                     'active' => request()->is('admin/provider/list') || request()->is('admin/provider/details*') || request()->is('admin/provider/edit*') || request()->is('admin/provider/collect-cash*'),
                 ])
+                @canany(['transaction_view', 'ledger_view'])
+                    @include('adminmodule::layouts.partials.top-nav._link', [
+                        'href' => route('admin.transaction.pending_provider_balances.index'),
+                        'label' => translate('Pending_provider_balances'),
+                        'active' => request()->is('admin/transaction/pending-provider-balances*'),
+                    ])
+                @endcanany
             @endcan
             @can('provider_add')
                 @include('adminmodule::layouts.partials.top-nav._link', [

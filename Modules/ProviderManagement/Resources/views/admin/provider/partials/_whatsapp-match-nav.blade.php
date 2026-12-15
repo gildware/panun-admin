@@ -42,6 +42,12 @@
 </style>
 <nav class="wa-tabs" role="tablist" aria-label="{{ translate('Manage_Data') }}">
     <a
+        href="{{ route('admin.provider.whatsapp-match.srinagar') }}"
+        role="tab"
+        aria-selected="{{ $active === 'srinagar' ? 'true' : 'false' }}"
+        class="{{ $active === 'srinagar' ? 'is-active' : '' }}"
+    >Srinagar groups</a>
+    <a
         href="{{ route('admin.provider.whatsapp-match.lookup') }}"
         role="tab"
         aria-selected="{{ $active === 'lookup' ? 'true' : 'false' }}"

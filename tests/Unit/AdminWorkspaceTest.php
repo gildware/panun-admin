@@ -56,6 +56,7 @@ class AdminWorkspaceTest extends TestCase
         $this->assertSame(AdminWorkspace::ACCOUNTS, AdminWorkspace::detect(Request::create('/admin/dashboard/finance', 'GET')));
         $this->assertSame(AdminWorkspace::ACCOUNTS, AdminWorkspace::detect(Request::create('/admin/ledger', 'GET')));
         $this->assertSame(AdminWorkspace::ACCOUNTS, AdminWorkspace::detect(Request::create('/admin/transaction/list', 'GET')));
+        $this->assertSame(AdminWorkspace::OPERATIONS, AdminWorkspace::detect(Request::create('/admin/transaction/pending-provider-balances', 'GET')));
         $this->assertSame(AdminWorkspace::ACCOUNTS, AdminWorkspace::detect(Request::create('/admin/customer/wallet/report', 'GET')));
         $this->assertSame(AdminWorkspace::ACCOUNTS, AdminWorkspace::detect(Request::create('/admin/withdraw/request/list', 'GET')));
         $this->assertSame(AdminWorkspace::SETTINGS, AdminWorkspace::detect(Request::create('/admin/withdraw/method/list', 'GET')));
@@ -93,6 +94,8 @@ class AdminWorkspaceTest extends TestCase
         $this->assertFalse(AdminWorkspace::uriBelongsTo(AdminWorkspace::TRAINING, 'admin/marketing'));
         $this->assertTrue(AdminWorkspace::uriBelongsTo(AdminWorkspace::ACCOUNTS, 'admin/ledger'));
         $this->assertFalse(AdminWorkspace::uriBelongsTo(AdminWorkspace::OPERATIONS, 'admin/ledger'));
+        $this->assertTrue(AdminWorkspace::uriBelongsTo(AdminWorkspace::OPERATIONS, 'admin/transaction/pending-provider-balances'));
+        $this->assertFalse(AdminWorkspace::uriBelongsTo(AdminWorkspace::ACCOUNTS, 'admin/transaction/pending-provider-balances'));
 
         $filtered = AdminWorkspace::filterSearchGroups([
             'pages' => [

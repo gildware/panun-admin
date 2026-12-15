@@ -24,6 +24,7 @@ Route::group(['prefix' => 'admin', 'as' => 'admin.', 'namespace' => 'Web\Admin',
         Route::any('list', [ProviderController::class, 'index'])->name('list');
         Route::get('live-view', [ProviderLiveViewController::class, 'index'])->name('live-view');
         Route::get('whatsapp-match', [WhatsAppProviderMatchController::class, 'index'])->name('whatsapp-match');
+        Route::get('whatsapp-match/srinagar', [WhatsAppProviderMatchController::class, 'srinagarGroups'])->name('whatsapp-match.srinagar');
         Route::get('whatsapp-match/groups', [WhatsAppProviderMatchController::class, 'manage'])->name('whatsapp-match.groups');
         Route::post('whatsapp-match/groups', [WhatsAppProviderMatchController::class, 'storeGroup'])->name('whatsapp-match.groups.store');
         Route::post('whatsapp-match/groups/update', [WhatsAppProviderMatchController::class, 'updateGroup'])->name('whatsapp-match.groups.update');

@@ -626,7 +626,6 @@ class AdminNavRegistry
             return array_merge([
                 self::entry('finance', $group, null, translate('Ledger'), route('admin.ledger.index'), ['admin/ledger*']),
                 self::entry('finance', $group, null, translate('Transactions'), route('admin.transaction.list', ['trx_type' => 'all']), ['admin/transaction/list*']),
-                self::entry('finance', $group, null, translate('Pending_provider_balances'), route('admin.transaction.pending_provider_balances.index'), ['admin/transaction/pending-provider-balances*']),
                 self::entry('finance', $group, null, translate('Withdraw Requests'), route('admin.withdraw.request.list', ['status' => 'all']), ['admin/withdraw/request*']),
             ], self::accountsPayItems());
         }
@@ -636,7 +635,6 @@ class AdminNavRegistry
             self::entry('finance', $group, null, translate('Ledger'), route('admin.ledger.index'), ['admin/ledger*']),
             self::entry('finance', $group, null, translate('Wallet Transactions'), route('admin.customer.wallet.report'), ['admin/customer/wallet/report']),
             self::entry('finance', $group, null, translate('Loyalty Points Transactions'), route('admin.customer.loyalty-point.report'), ['admin/customer/loyalty-point/report']),
-            self::entry('finance', $group, null, translate('Pending_provider_balances'), route('admin.transaction.pending_provider_balances.index'), ['admin/transaction/pending-provider-balances*']),
             self::entry('finance', $group, null, translate('Withdraw Requests'), route('admin.withdraw.request.list', ['status' => 'all']), ['admin/withdraw/request*']),
         ], self::accountsPayItems());
     }
@@ -710,10 +708,12 @@ class AdminNavRegistry
                 'admin.provider.whatsapp-match.groups.store',
                 'admin.provider.whatsapp-match.groups.update',
                 'admin.provider.whatsapp-match.groups.destroy',
+                'admin.provider.whatsapp-match.srinagar',
             ]),
             self::entry('providers', $group, null, translate('Provider_List'), route('admin.provider.list', ['status' => 'all']), [
                 'admin/provider/list', 'admin/provider/export*', 'admin/provider/details*', 'admin/provider/edit*', 'admin/provider/collect-cash*',
             ]),
+            self::entry('providers', $group, null, translate('Pending_provider_balances'), route('admin.transaction.pending_provider_balances.index'), ['admin/transaction/pending-provider-balances*']),
             self::entry('providers', $group, null, translate('Work_Showcase_Approvals'), route('admin.provider.showcase_approval', ['status' => 'pending']), ['admin/provider/showcase-approval*']),
             self::entry('providers', $group, null, translate('Profile_Update_Requests'), route('admin.provider.profile_change_request', ['status' => 'pending']), ['admin/provider/profile-change*']),
         ];

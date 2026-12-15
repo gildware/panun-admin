@@ -14,6 +14,13 @@ class WhatsAppProviderMatchController extends Controller
 {
     use AuthorizesRequests;
 
+    public function srinagarGroups(WhatsAppProviderMatchService $service): Renderable
+    {
+        $roster = $service->srinagarGroupRoster();
+
+        return view('providermanagement::admin.provider.whatsapp-srinagar-groups', $roster);
+    }
+
     public function index(WhatsAppProviderMatchService $service): Renderable
     {
         $this->authorize('provider_view');
