@@ -5,6 +5,7 @@ namespace Modules\TransactionModule\Services;
 use Illuminate\Support\Collection;
 use Modules\CategoryManagement\Entities\Category;
 use Modules\ProviderManagement\Entities\Provider;
+use Modules\ProviderManagement\Entities\WithdrawRequest;
 use Modules\ProviderManagement\Services\ProviderBookingSettlementNetResolver;
 use Modules\TransactionModule\Entities\LedgerTransaction;
 
@@ -89,8 +90,7 @@ class PendingProviderBalanceListingService
         $query = Provider::query()
             ->where('is_approved', 1)
             ->with([
-                'owner.account',
-                'subscribed_services' => fn ($q) => $q->ofStatus(1)->with('category'),
+                'subscribed_services' => fn ($q) => $q->ofStatus(1)->with('category:id,name'),
             ]);
 
         $search = $search !== null ? trim($search) : '';
@@ -112,7 +112,12 @@ class PendingProviderBalanceListingService
             );
         }
 
-        $providers = $query->get();
+        $providers = $query->get(['id', 'user_id', 'company_name']);
+        $providerIds = $providers->pluck('id')->map(fn ($id) => (string) $id)->all();
+        $userIds = $providers->pluck('user_id')->filter()->map(fn ($id) => (string) $id)->unique()->values()->all();
+
+        $settlementByProvider = $this->settlementResolver->resolveManyForProviderIds($providerIds);
+        $activeWithdrawByUser = $this->activeWithdrawTotalsByUserIds($userIds);
 
         $lastCollectIds = LedgerTransaction::query()
             ->selectRaw('max(id) as id')
@@ -131,13 +136,16 @@ class PendingProviderBalanceListingService
 
         $rows = [];
         foreach ($providers as $provider) {
-            $balanceDue = $this->signedBalanceDue($provider);
+            $providerId = (string) $provider->id;
+            $net = (float) ($settlementByProvider[$providerId]['booking_settlement_net'] ?? 0);
+            $activeWithdraw = (float) ($activeWithdrawByUser[(string) $provider->user_id] ?? 0);
+            $balanceDue = $this->signedBalanceDueFromNet($net, $activeWithdraw);
             $last = $lastByProvider->get($provider->id);
             $categoryNames = $provider->subscribed_services
                 ? $provider->subscribed_services->pluck('category.name')->filter()->unique()->values()->all()
                 : [];
             $rows[] = [
-                'provider_id' => (string) $provider->id,
+                'provider_id' => $providerId,
                 'provider_name' => (string) ($provider->company_name ?? ''),
                 'category_label' => $categoryNames[0] ?? '—',
                 'balance_due' => $balanceDue,
@@ -199,29 +207,41 @@ class PendingProviderBalanceListingService
 
     /**
      * Signed Net balance: positive when provider owes company, negative when company owes provider.
-     * Magnitude matches {@see provider_payment_net_balance_context()} display_amount.
+     * Same display rules as {@see provider_payment_net_balance_context()} without re-querying settlement.
      */
-    protected function signedBalanceDue(Provider $provider): float
+    protected function signedBalanceDueFromNet(float $bookingSettlementNet, float $activeWithdrawTotal): float
     {
-        $providerId = (string) $provider->id;
-        $net = (float) $this->settlementResolver->resolveForProviderId($providerId)['booking_settlement_net'];
-        $context = provider_payment_net_balance_context(
-            $providerId,
-            (string) $provider->user_id,
-            $net,
-            (float) ($provider->owner?->account->account_receivable ?? 0),
-            (float) ($provider->owner?->account->account_payable ?? 0),
+        $companyPaysProvider = $bookingSettlementNet > 0.009;
+        $amount = provider_net_balance_amount_after_active_withdraws(
+            $bookingSettlementNet,
+            $activeWithdrawTotal,
+            $companyPaysProvider
         );
-
-        $amount = round((float) $context['display_amount'], 2);
+        $amount = round((float) $amount, 2);
         if ($amount <= 0.009) {
             return 0.0;
         }
 
-        if ($context['company_pays_provider']) {
-            return -$amount;
+        return $companyPaysProvider ? -$amount : $amount;
+    }
+
+    /**
+     * @param  list<string>  $userIds
+     * @return array<string, float>
+     */
+    protected function activeWithdrawTotalsByUserIds(array $userIds): array
+    {
+        if ($userIds === []) {
+            return [];
         }
 
-        return $amount;
+        return WithdrawRequest::query()
+            ->selectRaw('user_id, SUM(amount) as total')
+            ->whereIn('user_id', $userIds)
+            ->whereIn('request_status', ['pending', 'approved'])
+            ->groupBy('user_id')
+            ->pluck('total', 'user_id')
+            ->map(fn ($total) => round((float) $total, 2))
+            ->all();
     }
 }

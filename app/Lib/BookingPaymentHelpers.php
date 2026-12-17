@@ -740,8 +740,15 @@ if (!function_exists('get_commission_breakdown_for_booking')) {
         }
 
         $bookingId = $booking instanceof \Modules\BookingModule\Entities\BookingRepeat ? $booking->booking_id : $booking->id;
-        $subscriptionType = \Modules\BookingModule\Entities\SubscriptionBookingType::where('booking_id', $bookingId)->where('type', 'subscription')->first();
-        if ($subscriptionType) {
+        $subscriptionIdSet = booking_request_cache('subscription_booking_id_set');
+        if (is_array($subscriptionIdSet)) {
+            $isSubscription = isset($subscriptionIdSet[(string) $bookingId]);
+        } else {
+            $isSubscription = (bool) \Modules\BookingModule\Entities\SubscriptionBookingType::where('booking_id', $bookingId)
+                ->where('type', 'subscription')
+                ->first();
+        }
+        if ($isSubscription) {
             $totalBookingAmount = (float) ($booking->total_booking_amount ?? 0);
             $extraFee = (float) ($booking->extra_fee ?? 0);
             return [
@@ -758,9 +765,13 @@ if (!function_exists('get_commission_breakdown_for_booking')) {
         $commission = (float) $cd['adminCommission'];
         $commissionWithoutCost = (float) $cd['adminCommissionWithoutCost'];
 
-        $bookingDetailsAmounts = $booking instanceof \Modules\BookingModule\Entities\BookingRepeat
-            ? \Modules\BookingModule\Entities\BookingDetailsAmount::where('booking_repeat_id', $booking->id)->get()
-            : \Modules\BookingModule\Entities\BookingDetailsAmount::where('booking_id', $booking->id)->get();
+        if ($booking->relationLoaded('details_amounts')) {
+            $bookingDetailsAmounts = $booking->details_amounts;
+        } else {
+            $bookingDetailsAmounts = $booking instanceof \Modules\BookingModule\Entities\BookingRepeat
+                ? \Modules\BookingModule\Entities\BookingDetailsAmount::where('booking_repeat_id', $booking->id)->get()
+                : \Modules\BookingModule\Entities\BookingDetailsAmount::where('booking_id', $booking->id)->get();
+        }
 
         $promotionalCostByAdmin = 0;
         $promotionalCostByProvider = 0;
