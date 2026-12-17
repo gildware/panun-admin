@@ -604,7 +604,27 @@
                                 'advancePmDisabled' => $advancePmDisabled,
                                 'advancePmSelected' => $advancePmSelected,
                                 'hideAdvancePaymentMethod' => $hideAdvancePaymentMethod,
+                                'showWalletOption' => true,
                             ])
+                            <div class="col-12 d-none" id="advance-wallet-balance-panel">
+                                <div class="border rounded-3 p-3 mb-3 bg-light">
+                                    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+                                        <div>
+                                            <div class="small text-muted">{{ translate('Customer_wallet_balance') }}</div>
+                                            <div class="fw-semibold" id="advance-wallet-balance-amount">—</div>
+                                        </div>
+                                        <button type="button" class="btn btn-outline-primary btn-sm" id="use-wallet-advance-amount">
+                                            {{ translate('Use_available_wallet_amount') }}
+                                        </button>
+                                    </div>
+                                    <label class="form-label" for="wallet-use-amount">{{ translate('Amount_to_use_from_wallet') }}</label>
+                                    <input type="number" step="0.01" min="0" id="wallet-use-amount" class="form-control"
+                                           inputmode="decimal" autocomplete="off"
+                                           placeholder="0">
+                                    <p class="small text-muted mb-0 mt-2" id="advance-wallet-balance-help">{{ translate('Admin_create_wallet_amount_help') }}</p>
+                                    <p class="small text-danger mb-0 mt-1 d-none" id="advance-wallet-balance-warning"></p>
+                                </div>
+                            </div>
                         </div>
                         <p class="text-muted mb-0 small {{ $advanceHasAmount ? 'd-none' : '' }}" id="advance-payment-help-no-advance">
                             @if(! empty($isRepeatCreate))
@@ -613,7 +633,7 @@
                                 {{ translate('Payment_method_will_be_set_as_Cash_After_Service_and_final_payment_will_be_taken_from_customer_at_completion.') }}
                             @endif
                         </p>
-                        <p class="text-muted mb-0 small {{ ($advanceHasAmount && ! $advanceCollectedByProvider) ? '' : 'd-none' }}" id="advance-payment-help-with-advance">
+                        <p class="text-muted mb-0 small {{ ($advanceHasAmount && ! $advanceCollectedByProvider && $advancePmSelected !== 'wallet_payment') ? '' : 'd-none' }}" id="advance-payment-help-with-advance">
                             {{ translate('Advance_payment_method_help') }}
                         </p>
                         <p class="text-muted mb-0 small {{ $advanceCollectedByProvider ? '' : 'd-none' }}" id="advance-payment-help-provider">
@@ -1028,6 +1048,9 @@
             }
 
             initCustomerSelect2();
+            if ($customerSelect.val()) {
+                loadCustomerWalletBalance($customerSelect.val());
+            }
 
             function syncEditAddressButtonState() {
                 if (!$editAddressBtn.length) {
@@ -1062,6 +1085,9 @@
             $customerSelect.on('change', function () {
                 const customerId = $(this).val();
                 const locationType = $serviceLocationHidden.val() || 'customer';
+                if (typeof loadCustomerWalletBalance === 'function') {
+                    loadCustomerWalletBalance(customerId);
+                }
                 
                 $addressSelect.empty().append(
                     new Option('{{ translate('Select_Address') }}', '', true, true)
@@ -1475,6 +1501,102 @@
                 $('#advance-payment-section .pk-apm-tier2-offline-wrap').toggleClass('d-none', t1 !== 'offline');
             }
 
+            var customerWalletBalance = null;
+
+            function loadCustomerWalletBalance(customerId) {
+                if (!customerId) {
+                    customerWalletBalance = null;
+                    renderAdvanceWalletPanel();
+                    return;
+                }
+                $.get(customerSearchUrl, { selected: customerId }).done(function (res) {
+                    if (String($customerSelect.val() || '') !== String(customerId)) {
+                        return;
+                    }
+                    var row = (res && res.results && res.results[0]) ? res.results[0] : null;
+                    customerWalletBalance = row && row.wallet_balance != null ? parseFloat(row.wallet_balance) : 0;
+                    if (isNaN(customerWalletBalance)) {
+                        customerWalletBalance = 0;
+                    }
+                    renderAdvanceWalletPanel();
+                }).fail(function () {
+                    if (String($customerSelect.val() || '') !== String(customerId)) {
+                        return;
+                    }
+                    customerWalletBalance = null;
+                    renderAdvanceWalletPanel();
+                });
+            }
+
+            function usableWalletAmount() {
+                if (customerWalletBalance == null || isNaN(customerWalletBalance)) {
+                    return 0;
+                }
+                return Math.round(Math.max(0, customerWalletBalance) * 100) / 100;
+            }
+
+            function advanceMethodIsWallet() {
+                return ($('#advance-payment-section .pk-apm-tier1:checked').val() || '') === 'wallet'
+                    || ($('#advance-payment-section .pk-apm-hidden').val() || '') === 'wallet_payment';
+            }
+
+            function walletAmountWithinBalance(amount) {
+                var value = parseFloat(amount);
+                if (isNaN(value) || value < 0) {
+                    value = 0;
+                }
+                if (customerWalletBalance != null) {
+                    value = Math.min(value, Math.max(0, customerWalletBalance));
+                }
+                return Math.round(value * 100) / 100;
+            }
+
+            function renderAdvanceWalletPanel() {
+                var adv = parseFloat($('#advance-paid-amount').val()) || 0;
+                var customerSelected = String($('#customer-select').val() || '') !== '';
+                var show = customerSelected && !advanceCollectedByProvider() && advanceMethodIsWallet() && (adv > 0 || customerWalletBalance != null);
+                var $panel = $('#advance-wallet-balance-panel');
+                var $warning = $('#advance-wallet-balance-warning');
+                var $use = $('#use-wallet-advance-amount');
+                var $walletAmount = $('#wallet-use-amount');
+                if (!$panel.length) {
+                    return;
+                }
+                $panel.toggleClass('d-none', !show);
+                $('#advance-payment-help-with-advance').toggleClass('d-none', !(adv > 0 && !advanceCollectedByProvider() && !advanceMethodIsWallet()));
+                if (!show) {
+                    $warning.addClass('d-none').text('');
+                    if (!$walletAmount.is(':focus')) {
+                        $walletAmount.val('');
+                    }
+                    return;
+                }
+                if (customerWalletBalance == null) {
+                    $('#advance-wallet-balance-amount').text('—');
+                    $walletAmount.prop('disabled', true).removeAttr('max').val('');
+                    $warning.addClass('d-none').text('');
+                    $use.prop('disabled', true);
+                    return;
+                }
+                var capped = walletAmountWithinBalance(adv);
+                if (adv > customerWalletBalance + 0.009 && !syncingWalletUseAmount) {
+                    applyWalletUseAmount(capped);
+                    return;
+                }
+                var typed = parseFloat($walletAmount.val());
+                if (!$walletAmount.is(':focus') || isNaN(typed) || typed > customerWalletBalance + 0.009) {
+                    $walletAmount.val(capped.toFixed(2));
+                }
+                $('#advance-wallet-balance-amount').text(formatPrice(customerWalletBalance));
+                $walletAmount.prop('disabled', customerWalletBalance <= 0).attr('max', Math.max(0, customerWalletBalance).toFixed(2));
+                $use.prop('disabled', usableWalletAmount() <= 0);
+                if (customerWalletBalance <= 0) {
+                    $warning.removeClass('d-none').text('{{ translate('Customer_has_no_wallet_balance') }}');
+                } else {
+                    $warning.addClass('d-none').text('');
+                }
+            }
+
             /** Updates hidden advance_payment_method only — does not re-render dynamic fields (avoids wiping typed values). */
             function advancePmUpdateHiddenOnly() {
                 var t1 = $('#advance-payment-section .pk-apm-tier1:checked').val();
@@ -1482,12 +1604,15 @@
                 var v = '';
                 if (t1 === 'cas') {
                     v = 'cash_after_service';
+                } else if (t1 === 'wallet') {
+                    v = 'wallet_payment';
                 } else if (t1 === 'digital') {
                     v = ($('#advance-payment-section .pk-apm-tier2-digital:checked').val() || '').trim();
                 } else if (t1 === 'offline') {
                     v = ($('#advance-payment-section .pk-apm-tier2-offline:checked').val() || '').trim();
                 }
                 $h.val(v);
+                renderAdvanceWalletPanel();
             }
 
             function advancePmSyncFinalValue(opts) {
@@ -2247,18 +2372,26 @@
                     || isAdminRepeatCreate();
             }
 
+            function walletSelectionShouldStay() {
+                return String($('#customer-select').val() || '') !== ''
+                    && advanceMethodIsWallet()
+                    && !advanceCollectedByProvider()
+                    && customerWalletBalance != null;
+            }
+
             function updateAdvancePaymentMethodUi() {
                 var adv = parseFloat($('#advance-paid-amount').val()) || 0;
                 var byProvider = adv > 0 && advanceCollectedByProvider();
                 var advanceOptional = isAdvancePaymentOptionalOnCreate();
-                var hideMethod = byProvider || (adv <= 0 && advanceOptional);
+                var keepWalletUi = walletSelectionShouldStay();
+                var hideMethod = byProvider || (adv <= 0 && advanceOptional && !keepWalletUi);
                 var $collected = $('#advance-collected-by-wrap');
                 var $scope = $('#advance-payment-section .pk-apm-scope');
                 var $wrap = $('#advance-payment-method-wrap-booking-create');
                 if ($collected.length) {
-                    $collected.toggleClass('d-none', adv <= 0);
-                    $collected.find('input[name="advance_received_by"]').prop('disabled', adv <= 0);
-                    if (adv <= 0) {
+                    $collected.toggleClass('d-none', adv <= 0 && !keepWalletUi);
+                    $collected.find('input[name="advance_received_by"]').prop('disabled', adv <= 0 && !keepWalletUi);
+                    if (adv <= 0 && !keepWalletUi) {
                         $collected.find('input[name="advance_received_by"][value="company"]').prop('checked', true);
                     }
                 }
@@ -2267,13 +2400,14 @@
                 }
                 if (!$wrap.length) {
                     $('#advance-payment-help-no-advance').toggleClass('d-none', adv > 0);
-                    $('#advance-payment-help-with-advance').toggleClass('d-none', !(adv > 0 && !byProvider));
+                    $('#advance-payment-help-with-advance').toggleClass('d-none', !(adv > 0 && !byProvider && !advanceMethodIsWallet()));
                     $('#advance-payment-help-provider').toggleClass('d-none', !byProvider);
+                    renderAdvanceWalletPanel();
                     return;
                 }
                 var $allPm = $('#advance-payment-section .pk-apm-tier1, #advance-payment-section .pk-apm-tier2-digital, #advance-payment-section .pk-apm-tier2-offline');
                 if ($allPm.length) {
-                    if (adv > 0 && !byProvider) {
+                    if ((adv > 0 && !byProvider) || keepWalletUi) {
                         $allPm.prop('disabled', false);
                         advancePmApplyTier2Visibility();
                     } else if (adv <= 0) {
@@ -2286,9 +2420,36 @@
                     }
                 }
                 $('#advance-payment-help-no-advance').toggleClass('d-none', adv > 0);
-                $('#advance-payment-help-with-advance').toggleClass('d-none', !(adv > 0 && !byProvider));
+                $('#advance-payment-help-with-advance').toggleClass('d-none', !(adv > 0 && !byProvider && !advanceMethodIsWallet()));
                 $('#advance-payment-help-provider').toggleClass('d-none', !byProvider);
+                renderAdvanceWalletPanel();
             }
+
+            var syncingWalletUseAmount = false;
+
+            function applyWalletUseAmount(raw) {
+                if (syncingWalletUseAmount) {
+                    return;
+                }
+                var amount = walletAmountWithinBalance(raw);
+                syncingWalletUseAmount = true;
+                $('#wallet-use-amount').val(amount.toFixed(2));
+                $('#advance-paid-amount').val(amount.toFixed(2)).trigger('input');
+                syncingWalletUseAmount = false;
+            }
+
+            $('#wallet-use-amount').on('input change', function () {
+                applyWalletUseAmount($(this).val());
+            });
+
+            $('#use-wallet-advance-amount').on('click', function () {
+                var cap = usableWalletAmount();
+                if (cap <= 0) {
+                    return;
+                }
+                $('#wallet-use-amount').val(cap.toFixed(2));
+                applyWalletUseAmount(cap);
+            });
 
             $('#advance-payment-section').on('change', 'input[name="advance_received_by"]', function () {
                 updateAdvancePaymentMethodUi();
@@ -3060,6 +3221,8 @@
                 var wantApm = String(oldValues.advance_payment_method);
                 if (wantApm === 'cash_after_service' && $('#pk-apm-t1-cas-booking-create').length) {
                     $('#pk-apm-t1-cas-booking-create').prop('checked', true).trigger('change', { hydrateFromInitial: true });
+                } else if (wantApm === 'wallet_payment' && $('#pk-apm-t1-wallet-booking-create').length) {
+                    $('#pk-apm-t1-wallet-booking-create').prop('checked', true).trigger('change', { hydrateFromInitial: true });
                 } else if (wantApm.indexOf('offline:') === 0 && $('#pk-apm-t1-offline-booking-create').length) {
                     $('#pk-apm-t1-offline-booking-create').prop('checked', true);
                     advancePmApplyTier2Visibility();
@@ -3584,6 +3747,9 @@
                     } else if (currentBillingTotal != null && currentBillingTotal >= 0 && advParsed > currentBillingTotal) {
                         advanceAmountValid = false;
                         pushError('{{ translate('Advance_Paid_Amount') }}', '{{ translate('Advance_amount_cannot_exceed_total_billing_amount') }}', $('#advance-paid-amount'));
+                    } else if (advanceMethodIsWallet() && customerWalletBalance != null && advParsed > customerWalletBalance + 0.009) {
+                        advanceAmountValid = false;
+                        pushError('{{ translate('Amount_to_use_from_wallet') }}', '{{ translate('Advance_amount_cannot_exceed_customer_wallet_balance') }}', $('#wallet-use-amount'));
                     }
                 }
                 if (advanceAmountValid && advParsed > 0 && !advanceCollectedByProvider()) {

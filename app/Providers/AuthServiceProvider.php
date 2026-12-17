@@ -130,7 +130,15 @@ class AuthServiceProvider extends ServiceProvider
         Gate::define('onboarding_request_manage_status', fn () => $this->checkAccess('onboarding_request', 'can_manage_status'));
         Gate::define('onboarding_request_approve_or_deny', fn () => $this->checkAccess('onboarding_request', 'can_approve_or_deny'));
 
-        Gate::define('provider_view', fn () => $this->checkAccess('provider', 'can_view'));
+        // Provider list is required day-to-day work for every admin employee.
+        Gate::define('provider_view', function () {
+            $user = auth()->user();
+            if ($user && $user->user_type === 'admin-employee') {
+                return true;
+            }
+
+            return $this->checkAccess('provider', 'can_view');
+        });
         Gate::define('provider_add', fn () => $this->checkAccess('provider', 'can_add'));
         Gate::define('provider_update', fn () => $this->checkAccess('provider', 'can_update'));
         Gate::define('provider_delete', fn () => $this->checkAccess('provider', 'can_delete'));

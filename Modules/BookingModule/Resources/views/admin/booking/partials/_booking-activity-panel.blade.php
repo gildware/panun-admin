@@ -131,7 +131,7 @@
                             <td>{{ $displayTitle }}</td>
                             <td class="text-muted">{{ Str::limit($log->old_value ?? '—', 40) }}</td>
                             <td>{{ Str::limit($log->new_value ?? '—', 40) }}</td>
-                            <td>{{ $log->created_at?->format('d-M-Y h:ia') }}</td>
+                            <td>{{ format_business_datetime($log->created_at, 'd-M-Y h:ia') }}</td>
                             <td>{{ $actor }}</td>
                         </tr>
                     @empty

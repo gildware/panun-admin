@@ -3,6 +3,7 @@
 namespace Modules\ProviderManagement\Services;
 
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Modules\LeadManagement\Entities\Lead;
@@ -29,6 +30,13 @@ class WhatsAppProviderMatchService
         '#F5D0FE', '#99F6E4', '#FDE047', '#FDA4AF', '#A5B4FC',
         '#86EFAC', '#FDBA74', '#67E8F9', '#E9D5FF', '#FCD34D',
     ];
+
+    private const SOURCE_CACHE_KEY = 'whatsapp_provider_groups_source:v1';
+
+    private const SOURCE_CACHE_TTL_SECONDS = 300;
+
+    /** @var array{groups: array<string, list<array{phone: string, name: string}>>, colors: array<string, string>}|null */
+    private ?array $sourceDataMemo = null;
 
     public function sourcePath(): string
     {
@@ -115,6 +123,8 @@ class WhatsAppProviderMatchService
         } catch (Throwable) {
             return ['ok' => false, 'message' => 'Failed_to_save_WhatsApp_group', 'groups' => 0, 'contacts' => 0];
         }
+
+        $this->forgetSourceCache();
 
         return [
             'ok' => true,
@@ -648,6 +658,8 @@ class WhatsAppProviderMatchService
             return ['ok' => false, 'message' => 'Failed_to_save_WhatsApp_group', 'group' => $groupName, 'count' => count($contacts)];
         }
 
+        $this->forgetSourceCache();
+
         return [
             'ok' => true,
             'message' => 'WhatsApp_group_saved_successfully',
@@ -684,6 +696,8 @@ class WhatsAppProviderMatchService
             return ['ok' => false, 'message' => 'Failed_to_save_WhatsApp_group', 'group' => $groupName];
         }
 
+        $this->forgetSourceCache();
+
         return ['ok' => true, 'message' => 'WhatsApp_group_deleted_successfully', 'group' => $groupName];
     }
 
@@ -700,49 +714,84 @@ class WhatsAppProviderMatchService
      */
     private function loadSourceData(): array
     {
-        if ($this->usesDatabase()) {
-            $rows = WhatsAppProviderGroup::query()
-                ->with('contacts')
-                ->orderBy('sort_order')
-                ->orderBy('name')
-                ->get();
-
-            if ($rows->isEmpty()) {
-                // Bootstrap once from bundled JSON if DB tables exist but are empty.
-                $path = $this->sourcePath();
-                if (is_file($path)) {
-                    $this->importFromJsonFile($path, false);
-                    $rows = WhatsAppProviderGroup::query()
-                        ->with('contacts')
-                        ->orderBy('sort_order')
-                        ->orderBy('name')
-                        ->get();
-                }
-            }
-
-            $groups = [];
-            $colors = [];
-            foreach ($rows as $group) {
-                $name = (string) $group->name;
-                $groups[$name] = $group->contacts
-                    ->map(static fn (WhatsAppProviderGroupContact $contact) => [
-                        'phone' => (string) $contact->phone,
-                        'name' => (string) ($contact->name ?? ''),
-                    ])
-                    ->values()
-                    ->all();
-                $color = $this->normalizeColor($group->color) ?? $this->fallbackColorForGroup($name);
-                $colors[$name] = $color;
-                if ($this->normalizeColor($group->color) === null) {
-                    $group->color = $color;
-                    $group->save();
-                }
-            }
-
-            return ['groups' => $groups, 'colors' => $colors];
+        if ($this->sourceDataMemo !== null) {
+            return $this->sourceDataMemo;
         }
 
-        return $this->loadJsonSourceData();
+        $this->sourceDataMemo = Cache::remember(
+            self::SOURCE_CACHE_KEY,
+            self::SOURCE_CACHE_TTL_SECONDS,
+            function () {
+                if ($this->usesDatabase()) {
+                    return $this->loadDatabaseSourceData();
+                }
+
+                return $this->loadJsonSourceData();
+            }
+        );
+
+        return $this->sourceDataMemo;
+    }
+
+    /**
+     * @return array{
+     *   groups: array<string, list<array{phone: string, name: string}>>,
+     *   colors: array<string, string>
+     * }
+     */
+    private function loadDatabaseSourceData(): array
+    {
+        $rows = WhatsAppProviderGroup::query()
+            ->with('contacts')
+            ->orderBy('sort_order')
+            ->orderBy('name')
+            ->get();
+
+        if ($rows->isEmpty()) {
+            // Bootstrap once from bundled JSON if DB tables exist but are empty.
+            $path = $this->sourcePath();
+            if (is_file($path)) {
+                $this->importFromJsonFile($path, false);
+                $rows = WhatsAppProviderGroup::query()
+                    ->with('contacts')
+                    ->orderBy('sort_order')
+                    ->orderBy('name')
+                    ->get();
+            }
+        }
+
+        $groups = [];
+        $colors = [];
+        $missingColors = [];
+        foreach ($rows as $group) {
+            $name = (string) $group->name;
+            $groups[$name] = $group->contacts
+                ->map(static fn (WhatsAppProviderGroupContact $contact) => [
+                    'phone' => (string) $contact->phone,
+                    'name' => (string) ($contact->name ?? ''),
+                ])
+                ->values()
+                ->all();
+            $color = $this->normalizeColor($group->color) ?? $this->fallbackColorForGroup($name);
+            $colors[$name] = $color;
+            if ($this->normalizeColor($group->color) === null) {
+                $missingColors[] = [$group, $color];
+            }
+        }
+
+        // Persist missing colors outside the hot read path of every provider-list request.
+        foreach ($missingColors as [$group, $color]) {
+            $group->color = $color;
+            $group->save();
+        }
+
+        return ['groups' => $groups, 'colors' => $colors];
+    }
+
+    public function forgetSourceCache(): void
+    {
+        $this->sourceDataMemo = null;
+        Cache::forget(self::SOURCE_CACHE_KEY);
     }
 
     /**

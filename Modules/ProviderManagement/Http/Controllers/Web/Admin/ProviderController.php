@@ -210,10 +210,44 @@ class ProviderController extends Controller
             'whatsapp_group' => $whatsappGroup,
         ];
 
+        // Keep this list lean: no incident/performance aggregates (unused on the table),
+        // and avoid a correlated bookings withCount on every sort — that full-scans bookings
+        // when provider_id is poorly indexed and made this page hang on live.
+        $needsBookingCountForSort = $sort === 'bookings_desc';
+
         $query = $this->provider
+            ->select([
+                'id',
+                'user_id',
+                'zone_id',
+                'company_name',
+                'company_phone',
+                'logo',
+                'contact_person_name',
+                'contact_person_phone',
+                'contact_person_photo',
+                'avg_rating',
+                'rating_count',
+                'is_active',
+                'is_approved',
+                'is_suspended',
+                'service_availability',
+                'app_availability',
+                'performance_status',
+                'manual_performance_status',
+                'performance_suspended_until',
+                'created_at',
+                'updated_at',
+            ])
             ->with([
                 'owner' => function ($ownerQuery) {
-                    $ownerQuery->withCount([
+                    $ownerQuery->select([
+                        'id',
+                        'phone',
+                        'fcm_token',
+                        'is_active',
+                        'user_type',
+                    ])->withCount([
                         'fcmDevices as fcm_devices_count',
                         'tokens as app_login_sessions_count',
                         'tokens as active_app_sessions_count' => function ($tokenQuery) {
@@ -225,16 +259,22 @@ class ProviderController extends Controller
                         },
                     ]);
                 },
-                'storage',
-                'subscribed_services.category',
+                'storage:id,model_id,storage_type',
+                'subscribed_services' => function ($subscriptionQuery) {
+                    $subscriptionQuery->select(['id', 'provider_id', 'category_id', 'is_subscribed'])
+                        ->where('is_subscribed', 1);
+                },
+                'subscribed_services.category:id,name',
                 'zone:id,name',
                 'zones' => function ($zoneQuery) {
                     $zoneQuery->select('zones.id', 'zones.name')->orderBy('zones.name');
                 },
             ])
-            ->withCount(['bookings as bookings_count' => function ($query) {
-                $query->forRevenueReporting();
-            }])
+            ->when($needsBookingCountForSort, function ($query) {
+                $query->withCount(['bookings as bookings_count' => function ($bookingQuery) {
+                    $bookingQuery->forRevenueReporting();
+                }]);
+            })
             ->where(['is_approved' => 1])
             ->ofApproval(1);
 
@@ -264,21 +304,29 @@ class ProviderController extends Controller
         $whatsAppMatchService = app(WhatsAppProviderMatchService::class);
         $whatsappGroupNames = $whatsAppMatchService->groupNames();
 
-        $performanceService = app(ProviderPerformanceService::class);
-        $metrics = $performanceService->getAggregatedProviderPerformanceMetrics(
-            $providers->getCollection()->pluck('id')->toArray()
-        );
+        $pageProviderIds = $providers->getCollection()->pluck('id')->filter()->values()->all();
+        $bookingCountsByProvider = [];
+        if (! $needsBookingCountForSort && $pageProviderIds !== []) {
+            $bookingCountsByProvider = Booking::query()
+                ->whereIn('provider_id', $pageProviderIds)
+                ->forRevenueReporting()
+                ->selectRaw('provider_id, COUNT(*) as bookings_count')
+                ->groupBy('provider_id')
+                ->pluck('bookings_count', 'provider_id')
+                ->all();
+        }
 
         $whatsAppGroupsByProvider = $whatsAppMatchService
             ->groupsForProviders($providers->getCollection());
 
-        $providers->getCollection()->transform(function ($provider) use ($metrics, $whatsAppGroupsByProvider) {
+        $providers->getCollection()->transform(function ($provider) use ($bookingCountsByProvider, $whatsAppGroupsByProvider, $needsBookingCountForSort) {
             $provider->setAppends(['list_avatar_full_path']);
 
-            $row = $metrics->get($provider->id);
-
-            $provider->bookings_count = (int) ($provider->bookings_count ?? 0);
-            $provider->performance_score = (int) ($row?->performance_score ?? 0);
+            if (! $needsBookingCountForSort) {
+                $provider->bookings_count = (int) ($bookingCountsByProvider[$provider->id] ?? 0);
+            } else {
+                $provider->bookings_count = (int) ($provider->bookings_count ?? 0);
+            }
             $provider->whatsapp_groups = $whatsAppGroupsByProvider[(string) $provider->id] ?? [];
 
             return $provider;

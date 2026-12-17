@@ -15,7 +15,7 @@
         <tbody>
         @forelse($leaveHistory ?? [] as $row)
             <tr>
-                <td>{{ $row['at'] ? $row['at']->timezone(config('app.timezone'))->format('j M Y, g:i a') : '—' }}</td>
+                <td>{{ $row['at'] ? format_business_datetime($row['at'], 'j M Y, g:i a') : '—' }}</td>
                 <td>{{ $row['leave'] }}</td>
                 <td>{{ $row['what'] }}</td>
                 <td>{{ $row['how'] }}</td>

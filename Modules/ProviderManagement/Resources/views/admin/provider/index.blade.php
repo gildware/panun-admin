@@ -778,6 +778,7 @@
                                             $avgRating = round((float) ($provider->avg_rating ?? 0), 1);
                                             $ratingCount = (int) ($provider->rating_count ?? 0);
                                             $providerListPerformance = \Modules\ProviderManagement\Services\ProviderManualPerformanceEnforcement::providerListPerformance($provider);
+                                            $restrictionLabel = $providerListPerformance['items'][0]['label'] ?? null;
                                             $subscribedCategories = $provider->subscribed_services
                                                 ? $provider->subscribed_services->pluck('category.name')->filter()->unique()->values()
                                                 : collect();
@@ -803,7 +804,6 @@
                                                            class="provider-info-cell__name text-decoration-none title-color"
                                                            title="{{ $provider->company_name }}">
                                                             {{ $provider->company_name }}
-                                                            @php($restrictionLabel = \Modules\ProviderManagement\Services\ProviderManualPerformanceEnforcement::primaryRestrictionLabel($provider))
                                                             @if($restrictionLabel)
                                                                 <span class="text-danger fz-12">({{ $restrictionLabel }})</span>
                                                             @endif
