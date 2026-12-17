@@ -3351,24 +3351,24 @@ class BookingController extends Controller
 
         if ($webPage === 'details') {
 
+            // Details tab: load only relations the page renders. Full status_histories and
+            // unused service.variations / zone polygon work used to make live hang.
             $bookingQuery = $this->booking->with([
                 'category',
                 'subCategory',
                 'comments.createdBy',
                 'comments.pinnedByUser',
                 'comments.attachments',
-                'change_logs.changedBy',
+                'change_logs' => fn ($q) => $q->latest('id')->with(['changedBy']),
                 'detail.service' => function ($query) {
                     $query->withTrashed();
                 },
-                'detail.service.variations',
                 'detail.service.category',
                 'detail.service.subCategory',
                 'customer',
                 'provider',
                 'serviceman',
                 'assignee',
-                'status_histories' => fn ($q) => $q->with(['user', 'cancellationReason', 'customerCancellationReason', 'holdReopenReason', 'disputeReason']),
                 'latestParentCancellationStatusHistory.cancellationReason',
                 'latestParentCustomerCancellationStatusHistory.customerCancellationReason',
                 'latestPendingCancellationRequestHistory.providerCancellationReason',
@@ -3468,28 +3468,22 @@ class BookingController extends Controller
                     ->get();
 
             $customerAddress = $this->userAddress->find($booking['service_address_id']);
-            $zones = Zone::ofStatus(1)->withoutGlobalScope('translate')->get();
+            // Address modal only needs names — never load zone polygons on details.
+            $zones = Zone::ofStatus(1)->withoutGlobalScope('translate')->forAdminList()->orderBy('name')->get();
 
             // Eligible providers are loaded via AJAX when the reassign modal opens
             // (admin/provider/available-provider) — avoids a heavy zone/subcategory scan on every details view.
             $providers = [];
             $sort_by = 'default';
-            $zoneCenter = Zone::selectRaw("*,ST_AsText(ST_Centroid(`coordinates`)) as center")->withoutGlobalScope('translate')->find($booking->zone_id);
-
+            // Zone map centroid/polygon used to be computed here but is unused by the details view.
+            $zoneCenter = null;
             $currentZone = [];
             $centerLat = [];
             $centerLng = [];
             $area = [];
 
-            if (isset($zoneCenter)) {
-                $currentZone = format_coordinates(json_decode($zoneCenter->coordinates[0]->toJson(), true));
-                $centerLat = trim(explode(' ', $zoneCenter->center)[1], 'POINT()');
-                $centerLng = trim(explode(' ', $zoneCenter->center)[0], 'POINT()');
-
-                $area = json_decode($zoneCenter->coordinates[0]->toJson(), true);
-            }
-
             $assignees = User::whereIn('user_type', ['super-admin', 'admin-employee'])
+                ->where('is_active', 1)
                 ->orderBy('first_name')->orderBy('last_name')
                 ->select('id', 'first_name', 'last_name', 'email', 'phone', 'user_type')
                 ->get();
@@ -3589,17 +3583,13 @@ class BookingController extends Controller
                 return redirect()->route('admin.booking.list');
             }
         } elseif ($webPage === 'history') {
+            // History tab only needs change logs + light chrome fields.
             $booking = $this->findBookingForAdmin($this->booking->with([
-                'change_logs.changedBy',
-                'customer',
-                'provider',
-                'service_address',
-                'booking_partial_payments',
-                'reopenEvents.actor',
-                'originatedFromBooking',
-                'spawnedFollowupBookings',
-                'reopenedByUser',
-                'reopenCaseResolvedByUser',
+                'change_logs' => fn ($q) => $q->latest('id')->with([
+                    'changedBy:id,first_name,last_name',
+                ]),
+                'customer:id,first_name,last_name,phone,email',
+                'provider:id,company_name,company_phone,contact_person_phone,user_id',
             ]), $id);
 
             if (!$booking) {
