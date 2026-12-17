@@ -1050,7 +1050,37 @@ class BookingController extends Controller
      */
     protected function getAdminAdvancePaymentMethodGroupsForCreate(): array
     {
-        return AdminCompanyInflowPaymentService::advanceMethodGroups();
+        $groups = [];
+        foreach (AdminCompanyInflowPaymentService::advanceMethodGroups() as $group) {
+            if (($group['id'] ?? '') === 'digital') {
+                $options = [];
+                foreach ($group['options'] ?? [] as $opt) {
+                    if (($opt['key'] ?? '') === 'wallet_payment') {
+                        continue;
+                    }
+                    $options[] = $opt;
+                }
+                if ($options === []) {
+                    continue;
+                }
+                $group['options'] = array_values($options);
+                $group['label'] = translate('Digital_payment');
+            }
+            $groups[] = $group;
+        }
+
+        $groups[] = [
+            'id' => 'wallet',
+            'label' => translate('wallet_payment'),
+            'options' => [[
+                'key' => 'wallet_payment',
+                'label' => translate('wallet_payment'),
+                'kind' => 'wallet',
+                'fields' => [],
+            ]],
+        ];
+
+        return $groups;
     }
 
     /**
@@ -1132,11 +1162,61 @@ class BookingController extends Controller
         }
 
         $choice = (string) ($request->input('advance_payment_method') ?? '');
-        if ($choice === '') {
+        if ($choice === '' || $choice === 'wallet_payment') {
             return;
         }
 
         AdminCompanyInflowPaymentService::validateAdvanceFollowUp($request, $choice);
+    }
+
+    protected function assertAdminCreateWalletAdvance(Request $request): void
+    {
+        $advance = round((float) ($request->input('advance_paid_amount') ?? 0), 2);
+        if ($advance <= 0 || $this->adminCreateAdvanceCollectedByProvider($request)) {
+            return;
+        }
+        if ((string) $request->input('advance_payment_method') !== 'wallet_payment') {
+            return;
+        }
+
+        $balance = round((float) (User::query()->whereKey($request->input('customer_id'))->value('wallet_balance') ?? 0), 2);
+        if ($balance + 0.001 < $advance) {
+            throw ValidationException::withMessages([
+                'advance_paid_amount' => [translate('Advance_amount_cannot_exceed_customer_wallet_balance')],
+            ]);
+        }
+    }
+
+    /**
+     * Debit the customer wallet for a company-collected advance and return the wallet transaction id.
+     */
+    protected function debitCustomerWalletForAdminCreatedBooking(Booking $booking, float $amount, BookingPartialPayment $partial): string
+    {
+        $amount = round(max(0.0, $amount), 2);
+
+        $user = lock_customer_user_for_wallet((string) $booking->customer_id);
+        $user = debit_customer_wallet_or_fail($user, $amount, (string) $booking->id);
+        $walletTransaction = Transaction::create([
+            'ref_trx_id' => null,
+            'booking_id' => $booking->id,
+            'trx_type' => WALLET_TRX_TYPE['wallet_payment'],
+            'company_flow' => Transaction::FLOW_NONE,
+            'debit' => $amount,
+            'credit' => 0,
+            'balance' => $user->wallet_balance,
+            'from_user_id' => $booking->customer_id,
+            'to_user_id' => $booking->customer_id,
+            'from_user_account' => null,
+            'to_user_account' => 'user_wallet',
+            'is_guest' => $booking->is_guest,
+            'reference_note' => function_exists('wallet_transaction_booking_reference_note')
+                ? wallet_transaction_booking_reference_note($booking)
+                : null,
+        ]);
+        $partial->transaction_id = (string) $walletTransaction->id;
+        $partial->save();
+
+        return (string) $walletTransaction->id;
     }
 
     protected function truncateBookingTransactionIdField(string $s): string
@@ -1235,6 +1315,16 @@ class BookingController extends Controller
         }
 
         $key = (string) ($data['advance_payment_method'] ?? '');
+        if ($key === 'wallet_payment') {
+            $balance = round((float) (User::query()->whereKey($data['customer_id'] ?? null)->value('wallet_balance') ?? 0), 2);
+
+            return [
+                'method_line' => translate('wallet_payment'),
+                'footnote' => translate('Admin_wallet_advance_footnote'),
+                'wallet_balance' => $balance,
+                'wallet_debit' => $advance,
+            ];
+        }
         $label = null;
         foreach ($this->flattenAdminAdvanceMethodOptionsForPreview($this->getAdminAdvancePaymentMethodGroupsForCreate()) as $opt) {
             if ($opt['key'] === $key) {
@@ -1694,6 +1784,7 @@ class BookingController extends Controller
             ] + $this->adminCreateBookingFollowupMessages());
 
             $this->assertAdminAdvancePaymentFollowUpValidation($request);
+            $this->assertAdminCreateWalletAdvance($request);
 
             $this->mergeAdvanceMethodFieldsFromRequestIntoData($request, $data);
 
@@ -1936,6 +2027,7 @@ class BookingController extends Controller
         ] + $this->adminCreateBookingFollowupMessages());
 
         $this->assertAdminAdvancePaymentFollowUpValidation($request);
+        $this->assertAdminCreateWalletAdvance($request);
 
         $this->mergeAdvanceMethodFieldsFromRequestIntoData($request, $data);
 
@@ -2147,9 +2239,13 @@ class BookingController extends Controller
                         'received_by' => 'company',
                     ]);
 
+                    $walletTxnId = $advanceChoice === 'wallet_payment'
+                        ? $this->debitCustomerWalletForAdminCreatedBooking($booking, $paidAmount, $advancePartial)
+                        : '';
+
                     ledger_record_in([
                         'amount' => $paidAmount,
-                        'transaction_id' => $this->truncateLedgerTransactionIdField($advanceTxnIdOnly !== '' ? $advanceTxnIdOnly : $advanceTxnFallback),
+                        'transaction_id' => $this->truncateLedgerTransactionIdField($walletTxnId !== '' ? $walletTxnId : ($advanceTxnIdOnly !== '' ? $advanceTxnIdOnly : $advanceTxnFallback)),
                         'booking_id' => $booking->id,
                         'payment_method' => $this->mapAdvancePartialPaidWithToLedgerPaymentMethod($partialPaidWithForAdvance),
                         'reference_note' => $advanceLedgerReferenceNote,
@@ -2332,6 +2428,16 @@ class BookingController extends Controller
             return redirect()->route('admin.booking.success', ['id' => $booking->id], 303);
         } catch (\Throwable $exception) {
             DB::rollBack();
+
+            if ($exception instanceof \RuntimeException && in_array($exception->getMessage(), ['insufficient_wallet_balance', 'wallet_max_spend_per_transaction'], true)) {
+                $message = $exception->getMessage() === 'insufficient_wallet_balance'
+                    ? translate('Advance_amount_cannot_exceed_customer_wallet_balance')
+                    : translate('Wallet_spend_exceeds_per_transaction_limit');
+
+                return redirect()->back()->withInput()->withErrors([
+                    'advance_paid_amount' => $message,
+                ]);
+            }
 
             \Log::error('ADMIN_BOOKING_STORE_EXCEPTION', [
                 'message' => $exception->getMessage(),
@@ -8239,7 +8345,7 @@ class BookingController extends Controller
             $customer = User::query()
                 ->inCustomerDirectory()
                 ->where('id', $selected)
-                ->select('id', 'first_name', 'last_name', 'phone')
+                ->select('id', 'first_name', 'last_name', 'phone', 'wallet_balance')
                 ->first();
 
             if (! $customer) {
@@ -8250,13 +8356,14 @@ class BookingController extends Controller
                 'results' => [[
                     'id' => $customer->id,
                     'text' => trim(($customer->first_name ?? '') . ' ' . ($customer->last_name ?? '')) . ' - ' . ($customer->phone ?? ''),
+                    'wallet_balance' => round((float) ($customer->wallet_balance ?? 0), 2),
                 ]],
             ]);
         }
 
         $query = User::query()
             ->inCustomerDirectory()
-            ->select('id', 'first_name', 'last_name', 'phone');
+            ->select('id', 'first_name', 'last_name', 'phone', 'wallet_balance');
 
         if ($q !== '') {
             $digits = User::normalizeContactPhoneDigits($q);
@@ -8294,6 +8401,7 @@ class BookingController extends Controller
                 return [
                     'id' => $customer->id,
                     'text' => trim(($customer->first_name ?? '') . ' ' . ($customer->last_name ?? '')) . ' - ' . ($customer->phone ?? ''),
+                    'wallet_balance' => round((float) ($customer->wallet_balance ?? 0), 2),
                 ];
             })
             ->values();

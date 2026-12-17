@@ -25,7 +25,7 @@
         <li class="border-bottom pb-3 mb-3">
             <div class="d-flex flex-wrap justify-content-between gap-2 mb-1">
                 <strong class="text-break">{{ $displayTitle }}</strong>
-                <span class="text-muted small text-nowrap">{{ $log->created_at?->timezone(config('app.timezone'))->format('d-M-Y h:ia') }}</span>
+                <span class="text-muted small text-nowrap">{{ format_business_datetime($log->created_at, 'd-M-Y h:ia') }}</span>
             </div>
             @if($isServiceUpdate)
                 @if($serviceSummary)

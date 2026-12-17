@@ -47,9 +47,26 @@ class BusinessSettingsModuleServiceProvider extends ServiceProvider
             }
 
             $timezone = business_config('time_zone', 'business_information');
-            if ($timezone) {
-                Config::set('timezone', $timezone->live_values);
-                date_default_timezone_set($timezone->live_values);
+            if ($timezone && ! empty($timezone->live_values)) {
+                $tzName = (string) $timezone->live_values;
+                // Keep Laravel app timezone in sync with PHP runtime TZ. Blades that
+                // call ->timezone(config('app.timezone')) otherwise convert IST-tagged
+                // UTC wall clocks back to UTC (e.g. 8:12pm IST shown as 09:12am).
+                Config::set('timezone', $tzName);
+                Config::set('app.timezone', $tzName);
+                date_default_timezone_set($tzName);
+
+                // TIMESTAMP columns are UTC instants. Align the MySQL session so reads
+                // and Eloquent writes use the same business wall clock as PHP.
+                try {
+                    $offset = (new \DateTime('now', new \DateTimeZone($tzName)))->format('P');
+                    if (preg_match('/^[+-]\d{2}:\d{2}$/', $offset)) {
+                        Config::set('database.connections.mysql.timezone', $offset);
+                        \Illuminate\Support\Facades\DB::statement("SET time_zone = '{$offset}'");
+                    }
+                } catch (\Throwable $tzException) {
+                    info($tzException);
+                }
             }
         } catch (\Exception $exception) {
             info($exception);

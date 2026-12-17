@@ -226,6 +226,10 @@
                             <p><strong>{{ translate('Advance_collected_by') }}:</strong> {{ (($data['advance_received_by'] ?? 'company') === 'provider') ? translate('Provider') : translate('Company') }}</p>
                         @endif
                         <p><strong>{{ translate('Advance_Paid_Amount') }}:</strong> {{ with_currency_symbol($data['advance_paid_amount'] ?? 0) }}</p>
+                        @if(isset($adminPaymentPreview['wallet_balance']))
+                            <p><strong>{{ translate('Customer_wallet_balance') }}:</strong> {{ with_currency_symbol($adminPaymentPreview['wallet_balance']) }}</p>
+                            <p><strong>{{ translate('Amount_taken_from_wallet') }}:</strong> {{ with_currency_symbol($adminPaymentPreview['wallet_debit'] ?? ($data['advance_paid_amount'] ?? 0)) }}</p>
+                        @endif
                         @if(!empty($data['advance_transaction_id']))
                             <p><strong>{{ translate('Advance_Payment_Transaction_ID') }}:</strong> {{ $data['advance_transaction_id'] }}</p>
                         @endif

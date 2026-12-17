@@ -7,6 +7,7 @@
     $advancePmSelected = (string) ($advancePmSelected ?? '');
     $advancePmDisabled = (bool) ($advancePmDisabled ?? false);
     $hideAdvancePaymentMethod = (bool) ($hideAdvancePaymentMethod ?? false);
+    $showWalletOption = (bool) ($showWalletOption ?? false);
     $apmBuckets = $advancePaymentMethodGroups ?? [];
     $gCas = collect($apmBuckets)->firstWhere('id', 'cas');
     $gDig = collect($apmBuckets)->firstWhere('id', 'digital');
@@ -17,6 +18,8 @@
     if ($advancePmSelected !== '') {
         if ($advancePmSelected === 'cash_after_service') {
             $advancePmTier1 = 'cas';
+        } elseif ($showWalletOption && $advancePmSelected === 'wallet_payment') {
+            $advancePmTier1 = 'wallet';
         } elseif (str_starts_with($advancePmSelected, 'offline:')) {
             $advancePmTier1 = 'offline';
         } else {
@@ -58,6 +61,13 @@
                             <input class="form-check-input pk-apm-tier1" type="radio" name="{{ $catName }}" value="offline" id="pk-apm-t1-offline-{{ $instanceId }}"
                                    @if($advancePmTier1 === 'offline') checked @endif @if($advancePmDisabled) disabled @endif>
                             <label class="form-check-label text-nowrap" for="pk-apm-t1-offline-{{ $instanceId }}">{{ translate('offline_payment') }}</label>
+                        </div>
+                    @endif
+                    @if($showWalletOption)
+                        <div class="form-check form-check-inline m-0">
+                            <input class="form-check-input pk-apm-tier1" type="radio" name="{{ $catName }}" value="wallet" id="pk-apm-t1-wallet-{{ $instanceId }}"
+                                   @if($advancePmTier1 === 'wallet') checked @endif @if($advancePmDisabled) disabled @endif>
+                            <label class="form-check-label text-nowrap" for="pk-apm-t1-wallet-{{ $instanceId }}">{{ translate('wallet_payment') }}</label>
                         </div>
                     @endif
                 </div>

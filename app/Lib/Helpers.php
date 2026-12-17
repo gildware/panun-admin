@@ -360,6 +360,27 @@ if (!function_exists('api_user')) {
     }
 }
 
+if (!function_exists('format_business_datetime')) {
+    /**
+     * Format a datetime for admin UI in the business timezone (usually Asia/Kolkata).
+     *
+     * @param  \DateTimeInterface|string|null  $datetime
+     */
+    function format_business_datetime($datetime, string $format = 'd-M-Y h:ia'): string
+    {
+        if ($datetime === null || $datetime === '') {
+            return '—';
+        }
+
+        $displayTz = (string) (config('timezone') ?: config('app.timezone') ?: 'Asia/Kolkata');
+        $dt = $datetime instanceof Carbon
+            ? $datetime->copy()
+            : Carbon::parse($datetime);
+
+        return $dt->timezone($displayTz)->format($format);
+    }
+}
+
 if (!function_exists('format_relative_time_ago')) {
     /**
      * Human-readable relative time without decimals.
