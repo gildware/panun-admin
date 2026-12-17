@@ -124,14 +124,18 @@ class ImpersonationService
             return collect();
         }
 
-        return User::query()
-            ->where('user_type', 'admin-employee')
-            ->where('is_active', 1)
-            ->with(['roles' => fn ($query) => $query->where('is_active', 1)])
-            ->orderBy('first_name')
-            ->orderBy('last_name')
-            ->get(['id', 'first_name', 'last_name', 'email'])
-            ->filter(fn (User $employee) => $employee->roles->isNotEmpty())
-            ->values();
+        $cacheKey = 'admin_impersonatable_employees:v1:'.$actor->id;
+
+        return \Illuminate\Support\Facades\Cache::remember($cacheKey, 60, function () {
+            return User::query()
+                ->where('user_type', 'admin-employee')
+                ->where('is_active', 1)
+                ->with(['roles' => fn ($query) => $query->where('is_active', 1)])
+                ->orderBy('first_name')
+                ->orderBy('last_name')
+                ->get(['id', 'first_name', 'last_name', 'email'])
+                ->filter(fn (User $employee) => $employee->roles->isNotEmpty())
+                ->values();
+        });
     }
 }
