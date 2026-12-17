@@ -20,7 +20,13 @@ class PendingProviderBalancesController extends Controller
 
     public function index(Request $request, PendingProviderBalanceListingService $listing): View
     {
-        if (!$request->user()?->can('transaction_view') && !$request->user()?->can('ledger_view')) {
+        // Providers menu entry: provider_view is enough to list balances.
+        // Finance roles may also reach this page via transaction_view / ledger_view.
+        if (
+            !$request->user()?->can('provider_view')
+            && !$request->user()?->can('transaction_view')
+            && !$request->user()?->can('ledger_view')
+        ) {
             abort(403);
         }
 

@@ -777,12 +777,10 @@ $logo = getBusinessSettingsImageFullPath(key: 'business_logo', settingType: 'bus
                                 <a href="{{route('admin.provider.list', ['status'=>'all'])}}"
                                    class="{{(request()->is('admin/provider/list') || request()->is('admin/provider/details*') || request()->is('admin/provider/edit*') || request()->is('admin/provider/collect-cash*'))?'active-menu':''}}">{{translate('Provider_List')}}</a>
                             </li>
-                            @canany(['transaction_view', 'ledger_view'])
-                                <li>
-                                    <a href="{{ route('admin.transaction.pending_provider_balances.index') }}"
-                                       class="{{ request()->is('admin/transaction/pending-provider-balances*') ? 'active-menu' : '' }}">{{ translate('Pending_provider_balances') }}</a>
-                                </li>
-                            @endcanany
+                            <li>
+                                <a href="{{ route('admin.transaction.pending_provider_balances.index') }}"
+                                   class="{{ request()->is('admin/transaction/pending-provider-balances*') ? 'active-menu' : '' }}">{{ translate('Pending_provider_balances') }}</a>
+                            </li>
                         @endcan
                         @can('provider_add')
                             <li><a href="{{route('admin.provider.create')}}"
