@@ -781,7 +781,18 @@ if (!function_exists('get_commission_breakdown_for_booking')) {
         }
         $grandTotal = get_booking_total_amount($booking);
         $svc = app(BookingFinancialSettlementService::class);
-        $main = $svc->mainBookingFor($booking);
+        try {
+            $main = $svc->mainBookingFor($booking);
+        } catch (\Illuminate\Database\Eloquent\ModelNotFoundException $e) {
+            // Orphan repeat (parent booking hard-deleted): skip settlement math instead of 404ing admin pages.
+            return [
+                'commission' => $commission,
+                'commission_without_cost' => $commissionWithoutCost,
+                'booking_amount_without_commission' => round(max(0, $grandTotal - $commissionWithoutCost), 2),
+                'promotional_cost_by_admin' => $promotionalCostByAdmin,
+                'promotional_cost_by_provider' => $promotionalCostByProvider,
+            ];
+        }
         $outcomeMain = trim((string) ($main->settlement_outcome ?? ''));
         if ($booking instanceof BookingRepeat
             && $outcomeMain === BookingFinancialSettlementService::OUTCOME_SCALED_TO_PAYMENTS) {
@@ -4480,18 +4491,21 @@ if (!function_exists('get_provider_payment_tab_revenue_amount_for_repeat')) {
      */
     function get_provider_payment_tab_revenue_amount_for_repeat(BookingRepeat $repeat, float $sumCompletedRepeatLineTotalsSameParent): float
     {
-        $main = $repeat->relationLoaded('booking') ? $repeat->booking : $repeat->booking()->first();
-        $outcome = $main instanceof Booking ? trim((string) ($main->settlement_outcome ?? '')) : '';
+        $main = $repeat->relationLoaded('booking') ? $repeat->booking : null;
+        if (! $main instanceof Booking) {
+            try {
+                $main = app(BookingFinancialSettlementService::class)->mainBookingFor($repeat);
+            } catch (\Illuminate\Database\Eloquent\ModelNotFoundException $e) {
+                return get_booking_total_amount($repeat);
+            }
+        }
+        $outcome = trim((string) ($main->settlement_outcome ?? ''));
         if ($outcome === BookingFinancialSettlementService::OUTCOME_SCALED_TO_PAYMENTS) {
             return round((float) get_booking_total_amount($repeat), 2);
         }
 
         $svc = app(BookingFinancialSettlementService::class);
         if (! $svc->usesNonStandardSettlement($repeat)) {
-            return get_booking_total_amount($repeat);
-        }
-
-        if (! $main instanceof Booking) {
             return get_booking_total_amount($repeat);
         }
 

@@ -13,6 +13,8 @@ use Illuminate\Routing\Controller;
 use Modules\ProviderManagement\Entities\Provider;
 use Modules\TransactionModule\Services\PendingProviderBalanceListingService;
 use Modules\WhatsAppModule\Services\LedgerPaymentWhatsAppService;
+use Rap2hpoutre\FastExcel\FastExcel;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class PendingProviderBalancesController extends Controller
 {
@@ -73,6 +75,61 @@ class PendingProviderBalancesController extends Controller
             'balance_filter' => $balanceFilter,
             'summary' => $summary,
         ]);
+    }
+
+    /**
+     * Export the same filtered/sorted rows as the list (all pages), including phone.
+     */
+    public function download(Request $request, PendingProviderBalanceListingService $listing): StreamedResponse
+    {
+        if (
+            !$request->user()?->can('provider_view')
+            && !$request->user()?->can('transaction_view')
+            && !$request->user()?->can('ledger_view')
+        ) {
+            abort(403);
+        }
+
+        $request->validate([
+            'search' => 'nullable|string|max:255',
+            'category_id' => 'nullable|string',
+            'sort' => 'nullable|in:balance_desc,balance_asc,name_asc',
+            'balance_filter' => 'nullable|in:all,positive,negative,zero',
+        ]);
+
+        $search = $request->input('search');
+        $categoryId = $request->input('category_id');
+        $sort = $request->input('sort', 'balance_desc');
+        $balanceFilter = $request->input('balance_filter', 'all');
+        if (!is_string($balanceFilter) || !in_array($balanceFilter, ['all', 'positive', 'negative', 'zero'], true)) {
+            $balanceFilter = 'all';
+        }
+
+        $rows = $listing->buildRows(
+            is_string($search) ? $search : null,
+            is_string($categoryId) ? $categoryId : null,
+            is_string($sort) ? $sort : 'balance_desc',
+            $balanceFilter,
+        );
+
+        $exportRows = collect($rows)->map(function (array $row) {
+            $lastDate = $row['last_payment_date'] ?? null;
+
+            return [
+                translate('Provider') => (string) ($row['provider_name'] ?? ''),
+                translate('phone') => (string) ($row['phone'] ?? ''),
+                translate('Category') => (string) ($row['category_label'] ?? ''),
+                translate('Balance_due_to_collect') => round((float) ($row['balance_due'] ?? 0), 2),
+                translate('Last_payment_collected') => $row['last_payment_amount'] !== null
+                    ? round((float) $row['last_payment_amount'], 2)
+                    : '',
+                translate('Last_payment_collected_at') => $lastDate
+                    ? \Illuminate\Support\Carbon::parse($lastDate)->format('Y-m-d')
+                    : '',
+            ];
+        });
+
+        return (new FastExcel($exportRows))->download(time() . '-pending-provider-balances.xlsx');
     }
 
     public function sendReminders(Request $request, PendingProviderBalanceListingService $listing): RedirectResponse|JsonResponse

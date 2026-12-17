@@ -108,13 +108,28 @@
 
             <div class="card">
                 <div class="card-body">
-                    @can('provider_update')
-                        <div class="d-flex flex-wrap gap-2 justify-content-between align-items-center mb-3">
-                            <div class="form-check">
-                                <input class="form-check-input" type="checkbox" id="pk-pending-select-all-page">
-                                <label class="form-check-label" for="pk-pending-select-all-page">{{ translate('Select_All') }}</label>
-                            </div>
-                            <div class="d-flex flex-wrap gap-2">
+                    <div class="d-flex flex-wrap gap-2 justify-content-between align-items-center mb-3">
+                        <div>
+                            @can('provider_update')
+                                <div class="form-check">
+                                    <input class="form-check-input" type="checkbox" id="pk-pending-select-all-page">
+                                    <label class="form-check-label" for="pk-pending-select-all-page">{{ translate('Select_All') }}</label>
+                                </div>
+                            @endcan
+                        </div>
+                        <div class="d-flex flex-wrap gap-2 align-items-center">
+                            <a href="{{ route('admin.transaction.pending_provider_balances.download', array_filter([
+                                    'search' => $search !== '' ? $search : null,
+                                    'category_id' => $category_id !== '' ? $category_id : null,
+                                    'sort' => $sort !== 'balance_desc' ? $sort : null,
+                                    'balance_filter' => ($balance_filter ?? 'all') !== 'all' ? ($balance_filter ?? null) : null,
+                                ], fn ($v) => $v !== null && $v !== '')) }}"
+                               class="btn btn--secondary"
+                               data-turbo="false">
+                                <span class="material-icons">file_download</span>
+                                {{ translate('Export') }}
+                            </a>
+                            @can('provider_update')
                                 <button type="button" class="btn btn-outline--primary" id="pk-pending-open-bulk-selected">
                                     {{ translate('Send_reminder_to_selected_providers') }}
                                 </button>
@@ -122,10 +137,9 @@
                                         @if($rows->total() === 0) disabled @endif>
                                     {{ translate('Send_reminder_to_all_listed') }}
                                 </button>
-                            </div>
+                            @endcan
                         </div>
-
-                    @endcan
+                    </div>
 
                     <div class="table-responsive">
                         <table class="table align-middle">
@@ -135,6 +149,7 @@
                                     <th style="width: 40px;"></th>
                                 @endcan
                                 <th>{{ translate('Provider') }}</th>
+                                <th>{{ translate('phone') }}</th>
                                 <th>{{ translate('Category') }}</th>
                                 <th class="text-end">{{ translate('Balance_due_to_collect') }}</th>
                                 <th class="text-end">{{ translate('Last_payment_collected') }}</th>
@@ -155,6 +170,7 @@
                                         <a href="{{ route('admin.provider.details', [$row['provider_id'], 'web_page' => 'payment']) }}"
                                            class="fw-semibold">{{ $row['provider_name'] }}</a>
                                     </td>
+                                    <td>{{ ($row['phone'] ?? '') !== '' ? $row['phone'] : '—' }}</td>
                                     <td>{{ $row['category_label'] }}</td>
                                     <td class="text-end @if($row['balance_due'] > 0.009) text-success @elseif($row['balance_due'] < -0.009) text-danger @endif">{{ with_currency_symbol($row['balance_due']) }}</td>
                                     <td class="text-end">
@@ -184,7 +200,7 @@
                                 </tr>
                             @empty
                                 <tr>
-                                    <td colspan="{{ auth()->user()?->can('provider_update') ? 7 : 6 }}" class="text-center text-muted py-4">
+                                    <td colspan="{{ auth()->user()?->can('provider_update') ? 8 : 7 }}" class="text-center text-muted py-4">
                                         {{ translate('No Record Found') }}
                                     </td>
                                 </tr>

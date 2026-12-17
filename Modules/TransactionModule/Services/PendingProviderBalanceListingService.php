@@ -29,6 +29,7 @@ class PendingProviderBalanceListingService
      *     rows: list<array{
      *         provider_id: string,
      *         provider_name: string,
+     *         phone: string,
      *         category_label: string,
      *         balance_due: float,
      *         last_payment_amount: ?float,
@@ -79,6 +80,7 @@ class PendingProviderBalanceListingService
      * @return list<array{
      *     provider_id: string,
      *     provider_name: string,
+     *     phone: string,
      *     category_label: string,
      *     balance_due: float,
      *     last_payment_amount: ?float,
@@ -91,6 +93,7 @@ class PendingProviderBalanceListingService
             ->where('is_approved', 1)
             ->with([
                 'subscribed_services' => fn ($q) => $q->ofStatus(1)->with('category:id,name'),
+                'owner:id,phone',
             ]);
 
         $search = $search !== null ? trim($search) : '';
@@ -112,7 +115,7 @@ class PendingProviderBalanceListingService
             );
         }
 
-        $providers = $query->get(['id', 'user_id', 'company_name']);
+        $providers = $query->get(['id', 'user_id', 'company_name', 'company_phone', 'contact_person_phone']);
         $providerIds = $providers->pluck('id')->map(fn ($id) => (string) $id)->all();
         $userIds = $providers->pluck('user_id')->filter()->map(fn ($id) => (string) $id)->unique()->values()->all();
 
@@ -147,6 +150,7 @@ class PendingProviderBalanceListingService
             $rows[] = [
                 'provider_id' => $providerId,
                 'provider_name' => (string) ($provider->company_name ?? ''),
+                'phone' => $this->resolveProviderPhone($provider),
                 'category_label' => $categoryNames[0] ?? '—',
                 'balance_due' => $balanceDue,
                 'last_payment_amount' => $last ? (float) $last->amount : null,
@@ -155,6 +159,25 @@ class PendingProviderBalanceListingService
         }
 
         return $rows;
+    }
+
+    /**
+     * Display phone: company → contact person → owner (same priority as provider list / reminders).
+     */
+    protected function resolveProviderPhone(Provider $provider): string
+    {
+        foreach ([
+            $provider->company_phone ?? null,
+            $provider->contact_person_phone ?? null,
+            $provider->owner?->phone ?? null,
+        ] as $candidate) {
+            $phone = trim((string) $candidate);
+            if ($phone !== '') {
+                return $phone;
+            }
+        }
+
+        return '';
     }
 
     /**

@@ -290,11 +290,30 @@ class BookingFinancialSettlementService
 
     /**
      * Parent booking for repeat rows (settlement is stored on parent only).
+     *
+     * Uses withTrashed() so soft-deleted parents still resolve. A hard-missing parent
+     * throws ModelNotFoundException — callers that render admin list pages (provider
+     * overview/payment) must catch that so one orphan repeat does not 404 the whole tab.
      */
     public function mainBookingFor(Booking|BookingRepeat $booking): Booking
     {
         if ($booking instanceof BookingRepeat) {
-            return $booking->booking ?? Booking::query()->findOrFail($booking->booking_id);
+            if ($booking->relationLoaded('booking')) {
+                $loaded = $booking->getRelation('booking');
+                if ($loaded instanceof Booking) {
+                    return $loaded;
+                }
+            } elseif ($booking->booking instanceof Booking) {
+                return $booking->booking;
+            }
+
+            $parent = Booking::withTrashed()->find($booking->booking_id);
+            if ($parent instanceof Booking) {
+                return $parent;
+            }
+
+            throw (new \Illuminate\Database\Eloquent\ModelNotFoundException)
+                ->setModel(Booking::class, [(string) $booking->booking_id]);
         }
 
         return $booking;
@@ -302,7 +321,11 @@ class BookingFinancialSettlementService
 
     public function usesNonStandardSettlement(Booking|BookingRepeat $booking): bool
     {
-        $main = $this->mainBookingFor($booking);
+        try {
+            $main = $this->mainBookingFor($booking);
+        } catch (\Illuminate\Database\Eloquent\ModelNotFoundException $e) {
+            return false;
+        }
         $o = trim((string) ($main->settlement_outcome ?? ''));
 
         return $o !== '' && $o !== self::OUTCOME_STANDARD;
