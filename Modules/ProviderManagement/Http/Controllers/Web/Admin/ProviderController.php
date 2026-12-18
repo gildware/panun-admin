@@ -1707,7 +1707,7 @@ class ProviderController extends Controller
             $specialRepeatIds = collect();
             if ($completedRepeatIds->isNotEmpty()) {
                 foreach (BookingRepeat::whereIn('id', $completedRepeatIds)->with('booking')->get() as $repeatRow) {
-                    if ($this->bookingHasSpecialFinancialSettlement($repeatRow->booking->settlement_outcome ?? null)) {
+                    if ($this->bookingHasSpecialFinancialSettlement($repeatRow->booking?->settlement_outcome ?? null)) {
                         $specialRepeatIds->push($repeatRow->id);
                     } else {
                         $normalRepeatIds->push($repeatRow->id);
@@ -1742,7 +1742,7 @@ class ProviderController extends Controller
                 foreach ($oneTimeBookings as $b) {
                     $totalAmount = (float) get_provider_payment_tab_revenue_amount_for_booking($b);
                     $partsCharges = (float) get_booking_revenue_reporting_spare_parts_amount($b);
-                    $extraServicesTotal = (float) ($b->extra_services->sum('total') ?? 0);
+                    $extraServicesTotal = (float) booking_extra_services_total($b);
                     $extraServiceCharges = (float) ($b->extra_fee ?? 0) + ($extraServicesTotal - $partsCharges);
                     $serviceCharges = (float) $b->total_booking_amount;
                     $pair = provider_payment_tab_earning_commission_pair($b);
@@ -1764,13 +1764,13 @@ class ProviderController extends Controller
                         'company_owes_provider' => $settlementCols['company_owes_provider'],
                     ]);
                 }
-                $repeats = BookingRepeat::whereIn('id', $repeatIds)->with(['details_amounts', 'booking.extra_services', 'booking.booking_partial_payments'])->get();
+                $repeats = BookingRepeat::whereIn('id', $repeatIds)->with(['details_amounts', 'extra_services', 'booking.booking_partial_payments'])->get();
                 foreach ($repeats as $r) {
                     $parentKey = (string) $r->booking_id;
                     $den = (float) ($repeatGrandSumsByParentForReports[$parentKey] ?? get_booking_total_amount($r));
                     $totalAmount = (float) get_provider_payment_tab_revenue_amount_for_repeat($r, $den);
                     $partsCharges = (float) get_booking_spare_parts_amount($r);
-                    $extraServicesTotal = (float) ($r->booking->extra_services->sum('total') ?? 0);
+                    $extraServicesTotal = (float) booking_extra_services_total($r);
                     $extraServiceCharges = (float) ($r->extra_fee ?? 0) + ($extraServicesTotal - $partsCharges);
                     $serviceCharges = (float) $r->total_booking_amount;
                     $pair = provider_payment_tab_earning_commission_pair($r);
