@@ -102,6 +102,7 @@ class LeadOpenStatusService
     ): string {
         $driver = DB::connection()->getDriverName();
         $jsonPath = '$.'.$statusJsonKey;
+        // Support JSON column or TEXT-encoded JSON; unwrap both string and numeric ids.
         $statusIdExpr = $driver === 'sqlite'
             ? "json_extract(lth.data, '{$jsonPath}')"
             : "JSON_UNQUOTE(JSON_EXTRACT(lth.data, '{$jsonPath}'))";
@@ -115,7 +116,7 @@ class LeadOpenStatusService
                     ON st.id = CAST({$statusIdExpr} AS {$idCast})
                 WHERE lth.lead_id = {$leadsTable}.id
                   AND lth.type = ?
-                  AND LOWER(st.base_type) IN ('completed', 'booked', 'cancel')
+                  AND LOWER(TRIM(st.base_type)) IN ('completed', 'booked', 'cancel', 'cancelled', 'canceled')
                   AND lth.id = (
                       SELECT lth2.id
                       FROM lead_type_histories AS lth2
@@ -266,9 +267,9 @@ class LeadOpenStatusService
                 return true;
             }
             $status = $customerStatuses?->get((int) $statusId) ?? CustomerLeadStatus::find($statusId);
-            $baseType = strtolower((string) ($status?->base_type ?? 'pending'));
+            $baseType = strtolower(trim((string) ($status?->base_type ?? 'pending')));
 
-            return ! in_array($baseType, ['completed', 'booked', 'cancel'], true);
+            return ! self::isClosedStatusBaseType($baseType);
         }
 
         if ($lead->lead_type === Lead::TYPE_PROVIDER) {
@@ -282,9 +283,9 @@ class LeadOpenStatusService
                 return true;
             }
             $status = $providerStatuses?->get((int) $statusId) ?? ProviderLeadStatus::find($statusId);
-            $baseType = strtolower((string) ($status?->base_type ?? 'pending'));
+            $baseType = strtolower(trim((string) ($status?->base_type ?? 'pending')));
 
-            return ! in_array($baseType, ['completed', 'booked', 'cancel'], true);
+            return ! self::isClosedStatusBaseType($baseType);
         }
 
         return false;
@@ -326,9 +327,23 @@ class LeadOpenStatusService
             return false;
         }
 
-        $base = strtolower((string) ($baseType ?? 'pending'));
+        $base = strtolower(trim((string) ($baseType ?? 'pending')));
 
-        return ! in_array($base, ['completed', 'booked', 'cancel'], true);
+        return ! self::isClosedStatusBaseType($base);
+    }
+
+    /**
+     * @param  string  $baseType  Already lowercased/trimmed when possible
+     */
+    public static function isClosedStatusBaseType(string $baseType): bool
+    {
+        return in_array(strtolower(trim($baseType)), [
+            'completed',
+            'booked',
+            'cancel',
+            'cancelled',
+            'canceled',
+        ], true);
     }
 
     /**

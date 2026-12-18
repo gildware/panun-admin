@@ -68,12 +68,19 @@ class OpenWorkService
         usort($items, static fn (array $a, array $b): int => ($b['score'] ?? 0) <=> ($a['score'] ?? 0));
         $items = array_slice($items, 0, self::MAX_ITEMS);
         $this->hydrateWorkDetails($items);
+        // Authoritative open/closed check (PHP meta). Drop closed / non-responsive
+        // leads that hunting or the SQL open filter may have let through.
+        $items = array_values(array_filter(
+            $items,
+            static fn (array $item): bool => ($item['type'] ?? '') === 'booking'
+                || ! empty($item['is_open'])
+        ));
         $this->hydrateLastComments($items);
         $this->hydrateLastHandled($items, $namesById);
 
         foreach ($items as $i => &$item) {
             $item['rank'] = $i + 1;
-            unset($item['owner_ids']);
+            unset($item['owner_ids'], $item['is_open']);
         }
         unset($item);
 
@@ -147,8 +154,10 @@ class OpenWorkService
             return;
         }
 
-        $leads = Lead::query()
-            ->where('hunting_status', Lead::HUNTING_PUBLISHED)
+        $base = Lead::query()->where('hunting_status', Lead::HUNTING_PUBLISHED);
+        $this->leadOpenStatus->restrictQueryToOpenLeads($base);
+
+        $leads = (clone $base)
             ->with('latestFollowup')
             ->orderByDesc('hunting_started_at')
             ->take(self::PER_SOURCE_LIMIT)
@@ -553,9 +562,11 @@ class OpenWorkService
         foreach ($items as &$item) {
             $key = (string) ($item['key'] ?? '');
             if (! str_starts_with($key, 'lead:')) {
+                $item['is_open'] = true;
                 continue;
             }
             $leadId = (int) substr($key, 5);
+            $item['is_open'] = (bool) ($openMeta[$leadId]['is_open'] ?? false);
             $details = is_array($item['details'] ?? null) ? $item['details'] : [];
 
             $statusChips = [];
