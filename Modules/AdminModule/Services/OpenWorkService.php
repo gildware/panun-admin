@@ -25,9 +25,10 @@ use Modules\UserManagement\Entities\User;
 
 class OpenWorkService
 {
-    private const PER_SOURCE_LIMIT = 60;
+    /** Per-source fetch cap. Kept high so Owner filters are not starved by a global top-N. */
+    private const PER_SOURCE_LIMIT = 400;
 
-    private const MAX_ITEMS = 150;
+    private const MAX_ITEMS = 500;
 
     public function __construct(
         private readonly LeadOpenStatusService $leadOpenStatus,
@@ -57,6 +58,9 @@ class OpenWorkService
         $this->mergeLeadFollowups($byKey, $today, $now, $namesById);
         $this->mergeHuntingLeads($byKey, $today, $now, $namesById);
         $this->mergeUnassignedLeads($byKey, $today, $now, $namesById);
+        // All human-assigned open leads (not only those with a follow-up due).
+        // Without this, Owner filters miss open leads that Progress still counts.
+        $this->mergeAssignedOpenLeads($byKey, $today, $now, $namesById);
         $this->mergeActiveBookings($byKey, $today, $now, $namesById);
 
         $items = array_values($byKey);
@@ -175,6 +179,38 @@ class OpenWorkService
             ->get();
 
         foreach ($leads as $lead) {
+            $this->putLeadItem($byKey, $lead, $today, $now, $namesById, preferHunt: false);
+        }
+    }
+
+    /**
+     * Open leads assigned to a human owner — same universe Progress uses for
+     * active open-lead counts. Deduped with due-followup / hunting / unassigned rows.
+     *
+     * @param  array<string, array<string, mixed>>  $byKey
+     * @param  array<string, string>  $namesById
+     */
+    private function mergeAssignedOpenLeads(array &$byKey, Carbon $today, Carbon $now, array $namesById): void
+    {
+        $base = Lead::query()
+            ->whereNotNull('handled_by')
+            ->where('handled_by', '!=', '')
+            ->where('handled_by', '!=', Lead::HANDLED_BY_AI)
+            ->where('handled_by', '!=', '0');
+        $this->leadOpenStatus->restrictQueryToOpenLeads($base);
+
+        $leads = (clone $base)
+            ->with('latestFollowup')
+            ->orderByRaw('CASE WHEN next_followup_at IS NULL THEN 1 ELSE 0 END')
+            ->orderBy('next_followup_at')
+            ->orderByDesc('date_time_of_lead_received')
+            ->take(self::PER_SOURCE_LIMIT)
+            ->get();
+
+        foreach ($leads as $lead) {
+            if (! Lead::assigneeIsHuman($lead->handled_by)) {
+                continue;
+            }
             $this->putLeadItem($byKey, $lead, $today, $now, $namesById, preferHunt: false);
         }
     }

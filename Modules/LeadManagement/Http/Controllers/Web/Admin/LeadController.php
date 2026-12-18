@@ -837,27 +837,7 @@ class LeadController extends Controller
 
     protected function applyLeadOpenClosedFilterToQuery(Builder $query, string $leadStatusFilter): void
     {
-        if ($leadStatusFilter === 'all') {
-            return;
-        }
-
-        $candidateLeads = (clone $query)->get(['id', 'lead_type']);
-        $candidateStatusMeta = $this->buildLeadStatusMeta($candidateLeads);
-        $targetOpenFlag = $leadStatusFilter === 'open';
-        $matchingLeadIds = $candidateLeads
-            ->filter(function ($lead) use ($candidateStatusMeta, $targetOpenFlag) {
-                $meta = $candidateStatusMeta[$lead->id] ?? null;
-
-                return (bool) ($meta['is_open'] ?? false) === $targetOpenFlag;
-            })
-            ->pluck('id')
-            ->all();
-
-        if ($matchingLeadIds === []) {
-            $query->whereRaw('1 = 0');
-        } else {
-            $query->whereIn('id', $matchingLeadIds);
-        }
+        app(LeadOpenStatusService::class)->applyOpenClosedFilter($query, $leadStatusFilter);
     }
 
     /**

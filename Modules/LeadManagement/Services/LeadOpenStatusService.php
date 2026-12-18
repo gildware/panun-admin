@@ -19,17 +19,113 @@ class LeadOpenStatusService
 {
     /**
      * Limit a leads query to rows that are "open" per {@see isLeadOpenByTypeHistory()}.
+     *
+     * Uses SQL (not load-all-into-PHP) so list filters, tab counts, and sidebar
+     * badges stay O(query) instead of O(all matching leads).
      */
     public function restrictQueryToOpenLeads(Builder $leadQuery): void
     {
-        $candidateLeads = (clone $leadQuery)->get(['id', 'lead_type']);
-        $meta = $this->buildLeadStatusMeta($candidateLeads);
-        $openIds = array_keys(array_filter($meta, static fn (array $m) => $m['is_open']));
-        if ($openIds === []) {
-            $leadQuery->whereRaw('1 = 0');
-        } else {
-            $leadQuery->whereIn('id', $openIds);
+        $leadQuery->where(function (Builder $q) {
+            $this->constrainToOpenLeadPredicates($q);
+        });
+    }
+
+    /**
+     * Apply open / closed / all filter without materializing the candidate set.
+     */
+    public function applyOpenClosedFilter(Builder $leadQuery, string $leadStatusFilter): void
+    {
+        if ($leadStatusFilter === 'all' || $leadStatusFilter === '') {
+            return;
         }
+
+        if ($leadStatusFilter === 'open') {
+            $this->restrictQueryToOpenLeads($leadQuery);
+
+            return;
+        }
+
+        if ($leadStatusFilter === 'closed') {
+            $leadQuery->whereNot(function (Builder $q) {
+                $this->constrainToOpenLeadPredicates($q);
+            });
+        }
+    }
+
+    /**
+     * Open = unknown/customer/provider, not non-responsive, and (for typed leads)
+     * latest type-history status is not completed/booked/cancel.
+     */
+    private function constrainToOpenLeadPredicates(Builder $q): void
+    {
+        $leadsTable = $q->getModel()->getTable();
+
+        $q->where(function (Builder $open) use ($leadsTable) {
+            $open->where(function (Builder $unknown) use ($leadsTable) {
+                $unknown->where("{$leadsTable}.lead_type", Lead::TYPE_UNKNOWN)
+                    ->whereNull("{$leadsTable}.non_responsive_at");
+            })->orWhere(function (Builder $customer) use ($leadsTable) {
+                $customer->where("{$leadsTable}.lead_type", Lead::TYPE_CUSTOMER)
+                    ->whereNull("{$leadsTable}.non_responsive_at")
+                    ->whereRaw(
+                        'NOT ('.$this->latestHistoryHasClosedStatusSql(
+                            $leadsTable,
+                            'customer_lead_statuses',
+                            'customer_lead_status_id'
+                        ).')',
+                        [Lead::TYPE_CUSTOMER, Lead::TYPE_CUSTOMER]
+                    );
+            })->orWhere(function (Builder $provider) use ($leadsTable) {
+                $provider->where("{$leadsTable}.lead_type", Lead::TYPE_PROVIDER)
+                    ->whereNull("{$leadsTable}.non_responsive_at")
+                    ->whereRaw(
+                        'NOT ('.$this->latestHistoryHasClosedStatusSql(
+                            $leadsTable,
+                            'provider_lead_statuses',
+                            'provider_lead_status_id'
+                        ).')',
+                        [Lead::TYPE_PROVIDER, Lead::TYPE_PROVIDER]
+                    );
+            });
+        });
+    }
+
+    /**
+     * EXISTS latest lead_type_histories row for this lead+type whose status base_type is closed.
+     *
+     * @return string SQL fragment with two `?` placeholders (type for outer match, type for latest subquery)
+     */
+    private function latestHistoryHasClosedStatusSql(
+        string $leadsTable,
+        string $statusTable,
+        string $statusJsonKey
+    ): string {
+        $driver = DB::connection()->getDriverName();
+        $jsonPath = '$.'.$statusJsonKey;
+        $statusIdExpr = $driver === 'sqlite'
+            ? "json_extract(lth.data, '{$jsonPath}')"
+            : "JSON_UNQUOTE(JSON_EXTRACT(lth.data, '{$jsonPath}'))";
+        $idCast = $driver === 'sqlite' ? 'INTEGER' : 'UNSIGNED';
+
+        return "
+            EXISTS (
+                SELECT 1
+                FROM lead_type_histories AS lth
+                INNER JOIN {$statusTable} AS st
+                    ON st.id = CAST({$statusIdExpr} AS {$idCast})
+                WHERE lth.lead_id = {$leadsTable}.id
+                  AND lth.type = ?
+                  AND LOWER(st.base_type) IN ('completed', 'booked', 'cancel')
+                  AND lth.id = (
+                      SELECT lth2.id
+                      FROM lead_type_histories AS lth2
+                      WHERE lth2.lead_id = {$leadsTable}.id
+                        AND lth2.type = ?
+                      ORDER BY lth2.created_at DESC, lth2.id DESC
+                      LIMIT 1
+                  )
+            )
+        ";
     }
 
     /**
