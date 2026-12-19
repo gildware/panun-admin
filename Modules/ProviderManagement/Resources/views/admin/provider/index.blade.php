@@ -1179,6 +1179,16 @@
 
             var debounceTimer = null;
             var lastSubmitted = (input.value || '').trim();
+            var focusKey = 'provider-list-search-focus';
+
+            try {
+                if (sessionStorage.getItem(focusKey) === '1') {
+                    sessionStorage.removeItem(focusKey);
+                    input.focus();
+                    var end = input.value.length;
+                    input.setSelectionRange(end, end);
+                }
+            } catch (e) {}
 
             function submitSearch() {
                 var next = (input.value || '').trim();
@@ -1186,6 +1196,9 @@
                     return;
                 }
                 lastSubmitted = next;
+                try {
+                    sessionStorage.setItem(focusKey, '1');
+                } catch (e) {}
                 form.submit();
             }
 
