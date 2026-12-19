@@ -1073,7 +1073,7 @@ class EmployeeProgressScoreService
             ->whereHas('booking', function ($query) use ($employeeIds) {
                 $query->whereIn('assignee_id', $employeeIds)
                     ->whereNotNull('assignee_id')
-                    ->whereIn('booking_status', Booking::STATUSES_FOR_SCHEDULED_FOLLOWUP_LISTS);
+                    ->eligibleForScheduledFollowups();
             })
             ->with(['booking:id,readable_id,assignee_id'])
             ->get(['id', 'booking_id', 'date']);

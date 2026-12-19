@@ -3241,11 +3241,10 @@ class BookingController extends Controller
             ->where('status', 'scheduled')
             // Include missed follow-ups from previous days up to and including today.
             ->whereDate('date', '<=', $effectiveTo)
-            ->whereHas('booking', function ($bookingQuery) use ($selectedBookingStatus, $bookingStatusOptions) {
+            ->whereHas('booking', function ($bookingQuery) use ($selectedBookingStatus) {
+                $bookingQuery->eligibleForScheduledFollowups();
                 if ($selectedBookingStatus !== '') {
                     $bookingQuery->where('booking_status', $selectedBookingStatus);
-                } else {
-                    $bookingQuery->whereIn('booking_status', $bookingStatusOptions);
                 }
             })
             ->when($dateFrom, function ($q) use ($dateFrom) {
@@ -3693,6 +3692,11 @@ class BookingController extends Controller
     {
         $this->authorize('booking_view');
         $booking = $this->booking->findOrFail($id);
+        if ($booking->isCustomerNonResponsive()) {
+            Toastr::error(translate('Booking_non_responsive_has_no_followups'));
+
+            return $this->redirectAfterBookingFollowup($request, $booking);
+        }
         $requiresNext = $booking->requiresMandatoryNextFollowup();
         $followupAction = $request->input('followup_action', BookingFollowup::ACTION_TAKEN);
 
@@ -3711,7 +3715,7 @@ class BookingController extends Controller
     {
         $this->authorize('booking_view');
         $booking = $this->booking->findOrFail($id);
-        if (! $booking->requiresMandatoryNextFollowup()) {
+        if (! $booking->isOpenBookingStatus()) {
             abort(400, 'Only open bookings can be marked non-responsive');
         }
 
@@ -3734,8 +3738,8 @@ class BookingController extends Controller
     {
         $this->authorize('booking_view');
         $booking = $this->booking->findOrFail($id);
-        if (! $booking->isCustomerNonResponsive() || ! $booking->requiresMandatoryNextFollowup()) {
-            abort(400, 'This booking customer follow-up is not closed as non-responsive');
+        if (! $booking->isCustomerNonResponsive() || ! $booking->isOpenBookingStatus()) {
+            abort(400, 'This booking is not closed as non-responsive');
         }
 
         app(BookingFollowupService::class)->reopenCustomerNonResponsive(
@@ -4560,6 +4564,11 @@ class BookingController extends Controller
     {
         $this->authorize('booking_view');
         $booking = $this->booking->findOrFail($id);
+        if ($booking->isCustomerNonResponsive()) {
+            Toastr::error(translate('Booking_non_responsive_has_no_followups'));
+
+            return $this->redirectAfterBookingFollowup($request, $booking);
+        }
         $followup = $booking->followups()->find($followupId);
 
         if (! $followup) {
@@ -4789,6 +4798,11 @@ class BookingController extends Controller
     {
         $this->authorize('booking_view');
         $booking = $this->booking->findOrFail($id);
+        if ($booking->isCustomerNonResponsive()) {
+            Toastr::error(translate('Booking_non_responsive_has_no_followups'));
+
+            return $this->redirectAfterBookingFollowup($request, $booking);
+        }
         $followup = $booking->followups()->findOrFail($followupId);
 
         $request->merge(['remarks' => trim((string) $request->input('remarks', ''))]);

@@ -1009,7 +1009,7 @@ class AdminBusinessAiToolExecutor
         if (! empty($args['overdue_followup'])) {
             $q->whereHas('followups', function ($fq) {
                 $fq->where('status', 'scheduled')->whereDate('date', '<=', Carbon::today());
-            })->whereIn('booking_status', Booking::STATUSES_FOR_SCHEDULED_FOLLOWUP_LISTS);
+            })->eligibleForScheduledFollowups();
         }
     }
 

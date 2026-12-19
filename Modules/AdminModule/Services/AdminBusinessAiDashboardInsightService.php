@@ -267,7 +267,7 @@ class AdminBusinessAiDashboardInsightService
             ->where('status', 'scheduled')
             ->whereDate('date', '<=', Carbon::today())
             ->whereHas('booking', function ($bookingQuery) {
-                $bookingQuery->whereIn('booking_status', Booking::STATUSES_FOR_SCHEDULED_FOLLOWUP_LISTS);
+                $bookingQuery->eligibleForScheduledFollowups();
             });
 
         $total = (clone $base)->count();

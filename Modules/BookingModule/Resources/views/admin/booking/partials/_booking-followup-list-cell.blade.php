@@ -12,12 +12,15 @@
             $booking->requiresMandatoryNextFollowup()
         );
     }
-    $isNonResponsive = ($cellMeta['status'] ?? '') === 'non_responsive';
+    $isNonResponsive = ($cellMeta['status'] ?? '') === 'non_responsive'
+        || ((is_object($booking ?? null) && method_exists($booking, 'isCustomerNonResponsive') && $booking->isCustomerNonResponsive()));
+    $nonResponsiveBadgeClass = $cellMeta['badge_class'] ?? 'bg-secondary';
+    $nonResponsiveLabel = $cellMeta['label'] ?? 'Non_Responsive';
 @endphp
 @if($isNonResponsive)
     <div class="booking-followup-cell">
-        <span class="badge rounded-pill {{ $cellMeta['badge_class'] }} booking-followup-badge" title="{{ translate($cellMeta['label']) }}">
-            {{ translate($cellMeta['label']) }}
+        <span class="badge rounded-pill {{ $nonResponsiveBadgeClass }} booking-followup-badge" title="{{ translate($nonResponsiveLabel) }}">
+            {{ translate($nonResponsiveLabel) }}
         </span>
     </div>
 @elseif($followup && $followup->date)

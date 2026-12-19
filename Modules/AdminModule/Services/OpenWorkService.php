@@ -338,7 +338,8 @@ class OpenWorkService
             $key = 'booking:'.$booking->id;
             $openedAt = $booking->created_at ?? $now;
             $ageHours = max(0, (int) $openedAt->diffInHours($now));
-            $followup = $booking->followups->first();
+            $nonResponsive = $booking->isCustomerNonResponsive();
+            $followup = $nonResponsive ? null : $booking->followups->first();
             $dueAt = $followup?->date;
             $isOverdue = $dueAt !== null && Carbon::parse($dueAt)->lt($today->copy()->startOfDay());
 
@@ -359,7 +360,9 @@ class OpenWorkService
                     ? BookingFollowup::URGENCY_HIGH
                     : ($ageHours >= 48 ? BookingFollowup::URGENCY_HIGH : BookingFollowup::URGENCY_MEDIUM));
 
-            [$nextStep, $nextHint] = $this->bookingNextFollowupDetail($followup, $dueAt, $isOverdue);
+            [$nextStep, $nextHint] = $nonResponsive
+                ? [translate('Non_Responsive'), translate('Booking_non_responsive_has_no_followups')]
+                : $this->bookingNextFollowupDetail($followup, $dueAt, $isOverdue);
 
             $bookingStatusKey = strtolower((string) ($booking->booking_status ?? 'pending'));
             $bookingStatus = match ($bookingStatusKey) {
@@ -402,10 +405,10 @@ class OpenWorkService
                 'age_hours' => $ageHours,
                 'followup_at' => $this->followupTimestamp($dueAt),
                 'urgency' => $urgency,
-                'is_overdue' => $isOverdue || ($ownerId === 'unassigned' && $ageHours >= 24),
+                'is_overdue' => ! $nonResponsive && ($isOverdue || ($ownerId === 'unassigned' && $ageHours >= 24)),
                 'url' => route('admin.booking.details', [$booking->id, 'web_page' => 'followups']),
                 'score' => $this->score(
-                    $isOverdue || ($ownerId === 'unassigned' && $ageHours >= 24),
+                    ! $nonResponsive && ($isOverdue || ($ownerId === 'unassigned' && $ageHours >= 24)),
                     $ownerId === 'unassigned',
                     (string) $urgency,
                     $ageHours,

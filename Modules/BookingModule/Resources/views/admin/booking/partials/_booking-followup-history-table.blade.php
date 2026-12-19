@@ -128,7 +128,7 @@
                                     );
                                 @endphp
                                 <div class="d-inline-flex flex-wrap justify-content-end align-items-center gap-1 booking-followup-actions">
-                                    @if($followup->status === 'scheduled')
+                                    @if($followup->status === 'scheduled' && ! (($booking ?? null)?->isCustomerNonResponsive()))
                                         <button type="button"
                                                 class="btn btn-demo-accent btn-sm text-nowrap"
                                                 data-bs-toggle="modal"
@@ -144,6 +144,7 @@
                                         </button>
                                     @endif
                                     @can('booking_view')
+                                        @if(! (($booking ?? null)?->isCustomerNonResponsive() && $followup->status === 'scheduled'))
                                         <button type="button"
                                                 class="ld-btn ld-btn-icon js-edit-booking-followup-btn"
                                                 title="{{ translate('Edit') }}"
@@ -163,6 +164,7 @@
                                                 data-next-at="{{ $followup->next_followup_at?->format('Y-m-d\TH:i') }}">
                                             <span class="material-icons" aria-hidden="true">edit</span>
                                         </button>
+                                        @endif
                                         @if($canDeleteFollowup)
                                             <button type="button"
                                                     class="ld-btn ld-btn-icon ld-btn-icon--danger js-delete-booking-followup-btn"

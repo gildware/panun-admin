@@ -4,6 +4,7 @@ namespace Modules\BookingModule\Entities;
 
 use App\Traits\HasUuid;
 use Carbon\Carbon;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\SoftDeletes;
@@ -60,9 +61,9 @@ class Booking extends Model
     public bool $skipAutoCreatedFollowups = false;
 
     /**
-     * Active bookings must always have a scheduled next follow-up (except completed / canceled / refunded).
+     * Booking status is still open (pending / accepted / ongoing / on hold / etc.).
      */
-    public function requiresMandatoryNextFollowup(): bool
+    public function isOpenBookingStatus(): bool
     {
         $status = strtolower((string) ($this->booking_status ?? ''));
         if ($status === 'cancelled') {
@@ -73,12 +74,33 @@ class Booking extends Model
     }
 
     /**
-     * Customer follow-up is closed because the customer did not respond.
-     * The booking status stays unchanged, and the provider follow-up continues.
+     * Active bookings must always have a scheduled next follow-up,
+     * except completed / canceled / refunded, and except non-responsive bookings.
+     */
+    public function requiresMandatoryNextFollowup(): bool
+    {
+        return $this->isOpenBookingStatus() && ! $this->isCustomerNonResponsive();
+    }
+
+    /**
+     * Booking follow-ups are closed because the customer did not respond.
+     * The booking status stays unchanged, and no customer or provider follow-up remains due.
      */
     public function isCustomerNonResponsive(): bool
     {
         return $this->customer_non_responsive_at !== null;
+    }
+
+    /**
+     * Bookings that still belong on scheduled follow-up queues.
+     */
+    public function scopeEligibleForScheduledFollowups(Builder $query): Builder
+    {
+        $table = $this->getTable();
+
+        return $query
+            ->whereIn($table.'.booking_status', self::STATUSES_FOR_SCHEDULED_FOLLOWUP_LISTS)
+            ->whereNull($table.'.customer_non_responsive_at');
     }
 
     protected $casts = [

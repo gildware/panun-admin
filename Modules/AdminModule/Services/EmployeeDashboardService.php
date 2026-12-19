@@ -502,7 +502,7 @@ class EmployeeDashboardService
             ->whereDate('date', '<=', $today)
             ->whereHas('booking', function ($query) use ($employeeIds) {
                 $query->whereIn('assignee_id', $employeeIds)
-                    ->whereIn('booking_status', Booking::STATUSES_FOR_SCHEDULED_FOLLOWUP_LISTS);
+                    ->eligibleForScheduledFollowups();
             });
         $bookingMissed = (clone $bookingDueQuery)->where('date', '<', $now)->count();
         $bookingDue = (clone $bookingDueQuery)->count();
@@ -1090,7 +1090,7 @@ class EmployeeDashboardService
             ->where('date', '<', $asOf)
             ->whereHas('booking', function ($q) use ($userId) {
                 $q->where('assignee_id', $userId)
-                    ->whereIn('booking_status', Booking::STATUSES_FOR_SCHEDULED_FOLLOWUP_LISTS);
+                    ->eligibleForScheduledFollowups();
             })
             ->count();
 
@@ -1921,7 +1921,7 @@ class EmployeeDashboardService
             ->whereDate('date', '<=', $today)
             ->whereHas('booking', function ($q) use ($userId) {
                 $q->where('assignee_id', $userId)
-                    ->whereIn('booking_status', Booking::STATUSES_FOR_SCHEDULED_FOLLOWUP_LISTS);
+                    ->eligibleForScheduledFollowups();
             });
 
         $bookingMissed = (clone $bookingDueQuery)->where('date', '<', $now)->count();
@@ -3401,7 +3401,7 @@ class EmployeeDashboardService
             ->where('status', 'scheduled')
             ->whereDate('date', '<=', $today)
             ->whereHas('booking', function ($bookingQuery) use ($employeeIds) {
-                $bookingQuery->whereIn('booking_status', Booking::STATUSES_FOR_SCHEDULED_FOLLOWUP_LISTS)
+                $bookingQuery->eligibleForScheduledFollowups()
                     ->whereIn('assignee_id', $employeeIds);
             })
             ->with(['booking.customer', 'booking.assignee'])
@@ -3635,7 +3635,7 @@ class EmployeeDashboardService
             ->where('status', 'scheduled')
             ->whereDate('date', '<=', $today)
             ->whereHas('booking', function ($bookingQuery) use ($assigneeUserId) {
-                $bookingQuery->whereIn('booking_status', Booking::STATUSES_FOR_SCHEDULED_FOLLOWUP_LISTS);
+                $bookingQuery->eligibleForScheduledFollowups();
                 if ($assigneeUserId !== null) {
                     $bookingQuery->where('assignee_id', $assigneeUserId);
                 }
@@ -4009,7 +4009,7 @@ class EmployeeDashboardService
             ->where('date', '<', Carbon::now())
             ->whereHas('booking', function ($q) use ($userId) {
                 $q->where('assignee_id', $userId)
-                    ->whereIn('booking_status', Booking::STATUSES_FOR_SCHEDULED_FOLLOWUP_LISTS);
+                    ->eligibleForScheduledFollowups();
             });
 
         $followups = (clone $base)
@@ -4059,7 +4059,7 @@ class EmployeeDashboardService
             ->where('date', '>=', Carbon::now())
             ->whereHas('booking', function ($q) use ($userId) {
                 $q->where('assignee_id', $userId)
-                    ->whereIn('booking_status', Booking::STATUSES_FOR_SCHEDULED_FOLLOWUP_LISTS);
+                    ->eligibleForScheduledFollowups();
             });
 
         $followups = (clone $base)
@@ -4125,7 +4125,7 @@ class EmployeeDashboardService
                 $customerName = $booking->customer
                     ? trim(($booking->customer->first_name ?? '') . ' ' . ($booking->customer->last_name ?? ''))
                     : '';
-                $nextFollowup = $booking->followups->first();
+                $nextFollowup = $booking->isCustomerNonResponsive() ? null : $booking->followups->first();
 
                 return $this->formatBookingListRow(
                     route('admin.booking.details', [$booking->id, 'web_page' => 'general']),

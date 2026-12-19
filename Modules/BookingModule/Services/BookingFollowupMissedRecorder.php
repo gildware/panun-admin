@@ -7,7 +7,8 @@ use Modules\BookingModule\Entities\BookingFollowup;
 
 /**
  * Persist "follow-up missed" for open bookings once the due time has passed.
- * Does not run for completed / canceled / refunded bookings (follow-ups no longer required).
+ * Does not run for completed / canceled / refunded bookings, or non-responsive bookings
+ * (follow-ups are no longer required).
  */
 class BookingFollowupMissedRecorder
 {
@@ -28,8 +29,7 @@ class BookingFollowupMissedRecorder
 
                 $openBookingIds = Booking::query()
                     ->whereIn('id', $bookingIds)
-                    ->get(['id', 'booking_status'])
-                    ->filter(fn (Booking $booking) => $booking->requiresMandatoryNextFollowup())
+                    ->eligibleForScheduledFollowups()
                     ->pluck('id')
                     ->all();
 

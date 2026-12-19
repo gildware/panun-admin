@@ -63,6 +63,20 @@ class WorkflowNextStepService
             return $this->emptyContext('booking', (string) $booking->id);
         }
 
+        // Non-responsive bookings stay open, but follow-ups are closed.
+        if ($booking->isCustomerNonResponsive()) {
+            $ctx = $this->emptyContext('booking', (string) $booking->id);
+            if (in_array($status, ['pending', 'accepted', 'ongoing', 'on_hold'], true)) {
+                $completions = $this->completionMap(WorkflowStepCompletion::ENTITY_BOOKING, (string) $booking->id);
+                $detectCtx = ['booking' => $booking];
+                $closeSteps = $this->resolveSteps('booking.close', $completions, $detectCtx);
+                $ctx['close_steps'] = $closeSteps;
+                $ctx['close_next'] = $this->findNext($closeSteps);
+            }
+
+            return $ctx;
+        }
+
         $scenario = in_array($status, ['accepted', 'ongoing', 'on_hold', 'pending'], true)
             ? 'booking.active'
             : 'booking.active';

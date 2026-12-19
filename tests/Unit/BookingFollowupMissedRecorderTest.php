@@ -24,6 +24,7 @@ class BookingFollowupMissedRecorderTest extends TestCase
         Schema::create('bookings', function (Blueprint $table) {
             $table->uuid('id')->primary();
             $table->string('booking_status')->nullable();
+            $table->dateTime('customer_non_responsive_at')->nullable();
             $table->timestamps();
             $table->softDeletes();
         });
@@ -90,6 +91,35 @@ class BookingFollowupMissedRecorderTest extends TestCase
 
         // Idempotent for the same due.
         $this->assertSame(0, (new BookingFollowupMissedRecorder)->recordOverdueMisses());
+
+        Carbon::setTestNow();
+    }
+
+    public function test_does_not_record_miss_for_non_responsive_booking(): void
+    {
+        Carbon::setTestNow('2026-11-20 13:00:00');
+
+        $bookingId = 'bbbbbbbb-cccc-dddd-eeee-ffffffffffff';
+
+        Booking::query()->insert([
+            'id' => $bookingId,
+            'booking_status' => 'ongoing',
+            'customer_non_responsive_at' => '2026-11-20 12:00:00',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        BookingFollowup::query()->insert([
+            'booking_id' => $bookingId,
+            'for' => 'provider',
+            'status' => 'scheduled',
+            'date' => '2026-11-20 11:00:00',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        $this->assertSame(0, (new BookingFollowupMissedRecorder)->recordOverdueMisses());
+        $this->assertSame(0, BookingChangeLog::query()->where('booking_id', $bookingId)->where('property_key', 'followup.missed')->count());
 
         Carbon::setTestNow();
     }

@@ -65,7 +65,7 @@ class AdminBusinessAiBookingQueueInsightService
             'overdue_booking_followups' => BookingFollowup::query()
                 ->where('status', 'scheduled')
                 ->whereDate('date', '<=', Carbon::today())
-                ->whereHas('booking', fn ($bq) => $bq->whereIn('booking_status', Booking::STATUSES_FOR_SCHEDULED_FOLLOWUP_LISTS))
+                ->whereHas('booking', fn ($bq) => $bq->eligibleForScheduledFollowups())
                 ->count(),
         ];
     }
@@ -229,7 +229,7 @@ class AdminBusinessAiBookingQueueInsightService
             ->where('status', 'scheduled')
             ->where('date', '<=', $asOf)
             ->whereHas('booking', function ($bq) use ($args) {
-                $bq->whereIn('booking_status', Booking::STATUSES_FOR_SCHEDULED_FOLLOWUP_LISTS);
+                $bq->eligibleForScheduledFollowups();
                 $this->applyCommonBookingFilters($bq, $args);
             });
 

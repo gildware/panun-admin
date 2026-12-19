@@ -25,6 +25,7 @@ class EmployeeProgressLateReschedulePenaltyTest extends TestCase
             $table->uuid('id')->primary();
             $table->uuid('assignee_id')->nullable();
             $table->string('booking_status')->nullable();
+            $table->dateTime('customer_non_responsive_at')->nullable();
             $table->timestamps();
             $table->softDeletes();
         });
