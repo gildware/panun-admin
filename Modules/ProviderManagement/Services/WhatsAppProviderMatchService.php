@@ -576,6 +576,18 @@ class WhatsAppProviderMatchService
                 }
             });
 
+        if (Schema::hasTable('party_alternate_phones')) {
+            PartyAlternatePhone::query()
+                ->where('owner_type', PartyAlternatePhone::OWNER_PROVIDER)
+                ->whereIn('phone_digits', $phones)
+                ->pluck('owner_id')
+                ->each(function ($ownerId) use (&$ids) {
+                    if ($ownerId) {
+                        $ids[(string) $ownerId] = true;
+                    }
+                });
+        }
+
         return array_keys($ids);
     }
 
@@ -1041,6 +1053,76 @@ class WhatsAppProviderMatchService
                     }
                 }
             });
+
+        if (Schema::hasTable('party_alternate_phones')) {
+            $alts = PartyAlternatePhone::query()
+                ->where('owner_type', PartyAlternatePhone::OWNER_PROVIDER)
+                ->whereIn('phone_digits', $phones)
+                ->get(['owner_id', 'phone_digits']);
+            $missingIds = $alts->pluck('owner_id')
+                ->map(fn ($id) => (string) $id)
+                ->unique()
+                ->filter(function (string $id) use ($indexed) {
+                    foreach ($indexed as $rows) {
+                        foreach ($rows as $row) {
+                            if (($row['id'] ?? null) === $id) {
+                                return false;
+                            }
+                        }
+                    }
+
+                    return true;
+                })
+                ->values()
+                ->all();
+            $providersById = $missingIds === []
+                ? collect()
+                : Provider::query()
+                    ->with(['owner:id,phone,provider_admin_phone_digits'])
+                    ->whereIn('id', $missingIds)
+                    ->whereNull('deleted_at')
+                    ->get([
+                        'id',
+                        'user_id',
+                        'company_name',
+                        'contact_person_name',
+                        'company_phone',
+                        'contact_person_phone',
+                        'is_approved',
+                        'is_active',
+                    ])
+                    ->keyBy('id');
+            $known = [];
+            foreach ($indexed as $rows) {
+                foreach ($rows as $row) {
+                    $known[(string) ($row['id'] ?? '')] = $row;
+                }
+            }
+            foreach ($providersById as $provider) {
+                $known[(string) $provider->id] = [
+                    'id' => (string) $provider->id,
+                    'name' => (string) ($provider->company_name ?: $provider->contact_person_name ?: 'Unnamed'),
+                    'contact_person_name' => (string) ($provider->contact_person_name ?: ''),
+                    'company_phone' => (string) ($provider->company_phone ?: ''),
+                    'contact_person_phone' => (string) ($provider->contact_person_phone ?: ''),
+                    'owner_phone' => (string) ($provider->owner?->phone ?: ''),
+                    'is_approved' => (int) $provider->is_approved,
+                    'is_active' => (int) $provider->is_active === 1,
+                    'kind' => 'provider',
+                ];
+            }
+            foreach ($alts as $alt) {
+                $phone = $this->last10($alt->phone_digits);
+                $providerId = (string) $alt->owner_id;
+                if ($phone === null || ! isset($wanted[$phone]) || ! isset($known[$providerId])) {
+                    continue;
+                }
+                if (collect($indexed[$phone] ?? [])->contains(fn ($row) => ($row['id'] ?? null) === $providerId)) {
+                    continue;
+                }
+                $indexed[$phone][] = $known[$providerId];
+            }
+        }
 
         return $indexed;
     }

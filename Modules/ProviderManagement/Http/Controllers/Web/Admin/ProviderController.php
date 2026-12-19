@@ -55,6 +55,7 @@ use Modules\ProviderManagement\Entities\Provider;
 use Modules\ProviderManagement\Entities\ProviderChangeRequest;
 use Modules\ProviderManagement\Entities\ProviderSetting;
 use Modules\ProviderManagement\Entities\ProviderShowcaseItem;
+use Modules\ProviderManagement\Services\ProviderOtherPhoneService;
 use Modules\ProviderManagement\Services\ProviderProfileChangeDiffService;
 use Modules\ProviderManagement\Services\ProviderProfileChangeRequestService;
 use Modules\ProviderManagement\Entities\ProviderIncident;
@@ -1179,6 +1180,7 @@ class ProviderController extends Controller
                 ->where('is_approved', ProviderShowcaseItem::STATUS_PENDING)
                 ->orderByDesc('created_at')
                 ->get();
+            $providerOtherPhones = app(ProviderOtherPhoneService::class)->displayForProvider((string) $id);
 
             return view('providermanagement::admin.provider.detail.overview', compact(
                 'provider',
@@ -1195,6 +1197,7 @@ class ProviderController extends Controller
                 'additionalDocuments',
                 'additionalDocumentFiles',
                 'pendingShowcaseItems',
+                'providerOtherPhones',
             ));
 
         } //subscribed_services
@@ -2567,6 +2570,7 @@ class ProviderController extends Controller
                 ->groupBy('document_id');
         }
         $customerLeadAreas = CustomerLeadArea::activeOrdered();
+        $providerOtherPhones = app(ProviderOtherPhoneService::class)->displayForProvider((string) $id);
 
         return view('providermanagement::admin.provider.edit', compact(
             'provider',
@@ -2581,8 +2585,74 @@ class ProviderController extends Controller
             'providerFormDraft',
             'existingAdditionalDocuments',
             'existingAdditionalDocumentFiles',
-            'customerLeadAreas'
+            'customerLeadAreas',
+            'providerOtherPhones'
         ));
+    }
+
+    public function storeOtherPhone(string $id, Request $request): RedirectResponse|JsonResponse
+    {
+        $this->authorize('provider_update');
+        $request->validate([
+            'phone' => 'required|string|max:32',
+        ]);
+
+        if (! $this->provider->where('id', $id)->exists()) {
+            if ($request->expectsJson() || $request->ajax()) {
+                return response()->json(['message' => translate('Provider_or_account_not_found')], 404);
+            }
+            Toastr::error(translate('Provider_or_account_not_found'));
+
+            return redirect()->route('admin.provider.list');
+        }
+
+        try {
+            app(ProviderOtherPhoneService::class)->add($id, (string) $request->input('phone'));
+        } catch (\InvalidArgumentException $e) {
+            if ($request->expectsJson() || $request->ajax()) {
+                return response()->json(['message' => $e->getMessage()], 422);
+            }
+            Toastr::error($e->getMessage());
+
+            return back()->withInput();
+        }
+
+        $message = translate('Other_phone_added_to_provider') ?: 'Other phone added.';
+        if ($request->expectsJson() || $request->ajax()) {
+            return response()->json(['message' => $message]);
+        }
+
+        Toastr::success($message);
+
+        return redirect()->route('admin.provider.details', [$id, 'web_page' => 'overview']);
+    }
+
+    public function destroyOtherPhone(string $id, Request $request): RedirectResponse|JsonResponse
+    {
+        $this->authorize('provider_update');
+        $request->validate([
+            'phone' => 'required|string|max:32',
+        ]);
+
+        try {
+            app(ProviderOtherPhoneService::class)->remove($id, (string) $request->input('phone'));
+        } catch (\InvalidArgumentException $e) {
+            if ($request->expectsJson() || $request->ajax()) {
+                return response()->json(['message' => $e->getMessage()], 422);
+            }
+            Toastr::error($e->getMessage());
+
+            return back();
+        }
+
+        $message = translate('Other_phone_removed') ?: 'Other phone removed.';
+        if ($request->expectsJson() || $request->ajax()) {
+            return response()->json(['message' => $message]);
+        }
+
+        Toastr::success($message);
+
+        return redirect()->route('admin.provider.details', [$id, 'web_page' => 'overview']);
     }
 
     /**
@@ -4642,13 +4712,18 @@ class ProviderController extends Controller
         return $query
             ->when($search !== '' && $search !== null, function ($query) use ($search) {
                 $keys = explode(' ', $search);
-                return $query->where(function ($query) use ($keys) {
+                $otherPhoneProviderIds = app(ProviderOtherPhoneService::class)->providerIdsMatchingSearch((string) $search);
+
+                return $query->where(function ($query) use ($keys, $otherPhoneProviderIds) {
                     foreach ($keys as $key) {
                         $query->orWhere('company_phone', 'LIKE', '%' . $key . '%')
                             ->orWhere('company_email', 'LIKE', '%' . $key . '%')
                             ->orWhere('company_name', 'LIKE', '%' . $key . '%')
                             ->orWhere('contact_person_phone', 'LIKE', '%' . $key . '%')
                             ->orWhere('contact_person_name', 'LIKE', '%' . $key . '%');
+                    }
+                    if ($otherPhoneProviderIds !== []) {
+                        $query->orWhereIn('id', $otherPhoneProviderIds);
                     }
                 });
             })

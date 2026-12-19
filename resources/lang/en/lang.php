@@ -11967,4 +11967,12 @@ _Message' => 'Customer notification for provider bid offer
   'Show_less' => 'Show less',
   'Next_follow_up_reason_is_required' => 'Next follow up reason is required',
   'No_notes_yet' => 'No notes yet',
+  'Add_other_phone' => 'Add other phone',
+  'No_other_phones' => 'No other phones',
+  'Other_phone_added_to_provider' => 'Other phone added.',
+  'Other_phone_removed' => 'Other phone removed.',
+  'Other_phone_is_already_the_main_phone' => 'This number is already the main phone for this provider.',
+  'This_number_is_already_an_other_phone' => 'This number is already saved as another phone for this provider.',
+  'Other_phone_not_found' => 'This other phone was not found on this provider.',
+  'Confirm_remove_other_phone' => 'Remove this other phone from the provider?',
 );

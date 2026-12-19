@@ -593,6 +593,16 @@
                     </div>
                 </div>
 
+                @if($isEdit)
+                    <div class="mb-30">
+                        @include('providermanagement::admin.provider.partials._contact-other-phones', [
+                            'provider' => $provider,
+                            'providerOtherPhones' => $providerOtherPhones ?? [],
+                            'otherPhoneAjax' => true,
+                        ])
+                    </div>
+                @endif
+
                 <div class="mb-30">
                     <div class="form-floating form-floating__icon">
                         <input

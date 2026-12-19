@@ -39,8 +39,16 @@ class LeadOtherPhoneLinkController extends Controller
         $leadIdTerm = ctype_digit($term) ? (int) $term : 0;
 
         if ($type === PartyAlternatePhone::OWNER_PROVIDER) {
+            $otherPhoneProviderIds = [];
+            if ($digits !== '') {
+                $otherPhoneProviderIds = PartyAlternatePhone::query()
+                    ->where('owner_type', PartyAlternatePhone::OWNER_PROVIDER)
+                    ->where('phone_digits', 'like', '%'.$digits.'%')
+                    ->pluck('owner_id')
+                    ->all();
+            }
             $providers = Provider::query()
-                ->where(function ($query) use ($term, $digits) {
+                ->where(function ($query) use ($term, $digits, $otherPhoneProviderIds) {
                     $query->where('company_name', 'like', '%'.$term.'%')
                         ->orWhere('contact_person_name', 'like', '%'.$term.'%')
                         ->orWhere('company_phone', 'like', '%'.$term.'%')
@@ -48,6 +56,9 @@ class LeadOtherPhoneLinkController extends Controller
                     if ($digits !== '') {
                         $query->orWhere('company_phone', 'like', '%'.$digits)
                             ->orWhere('contact_person_phone', 'like', '%'.$digits);
+                    }
+                    if ($otherPhoneProviderIds !== []) {
+                        $query->orWhereIn('id', $otherPhoneProviderIds);
                     }
                 })
                 ->orderByDesc('updated_at')

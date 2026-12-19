@@ -63,6 +63,8 @@ Route::group(['prefix' => 'admin', 'as' => 'admin.', 'namespace' => 'Web\Admin',
         Route::post('store', [ProviderController::class, 'store'])->name('store');
         Route::get('edit/{id}', [ProviderController::class, 'edit'])->name('edit');
         Route::put('update/{id}', [ProviderController::class, 'update'])->name('update');
+        Route::post('details/{id}/other-phone', [ProviderController::class, 'storeOtherPhone'])->name('other-phone.store');
+        Route::post('details/{id}/other-phone/remove', [ProviderController::class, 'destroyOtherPhone'])->name('other-phone.destroy');
         Route::delete('delete/{id}', [ProviderController::class, 'destroy'])->name('delete');
         Route::any('details/{id}', [ProviderController::class, 'details'])->name('details');
         Route::post('details/{id}/questionnaire', [ProviderController::class, 'updateQuestionnaire'])->name('details.questionnaire.update');

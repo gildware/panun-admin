@@ -133,7 +133,7 @@
                                     {{ translate('Basic info') }}
                                 </div>
                             </div>
-                            @include('providermanagement::admin.provider.partials.provider-add-edit-form', ['mode' => 'edit', 'zones' => $zones, 'zoneTree' => $zoneTree, 'provider' => $provider])
+                            @include('providermanagement::admin.provider.partials.provider-add-edit-form', ['mode' => 'edit', 'zones' => $zones, 'zoneTree' => $zoneTree, 'provider' => $provider, 'providerOtherPhones' => $providerOtherPhones ?? []])
 
                             @if(false)
                             <fieldset disabled class="d-none">
