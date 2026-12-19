@@ -2777,6 +2777,13 @@ class LeadController extends Controller
         $data = $history && is_array($history->data) ? $history->data : [];
         $oldData = $data;
         $data['customer_lead_status_id'] = $statusId;
+        if (in_array($baseType, ['booked', 'completed'], true) && empty($data['booking_id'])) {
+            $linkedBooking = app(\Modules\AdminModule\Services\WorkflowNextStepService::class)
+                ->resolveLeadBooking($lead, $data);
+            if (! empty($linkedBooking['id'])) {
+                $data['booking_id'] = $linkedBooking['id'];
+            }
+        }
         if ($baseType === 'cancel') {
             $data['cancellation_reason_id'] = $request->input('cancellation_reason_id');
             $data['cancellation_remarks'] = $request->input('cancellation_remarks');
