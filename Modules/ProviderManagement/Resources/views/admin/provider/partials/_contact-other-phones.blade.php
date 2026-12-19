@@ -44,11 +44,14 @@
                                     {{ translate('Remove') }}
                                 </button>
                             @else
-                                <form method="post" action="{{ $removeUrl }}" class="mb-0"
-                                      onsubmit="return confirm(@json($removeConfirm));">
+                                <form method="post" action="{{ $removeUrl }}" class="mb-0">
                                     @csrf
                                     <input type="hidden" name="phone" value="{{ $otherPhone['phone_digits'] }}">
-                                    <button type="submit" class="btn btn-outline-danger btn-sm">{{ translate('Remove') }}</button>
+                                    <button type="button"
+                                            class="btn btn-outline-danger btn-sm provider-other-phone-remove"
+                                            data-phone="{{ $otherPhone['phone_digits'] }}">
+                                        {{ translate('Remove') }}
+                                    </button>
                                 </form>
                             @endif
                         @endif
@@ -86,10 +89,33 @@
         @endif
     </div>
 
-    @if($otherPhoneAjax && $canManageOtherPhones)
+    @if($canManageOtherPhones)
         @once
             <script>
                 (function () {
+                    // Turbo re-runs inline scripts on every visit; bind the document listener only once.
+                    if (window.__providerOtherPhonesBound) return;
+                    window.__providerOtherPhonesBound = true;
+
+                    function confirmRemove(message) {
+                        if (typeof Swal === 'undefined') {
+                            return Promise.resolve(window.confirm(message));
+                        }
+                        return Swal.fire({
+                            title: @json((translate('are_you_sure') ?: 'Are you sure') . '?'),
+                            text: message,
+                            type: 'warning',
+                            showCancelButton: true,
+                            cancelButtonColor: 'var(--bs-secondary)',
+                            confirmButtonColor: 'var(--bs-primary)',
+                            cancelButtonText: @json(translate('Cancel') ?: 'Cancel'),
+                            confirmButtonText: @json(translate('Yes') ?: 'Yes'),
+                            reverseButtons: true
+                        }).then(function (result) {
+                            return !!(result && (result.value || result.isConfirmed));
+                        });
+                    }
+
                     function csrfToken() {
                         var meta = document.querySelector('meta[name="csrf-token"]');
                         return meta ? meta.getAttribute('content') : '';
@@ -128,7 +154,9 @@
                         if (!addBtn && !removeBtn) return;
 
                         var root = event.target.closest('.provider-other-phones');
-                        if (!root || root.getAttribute('data-ajax') !== '1') return;
+                        if (!root) return;
+                        var isAjax = root.getAttribute('data-ajax') === '1';
+                        if (addBtn && !isAjax) return;
 
                         event.preventDefault();
                         showError(root, '');
@@ -150,15 +178,25 @@
                             return;
                         }
 
-                        if (!window.confirm(root.getAttribute('data-remove-confirm') || 'Remove this other phone?')) {
-                            return;
-                        }
+                        if (removeBtn.disabled) return;
                         removeBtn.disabled = true;
-                        post(root.getAttribute('data-remove-url'), removeBtn.getAttribute('data-phone'))
-                            .then(function () { window.location.reload(); })
-                            .catch(function (error) {
-                                removeBtn.disabled = false;
-                                showError(root, error.message);
+                        confirmRemove(root.getAttribute('data-remove-confirm') || 'Remove this other phone?')
+                            .then(function (ok) {
+                                if (!ok) {
+                                    removeBtn.disabled = false;
+                                    return;
+                                }
+                                if (!isAjax) {
+                                    var form = removeBtn.closest('form');
+                                    if (form) form.submit();
+                                    return;
+                                }
+                                post(root.getAttribute('data-remove-url'), removeBtn.getAttribute('data-phone'))
+                                    .then(function () { window.location.reload(); })
+                                    .catch(function (error) {
+                                        removeBtn.disabled = false;
+                                        showError(root, error.message);
+                                    });
                             });
                     });
                 })();
