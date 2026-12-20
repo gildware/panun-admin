@@ -13,6 +13,7 @@ use Modules\ProviderManagement\Entities\ProviderRegistrationDraft;
 use Modules\ProviderManagement\Entities\WhatsAppProviderGroup;
 use Modules\ProviderManagement\Entities\WhatsAppProviderGroupContact;
 use Modules\WhatsAppModule\Entities\ProviderLead as WhatsAppProviderLead;
+use Modules\ZoneManagement\Entities\Zone;
 use Throwable;
 
 class WhatsAppProviderMatchService
@@ -652,19 +653,33 @@ class WhatsAppProviderMatchService
         $priority = ['blacklisted' => 0, 'active' => 1, 'off' => 2, 'onboarding' => 3, 'denied' => 4, 'lead' => 5];
 
         $out = [];
-        foreach ($this->indexProviders($phones) as $phone => $providers) {
+        $providerIndex = $this->indexProviders($phones);
+        $providerIds = [];
+        foreach ($providerIndex as $providers) {
+            foreach ($providers as $provider) {
+                if (! empty($provider['id'])) {
+                    $providerIds[(string) $provider['id']] = true;
+                }
+            }
+        }
+        $locations = $this->providerLocations(array_keys($providerIds));
+
+        foreach ($providerIndex as $phone => $providers) {
             foreach ($providers as $provider) {
                 [$category, $label] = $this->providerCategory($provider);
                 $name = trim((string) ($provider['name'] ?? ''));
                 if ($name === 'Unnamed') {
                     $name = trim((string) ($provider['contact_person_name'] ?? ''));
                 }
+                $location = $locations[(string) ($provider['id'] ?? '')] ?? ['districts' => [], 'zones' => []];
                 $out[(string) $phone][] = [
                     'kind' => 'provider',
                     'category' => $category,
                     'label' => $label,
                     'name' => $name,
                     'url' => (string) $this->enrichProvider($provider)['url'],
+                    'districts' => $location['districts'],
+                    'zones' => $location['zones'],
                 ];
             }
         }
@@ -702,6 +717,73 @@ class WhatsAppProviderMatchService
         foreach ($out as $phone => $matches) {
             usort($matches, static fn (array $a, array $b) => $priority[$a['category']] <=> $priority[$b['category']]);
             $out[$phone] = $matches;
+        }
+
+        return $out;
+    }
+
+    /**
+     * Service zones and their districts (top-level parent zones) per provider.
+     *
+     * @param  list<string>  $providerIds
+     * @return array<string, array{districts: list<string>, zones: list<string>}>
+     */
+    private function providerLocations(array $providerIds): array
+    {
+        if ($providerIds === []) {
+            return [];
+        }
+
+        try {
+            $allZones = Zone::query()
+                ->get(['id', 'name', 'parent_id'])
+                ->keyBy(fn (Zone $zone) => (string) $zone->id);
+
+            $providers = Provider::withTrashed()
+                ->whereIn('id', $providerIds)
+                ->with(['zones' => fn ($q) => $q->withoutGlobalScope('translate')->select('zones.id')])
+                ->get(['id', 'zone_id']);
+        } catch (Throwable) {
+            return [];
+        }
+
+        $zoneLabel = static fn (Zone $zone): string => trim((string) ($zone->name ?: $zone->getRawOriginal('name')));
+
+        $rootOf = function (string $zoneId) use ($allZones): ?Zone {
+            $current = $allZones->get($zoneId);
+            $guard = 0;
+            while ($current && $current->parent_id && $allZones->has((string) $current->parent_id) && $guard++ < 20) {
+                $current = $allZones->get((string) $current->parent_id);
+            }
+
+            return $current;
+        };
+
+        $out = [];
+        foreach ($providers as $provider) {
+            $zoneIds = $provider->zones->pluck('id')->map(fn ($id) => (string) $id)->all();
+            if ($zoneIds === [] && $provider->zone_id) {
+                $zoneIds = [(string) $provider->zone_id];
+            }
+
+            $zones = [];
+            $districts = [];
+            foreach (array_unique($zoneIds) as $zoneId) {
+                $zone = $allZones->get($zoneId);
+                if (! $zone) {
+                    continue;
+                }
+                $zones[] = $zoneLabel($zone);
+                $root = $rootOf($zoneId);
+                if ($root) {
+                    $districts[] = $zoneLabel($root);
+                }
+            }
+
+            $out[(string) $provider->id] = [
+                'districts' => array_values(array_unique(array_filter($districts))),
+                'zones' => array_values(array_unique(array_filter($zones))),
+            ];
         }
 
         return $out;
