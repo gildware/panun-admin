@@ -36,6 +36,7 @@
     const catEl = document.getElementById('plc-cat');
     const subEl = document.getElementById('plc-sub');
     const expertEl = document.getElementById('plc-expert');
+    const districtEl = document.getElementById('plc-district');
     const listEl = document.getElementById('plc-list');
     const calEl = document.getElementById('plc-cal');
     if (!fromEl || !toEl || !listEl || !calEl) {
@@ -345,10 +346,14 @@
         const catNames = (p.categories || []).map(function (c) { return c.name; }).join(' ');
         const subNames = (p.subcategories || []).map(function (c) { return c.name; }).join(' ');
         const expertNames = (p.expertise || []).map(function (e) { return e.name; }).join(' ');
-        return [p.name, p.address, p.phone, zoneNames, catNames, subNames, expertNames].join(' ').toLowerCase();
+        return [p.name, p.address, p.district, p.phone, zoneNames, catNames, subNames, expertNames].join(' ').toLowerCase();
     }
     function baseMatch(p) {
         if (!zoneHits(p, zoneEl.value)) {
+            return false;
+        }
+        const district = districtEl ? districtEl.value : '';
+        if (district === 'none' ? !!p.district : (district && p.district !== district)) {
             return false;
         }
         if (catEl && catEl.value && !(p.categories || []).some(function (c) { return c.id === catEl.value; })) {
@@ -546,7 +551,7 @@
         });
     });
     ['input', 'change'].forEach(function (evt) {
-        [fromEl, toEl, zoneEl, catEl, subEl, expertEl].forEach(function (el) {
+        [fromEl, toEl, zoneEl, catEl, subEl, expertEl, districtEl].forEach(function (el) {
             if (el) {
                 el.addEventListener(evt, function () {
                     if (el === fromEl) {
@@ -578,6 +583,7 @@
             toEl.value = CAL_TO_DT;
             if (zoneEl) zoneEl.value = DEFAULT_ZONE_ID || '';
             if (catEl) catEl.value = '';
+            if (districtEl) districtEl.value = '';
         }
         fillSubSelect(subEl, '');
         fillExpertiseSelect(expertEl, '');

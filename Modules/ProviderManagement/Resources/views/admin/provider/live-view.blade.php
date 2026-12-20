@@ -3,9 +3,9 @@
 @section('title', translate('Provider_Live_View'))
 
 @php
-    $plvAssetV = (@filemtime(public_path('assets/admin-module/js/provider-live-view.js')) ?: time()) . '-plv19';
-    $plvCssV = (@filemtime(public_path('assets/admin-module/css/provider-live-view.css')) ?: time()) . '-plv19';
-    $plvCalJsV = (@filemtime(public_path('assets/admin-module/js/provider-availability-calendar.js')) ?: time()) . '-plv19';
+    $plvAssetV = (@filemtime(public_path('assets/admin-module/js/provider-live-view.js')) ?: time()) . '-plv21';
+    $plvCssV = (@filemtime(public_path('assets/admin-module/css/provider-live-view.css')) ?: time()) . '-plv21';
+    $plvCalJsV = (@filemtime(public_path('assets/admin-module/js/provider-availability-calendar.js')) ?: time()) . '-plv21';
     $calendarWindowDays = (int) ($calendarWindowDays ?? 90);
     $calendarStartMaxDays = (int) ($calendarStartMaxDays ?? 365);
     $calendarFromDt = \Illuminate\Support\Carbon::parse($calendarFrom ?? now())->setTime(9, 0)->format('Y-m-d\TH:i');
@@ -165,6 +165,15 @@
                         @endforeach
                     </select>
                 </label>
+                <label class="fld">{{ translate('District') }}
+                    <select id="plv-district" class="form-select">
+                        <option value="">{{ translate('All_districts') }}</option>
+                        <option value="none">{{ translate('No_district') }}</option>
+                        @foreach(\Modules\ProviderManagement\Entities\Provider::KASHMIR_DISTRICTS as $districtOption)
+                            <option value="{{ $districtOption }}">{{ $districtOption }}</option>
+                        @endforeach
+                    </select>
+                </label>
                 <label class="fld">{{ translate('Category') }}
                     <select id="plv-cat" class="form-select">
                         <option value="">{{ translate('All_categories') }}</option>
@@ -284,6 +293,15 @@
                             <option value="">{{ translate('All_zones') }}</option>
                             @foreach($zoneTreeOptions as $option)
                                 <option value="{{ $option['id'] }}" @selected(($defaultZoneId ?? '') === $option['id'])>{{ $option['label'] }}</option>
+                            @endforeach
+                        </select>
+                    </label>
+                    <label class="fld">{{ translate('District') }}
+                        <select id="plc-district" class="form-select">
+                            <option value="">{{ translate('All_districts') }}</option>
+                            <option value="none">{{ translate('No_district') }}</option>
+                            @foreach(\Modules\ProviderManagement\Entities\Provider::KASHMIR_DISTRICTS as $districtOption)
+                                <option value="{{ $districtOption }}">{{ $districtOption }}</option>
                             @endforeach
                         </select>
                     </label>

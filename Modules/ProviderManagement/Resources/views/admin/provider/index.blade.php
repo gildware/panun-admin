@@ -336,7 +336,7 @@
             margin-bottom: 0;
             table-layout: fixed;
             width: 100%;
-            min-width: 1440px;
+            min-width: 1530px;
         }
 
         .provider-list-table-wrap {
@@ -655,6 +655,7 @@
             ($performanceFilter ?? 'all') !== 'all',
             !empty($queryParam['category_id']),
             !empty($queryParam['zone_id']),
+            !empty($queryParam['district']),
             ($queryParam['whatsapp_group'] ?? 'all') !== 'all' && ($queryParam['whatsapp_group'] ?? '') !== '',
             !empty($queryParam['from']),
             !empty($queryParam['to']),
@@ -664,8 +665,8 @@
 
         $canManageStatus = auth()->user()->can('provider_manage_status');
         $canUpdate = auth()->user()->can('provider_update');
-        $tableColspan = 13 + ($canUpdate ? 1 : 0);
-        $providerListColWeights = [12, 8, 8, 7, 8, 10, 5, 6, 6, 7, 6, 5, 6];
+        $tableColspan = 14 + ($canUpdate ? 1 : 0);
+        $providerListColWeights = [12, 8, 6, 8, 7, 8, 10, 5, 6, 6, 7, 6, 5, 6];
         if ($canUpdate) {
             $providerListColWeights[] = 5;
         }
@@ -704,6 +705,7 @@
                                     <input type="hidden" name="performance_filter" value="{{ $queryParam['performance_filter'] ?? 'all' }}">
                                     <input type="hidden" name="category_id" value="{{ $queryParam['category_id'] ?? '' }}">
                                     <input type="hidden" name="zone_id" value="{{ $queryParam['zone_id'] ?? '' }}">
+                                    <input type="hidden" name="district" value="{{ $queryParam['district'] ?? '' }}">
                                     <input type="hidden" name="sort" value="{{ $queryParam['sort'] ?? 'latest' }}">
                                     <input type="hidden" name="from" value="{{ $queryParam['from'] ?? '' }}">
                                     <input type="hidden" name="to" value="{{ $queryParam['to'] ?? '' }}">
@@ -734,6 +736,7 @@
                                                 'performance_filter' => ($queryParam['performance_filter'] ?? 'all') !== 'all' ? $queryParam['performance_filter'] : null,
                                                 'category_id' => $queryParam['category_id'] ?? null,
                                                 'zone_id' => $queryParam['zone_id'] ?? null,
+                                                'district' => $queryParam['district'] ?? null,
                                                 'sort' => ($queryParam['sort'] ?? 'latest') !== 'latest' ? ($queryParam['sort'] ?? null) : null,
                                                 'from' => $queryParam['from'] ?? null,
                                                 'to' => $queryParam['to'] ?? null,
@@ -769,6 +772,7 @@
                                     <tr>
                                         <th title="{{ translate('Provider_Info') }}">{{translate('Provider_Info')}}</th>
                                         <th title="{{ translate('Category') }}">{{translate('Category')}}</th>
+                                        <th title="{{ translate('District') }}">{{translate('District')}}</th>
                                         <th title="{{ translate('Zones') }}">{{translate('Zones')}}</th>
                                         <th class="text-center" title="{{ translate('Rating') }}">{{translate('Rating')}}</th>
                                         <th title="{{ translate('phone') }}">{{translate('phone')}}</th>
@@ -838,6 +842,9 @@
                                                       title="{{ $subscribedCategories->implode(', ') }}">
                                                     {{ $subscribedCategories->isNotEmpty() ? $subscribedCategories->implode(', ') : '—' }}
                                                 </span>
+                                            </td>
+                                            <td>
+                                                <span class="provider-list-district">{{ $provider->district ?: '—' }}</span>
                                             </td>
                                             <td>
                                                 <span class="provider-list-zones"
@@ -1071,7 +1078,7 @@
                 </section>
 
                 <section class="filter-section">
-                    <div class="filter-section__title">{{ translate('Category') }} & {{ translate('Zone') }}</div>
+                    <div class="filter-section__title">{{ translate('Category') }}, {{ translate('Zone') }} & {{ translate('District') }}</div>
                     <div class="mb-3">
                         <label class="form-label" for="provider-filter-category">{{ translate('Category') }}</label>
                         <select class="form-select js-select" id="provider-filter-category" name="category_id">
@@ -1088,6 +1095,16 @@
                             <option value="">{{ translate('all') }}</option>
                             @foreach($zones as $zone)
                                 <option value="{{ $zone->id }}" {{ ($zoneId ?? '') == $zone->id ? 'selected' : '' }}>{{ $zone->name }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+                    <div class="mt-3">
+                        <label class="form-label" for="provider-filter-district">{{ translate('District') }}</label>
+                        <select class="form-select js-select" id="provider-filter-district" name="district" data-allow-search="1">
+                            <option value="">{{ translate('all') }}</option>
+                            <option value="none" {{ ($queryParam['district'] ?? '') === 'none' ? 'selected' : '' }}>{{ translate('No_district') }}</option>
+                            @foreach(\Modules\ProviderManagement\Entities\Provider::KASHMIR_DISTRICTS as $districtOption)
+                                <option value="{{ $districtOption }}" {{ ($queryParam['district'] ?? '') === $districtOption ? 'selected' : '' }}>{{ $districtOption }}</option>
                             @endforeach
                         </select>
                     </div>

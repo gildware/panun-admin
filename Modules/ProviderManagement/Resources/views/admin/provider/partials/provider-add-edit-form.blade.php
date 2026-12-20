@@ -744,6 +744,25 @@
                     </div>
                 </div>
 
+                <div class="mb-30">
+                    <style>
+                        .provider-district-field .select2-container { width: 100% !important; }
+                        .provider-district-field .select2-container--default .select2-selection--single {
+                            min-height: 42px;
+                            border-radius: .5rem;
+                        }
+                    </style>
+                    <label class="form-label" for="provider-district">{{ translate('District') }}</label>
+                    <div class="form-error-wrap provider-district-field">
+                        <select class="theme-input-style w-100" name="district" id="provider-district" data-placeholder="{{ translate('Select_district') }}">
+                            <option value="">{{ translate('Select_district') }}</option>
+                            @foreach (\Modules\ProviderManagement\Entities\Provider::KASHMIR_DISTRICTS as $districtOption)
+                                <option value="{{ $districtOption }}" {{ old('district', $provider?->district ?? '') === $districtOption ? 'selected' : '' }}>{{ $districtOption }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+                </div>
+
                 <div class="provider-service-areas mb-30">
                     <style>
                         .provider-service-areas .select2-container {
@@ -1099,6 +1118,23 @@
                             dropdownParent: jQuery(document.body)
                         });
                     });
+
+                    // Searchable district select.
+                    var $district = jQuery("#provider-district");
+                    if ($district.length) {
+                        if ($district.data("select2")) {
+                            try {
+                                $district.select2("destroy");
+                            } catch (e) {}
+                        }
+                        $district.siblings(".select2-container").remove();
+                        $district.select2({
+                            width: "100%",
+                            placeholder: $district.data("placeholder") || "",
+                            allowClear: true,
+                            dropdownParent: jQuery(document.body)
+                        });
+                    }
                 }, 50);
             }
             window.initProviderAreaSelect = initProviderAreaSelect;

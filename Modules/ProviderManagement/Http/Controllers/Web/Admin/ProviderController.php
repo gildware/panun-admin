@@ -181,6 +181,7 @@ class ProviderController extends Controller
             'rating_filter' => 'nullable|in:all,4_plus,3_plus,2_plus,1_plus,unrated',
             'app_filter' => 'nullable|in:all,active,registered,not_in_app',
             'whatsapp_group' => 'nullable|string|max:191',
+            'district' => 'nullable|string|max:100',
         ]);
 
         $search = $request->input('search', '');
@@ -209,6 +210,7 @@ class ProviderController extends Controller
             'rating_filter' => $ratingFilter,
             'app_filter' => $appFilter,
             'whatsapp_group' => $whatsappGroup,
+            'district' => trim((string) $request->input('district', '')),
         ];
 
         // Keep this list lean: no incident/performance aggregates (unused on the table),
@@ -240,6 +242,7 @@ class ProviderController extends Controller
                 'created_at',
                 'updated_at',
             ])
+            ->when($this->providersHaveDistrictColumn(), fn ($query) => $query->addSelect('district'))
             ->with([
                 'owner' => function ($ownerQuery) {
                     $ownerQuery->select([
@@ -714,6 +717,7 @@ class ProviderController extends Controller
             'company_name' => 'exclude_if:provider_type,individual|required_if:provider_type,company|string|max:191',
             'company_phone' => 'exclude_if:provider_type,individual|required_if:provider_type,company|regex:/^([0-9\s\-\+\(\)]*)$/|min:8',
             'company_address' => 'required',
+            'district' => ['nullable', 'string', Rule::in(Provider::KASHMIR_DISTRICTS)],
             'company_email' => 'exclude_if:provider_type,individual|nullable|email|max:191',
             'logo' => 'exclude_if:provider_type,individual|required_if:provider_type,company|image|max:'. uploadMaxFileSizeInKB('image') .'|mimes:' . implode(',', array_column(IMAGEEXTENSION, 'key')),
 
@@ -871,6 +875,9 @@ class ProviderController extends Controller
             $provider->logo = file_uploader('provider/logo/', APPLICATION_IMAGE_FORMAT, $request->file('logo'));
         }
         $provider->company_address = $request->company_address;
+        if (\Illuminate\Support\Facades\Schema::hasColumn('providers', 'district')) {
+            $provider->district = $request->filled('district') ? $request->district : null;
+        }
 
         $provider->contact_person_name = $request->contact_person_name;
         $provider->contact_person_phone = $request->contact_person_phone;
@@ -2713,6 +2720,7 @@ class ProviderController extends Controller
             'company_name' => 'exclude_if:provider_type,individual|required_if:provider_type,company|string|max:191',
             'company_phone' => 'exclude_if:provider_type,individual|required_if:provider_type,company|regex:/^([0-9\s\-\+\(\)]*)$/|min:8',
             'company_address' => 'required',
+            'district' => ['nullable', 'string', Rule::in(Provider::KASHMIR_DISTRICTS)],
             'company_email' => 'exclude_if:provider_type,individual|nullable|email|max:191',
             'logo' => 'image|max:'. uploadMaxFileSizeInKB('image') .'|mimes:' . implode(',', array_column(IMAGEEXTENSION, 'key')),
             'contact_person_photo' => 'nullable|image|max:'. uploadMaxFileSizeInKB('image') .'|mimes:' . implode(',', array_column(IMAGEEXTENSION, 'key')),
@@ -2875,6 +2883,9 @@ class ProviderController extends Controller
             $provider->logo = file_uploader('provider/logo/', APPLICATION_IMAGE_FORMAT, $request->file('logo'));
         }
         $provider->company_address = $request->company_address;
+        if (\Illuminate\Support\Facades\Schema::hasColumn('providers', 'district')) {
+            $provider->district = $request->filled('district') ? $request->district : null;
+        }
 
         if ($request->provider_type === 'company') {
             $provider->company_identity_type = $request->company_identity_type;
@@ -4631,6 +4642,7 @@ class ProviderController extends Controller
             'category_id' => $categoryId,
             'zone_id' => $zoneId,
             'whatsapp_group' => $whatsappGroup,
+            'district' => trim((string) $request->input('district', '')),
             'provider_type' => $providerType,
             'service_availability' => $serviceAvailability,
             'app_availability' => $appAvailability,
@@ -4695,6 +4707,13 @@ class ProviderController extends Controller
         return $this->applyProviderDirectoryListFilters($query, $request);
     }
 
+    private function providersHaveDistrictColumn(): bool
+    {
+        static $has = null;
+
+        return $has ??= \Illuminate\Support\Facades\Schema::hasColumn('providers', 'district');
+    }
+
     private function applyProviderDirectoryListFilters($query, Request $request)
     {
         $search = $request->input('search', '');
@@ -4708,8 +4727,16 @@ class ProviderController extends Controller
         $ratingFilter = $request->get('rating_filter', 'all');
         $appFilter = $request->get('app_filter', 'all');
         $whatsappGroup = trim((string) $request->input('whatsapp_group', 'all')) ?: 'all';
+        $district = $this->providersHaveDistrictColumn() ? trim((string) $request->input('district', '')) : '';
 
         return $query
+            ->when($district !== '', function ($query) use ($district) {
+                if ($district === 'none') {
+                    $query->where(fn ($q) => $q->whereNull('district')->orWhere('district', ''));
+                } else {
+                    $query->where('district', $district);
+                }
+            })
             ->when($search !== '' && $search !== null, function ($query) use ($search) {
                 $keys = explode(' ', $search);
                 $otherPhoneProviderIds = app(ProviderOtherPhoneService::class)->providerIdsMatchingSearch((string) $search);

@@ -501,6 +501,9 @@
                                         <div class="overview-muted-label">{{ translate('Address') }}</div>
                                         <div class="overview-value">{{ $provider->company_address ?: '-' }}</div>
 
+                                        <div class="overview-muted-label">{{ translate('District') }}</div>
+                                        <div class="overview-value">{{ $provider->district ?: '-' }}</div>
+
                                         <div class="overview-muted-label">{{ translate('Area') }}</div>
                                         <div class="overview-value">
                                             @php

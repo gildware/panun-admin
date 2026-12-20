@@ -154,6 +154,7 @@
     const subSel = document.getElementById('plv-sub');
     const expertSel = document.getElementById('plv-expert');
     const availSel = document.getElementById('plv-avail');
+    const districtSel = document.getElementById('plv-district');
     const listEl = document.getElementById('plv-list');
     const listCount = document.getElementById('plv-list-count');
 
@@ -296,7 +297,8 @@
             cat: catSel.value,
             sub: subSel ? subSel.value : '',
             expert: expertSel ? expertSel.value : '',
-            avail: availSel.value
+            avail: availSel.value,
+            district: districtSel ? districtSel.value : ''
         };
     }
 
@@ -315,6 +317,7 @@
         if (f.sub && !(p.subcategories || []).some(function (c) { return c.id === f.sub; })) return false;
         if (!expertiseHits(p, f.sub, f.expert)) return false;
         if (f.avail && p.avail !== f.avail) return false;
+        if (f.district === 'none' ? !!p.district : (f.district && p.district !== f.district)) return false;
         if (f.q) {
             const zoneNames = (p.zone_ids || []).map(function (id) {
                 return zoneById[id] ? zoneById[id].name : '';
@@ -322,7 +325,7 @@
             const catNames = (p.categories || []).map(function (c) { return c.name; }).join(' ');
             const subNames = (p.subcategories || []).map(function (c) { return c.name; }).join(' ');
             const expertNames = (p.expertise || []).map(function (e) { return e.name; }).join(' ');
-            const blob = [p.name, p.address, p.phone, zoneNames, catNames, subNames, expertNames].join(' ').toLowerCase();
+            const blob = [p.name, p.address, p.district, p.phone, zoneNames, catNames, subNames, expertNames].join(' ').toLowerCase();
             if (blob.indexOf(f.q) === -1) return false;
         }
         return true;
@@ -654,7 +657,9 @@
                 (p.phone ? ' · ' + escapeHtml(p.phone) : '') +
                 (p.rating ? ' · ' + p.rating + '★' : '') +
                 '</div>' +
-                '<div class="provider-live-addr">' + escapeHtml(p.address) + '</div>' +
+                '<div class="provider-live-addr">' + escapeHtml(p.district && String(p.address || '').toLowerCase().indexOf(p.district.toLowerCase()) === -1
+                    ? [p.address, p.district].filter(Boolean).join(' · ')
+                    : p.address) + '</div>' +
                 '<div class="provider-live-chips">' + expertiseChips(p) + catChips + zones + '</div>' +
                 '</div>' +
                 '<span class="provider-live-status ' + p.avail + '">' + statusLabel(p.avail) + '</span>' +
@@ -864,7 +869,7 @@
     });
 
     ['input', 'change'].forEach(function (evt) {
-        [zoneSel, catSel, subSel, expertSel, availSel].forEach(function (el) {
+        [zoneSel, catSel, subSel, expertSel, availSel, districtSel].forEach(function (el) {
             if (!el) {
                 return;
             }
@@ -894,6 +899,7 @@
             if (zoneSel) zoneSel.value = DEFAULT_ZONE_ID || '';
             if (catSel) catSel.value = '';
             if (availSel) availSel.value = '';
+            if (districtSel) districtSel.value = '';
         }
         fillSubSelect(subSel, '');
         fillExpertiseSelect(expertSel, '');
