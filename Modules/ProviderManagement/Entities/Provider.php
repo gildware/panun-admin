@@ -45,6 +45,20 @@ class Provider extends Model
         'is_active_for_jobs' => 'integer',
     ];
 
+    /** Districts of the Kashmir division, offered in the provider "District" select. */
+    public const KASHMIR_DISTRICTS = [
+        'Anantnag',
+        'Bandipora',
+        'Baramulla',
+        'Budgam',
+        'Ganderbal',
+        'Kulgam',
+        'Kupwara',
+        'Pulwama',
+        'Shopian',
+        'Srinagar',
+    ];
+
     protected $fillable = [];
 
     protected $hidden = [];

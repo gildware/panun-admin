@@ -831,7 +831,7 @@ class WhatsAppProviderMatchService
             $providers = Provider::withTrashed()
                 ->whereIn('id', $providerIds)
                 ->with(['zones' => fn ($q) => $q->withoutGlobalScope('translate')->select('zones.id')])
-                ->get(['id', 'zone_id']);
+                ->get(Schema::hasColumn('providers', 'district') ? ['id', 'zone_id', 'district'] : ['id', 'zone_id']);
         } catch (Throwable) {
             return [];
         }
@@ -917,6 +917,12 @@ class WhatsAppProviderMatchService
                         $zones[] = $zoneLabel($leaf);
                     }
                 }
+            }
+
+            // The district chosen on the provider profile wins over the zone-derived one.
+            $savedDistrict = trim((string) ($provider->district ?? ''));
+            if ($savedDistrict !== '') {
+                $districts = [$savedDistrict];
             }
 
             $out[(string) $provider->id] = [
