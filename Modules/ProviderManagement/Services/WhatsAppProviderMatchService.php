@@ -592,10 +592,156 @@ class WhatsAppProviderMatchService
     }
 
     /**
+     * Best matching provider profile per phone (approved first, then onboarding, then others).
+     *
+     * @param  list<mixed>  $phones
+     * @return array<string, array{id: string, name: string, url: string, status_label: string, is_active: bool}>
+     */
+    public function providerProfilesForPhones(array $phones): array
+    {
+        $phones = array_values(array_unique(array_filter(array_map(fn ($p) => $this->last10($p), $phones))));
+        if ($phones === []) {
+            return [];
+        }
+
+        $rank = static fn (array $p): int => match ((int) ($p['is_approved'] ?? 0)) {
+            1 => 0,
+            2 => 1,
+            default => 2,
+        };
+
+        $out = [];
+        foreach ($this->indexProviders($phones) as $phone => $providers) {
+            if ($providers === []) {
+                continue;
+            }
+            usort($providers, static fn (array $a, array $b) => $rank($a) <=> $rank($b));
+            $best = $this->enrichProvider($providers[0]);
+
+            $name = trim((string) ($best['name'] ?? ''));
+            if ($name === 'Unnamed') {
+                $name = trim((string) ($best['contact_person_name'] ?? ''));
+            }
+
+            $out[(string) $phone] = [
+                'id' => (string) $best['id'],
+                'name' => $name,
+                'url' => (string) $best['url'],
+                'status_label' => (string) $best['status_label'],
+                'is_active' => (bool) ($best['is_active'] ?? false),
+            ];
+        }
+
+        return $out;
+    }
+
+    /**
+     * Every provider / lead record that uses each phone, tagged with a status category
+     * (blacklisted, active, off, onboarding, denied, lead) and sorted most-important first.
+     *
+     * @param  list<mixed>  $phones
+     * @return array<string, list<array{kind: string, category: string, label: string, name: string, url: ?string}>>
+     */
+    public function contactMatchesForPhones(array $phones): array
+    {
+        $phones = array_values(array_unique(array_filter(array_map(fn ($p) => $this->last10($p), $phones))));
+        if ($phones === []) {
+            return [];
+        }
+
+        $priority = ['blacklisted' => 0, 'active' => 1, 'off' => 2, 'onboarding' => 3, 'denied' => 4, 'lead' => 5];
+
+        $out = [];
+        foreach ($this->indexProviders($phones) as $phone => $providers) {
+            foreach ($providers as $provider) {
+                [$category, $label] = $this->providerCategory($provider);
+                $name = trim((string) ($provider['name'] ?? ''));
+                if ($name === 'Unnamed') {
+                    $name = trim((string) ($provider['contact_person_name'] ?? ''));
+                }
+                $out[(string) $phone][] = [
+                    'kind' => 'provider',
+                    'category' => $category,
+                    'label' => $label,
+                    'name' => $name,
+                    'url' => (string) $this->enrichProvider($provider)['url'],
+                ];
+            }
+        }
+
+        $providerPhones = array_fill_keys(array_map('strval', array_keys($out)), true);
+
+        $leadSources = [
+            [$this->indexLeads($phones), 'Lead'],
+            [$this->indexWhatsAppLeads($phones), 'WhatsApp lead'],
+            [$this->indexDrafts($phones), 'Registration draft'],
+        ];
+        foreach ($leadSources as [$indexed, $label]) {
+            foreach ($indexed as $phone => $leads) {
+                // A number that already belongs to a provider (active, onboarding, off, ...)
+                // is not shown as a lead as well.
+                if (isset($providerPhones[(string) $phone])) {
+                    continue;
+                }
+                foreach ($leads as $lead) {
+                    $name = trim((string) ($lead['name'] ?? ''));
+                    if (in_array($name, ['Unnamed', 'Registration draft'], true)) {
+                        $name = '';
+                    }
+                    $out[(string) $phone][] = [
+                        'kind' => (string) ($lead['kind'] ?? 'lead'),
+                        'category' => 'lead',
+                        'label' => $label,
+                        'name' => $name,
+                        'url' => $lead['url'] ?? null,
+                    ];
+                }
+            }
+        }
+
+        foreach ($out as $phone => $matches) {
+            usort($matches, static fn (array $a, array $b) => $priority[$a['category']] <=> $priority[$b['category']]);
+            $out[$phone] = $matches;
+        }
+
+        return $out;
+    }
+
+    /**
+     * @param  array<string, mixed>  $provider
+     * @return array{0: string, 1: string}
+     */
+    private function providerCategory(array $provider): array
+    {
+        if (($provider['performance_status'] ?? '') === 'blacklisted'
+            || ($provider['manual_performance_status'] ?? '') === 'blacklisted') {
+            return ['blacklisted', 'Blacklisted provider'];
+        }
+
+        $approved = (int) ($provider['is_approved'] ?? 0);
+        if ($approved === 2) {
+            return ['onboarding', 'Onboarding'];
+        }
+        if ($approved !== 1) {
+            return ['denied', 'Onboarding denied'];
+        }
+
+        if ((int) ($provider['is_suspended'] ?? 0) === 1
+            || ($provider['manual_performance_status'] ?? '') === 'suspended') {
+            return ['off', 'Provider suspended'];
+        }
+        if (! ($provider['is_active'] ?? false)) {
+            return ['off', 'Provider off'];
+        }
+
+        return ['active', 'Active provider'];
+    }
+
+    /**
      * @param  array<int, mixed>|string  $contactsOrRawPhones
      * @return array{ok: bool, message: string, group: string, count: int}
      */
-    public function upsertGroup(string $groupName, array|string $contactsOrRawPhones, ?string $originalName = null, bool $requirePhones = true): array
+    public function upsertGroup(string $groupName, array|string $contactsOrRawPhones, ?string $originalName = null, bool $requirePhones = true, bool $requireNames = false): array
     {
         $groupName = $this->normalizeGroupName($groupName);
         if ($groupName === '') {
@@ -611,6 +757,24 @@ class WhatsAppProviderMatchService
 
         if ($requirePhones && $contacts === []) {
             return ['ok' => false, 'message' => 'No_valid_phone_numbers_found_in_input', 'group' => $groupName, 'count' => 0];
+        }
+
+        $matchesByPhone = $this->contactMatchesForPhones(array_column($contacts, 'phone'));
+        foreach ($contacts as $index => $contact) {
+            foreach ($matchesByPhone[$contact['phone']] ?? [] as $match) {
+                if (($match['name'] ?? '') !== '') {
+                    $contacts[$index]['name'] = $match['name'];
+                    break;
+                }
+            }
+        }
+
+        if ($requireNames) {
+            foreach ($contacts as $contact) {
+                if (($contact['name'] ?? '') === '') {
+                    return ['ok' => false, 'message' => 'Each_contact_needs_a_name', 'group' => $groupName, 'count' => count($contacts)];
+                }
+            }
         }
 
         if (! $this->usesDatabase()) {
@@ -1015,6 +1179,9 @@ class WhatsAppProviderMatchService
                 'contact_phone_digits',
                 'is_approved',
                 'is_active',
+                'is_suspended',
+                'performance_status',
+                'manual_performance_status',
             ])
             ->whereNull('deleted_at')
             ->chunkById(200, function (Collection $chunk) use (&$indexed, $wanted) {
@@ -1045,6 +1212,9 @@ class WhatsAppProviderMatchService
                         'owner_phone' => (string) ($provider->owner?->phone ?: ''),
                         'is_approved' => (int) $provider->is_approved,
                         'is_active' => (int) $provider->is_active === 1,
+                        'is_suspended' => (int) $provider->is_suspended,
+                        'performance_status' => (string) ($provider->performance_status ?? ''),
+                        'manual_performance_status' => (string) ($provider->manual_performance_status ?? ''),
                         'kind' => 'provider',
                     ];
 
@@ -1090,6 +1260,9 @@ class WhatsAppProviderMatchService
                         'contact_person_phone',
                         'is_approved',
                         'is_active',
+                        'is_suspended',
+                        'performance_status',
+                        'manual_performance_status',
                     ])
                     ->keyBy('id');
             $known = [];
@@ -1108,6 +1281,9 @@ class WhatsAppProviderMatchService
                     'owner_phone' => (string) ($provider->owner?->phone ?: ''),
                     'is_approved' => (int) $provider->is_approved,
                     'is_active' => (int) $provider->is_active === 1,
+                    'is_suspended' => (int) $provider->is_suspended,
+                    'performance_status' => (string) ($provider->performance_status ?? ''),
+                    'manual_performance_status' => (string) ($provider->manual_performance_status ?? ''),
                     'kind' => 'provider',
                 ];
             }
@@ -1319,75 +1495,6 @@ class WhatsAppProviderMatchService
         }
 
         return $indexed;
-    }
-
-    /**
-     * Srinagar trade-group members matched to provider profiles on this database.
-     *
-     * @return array{
-     *   rows: list<array<string, mixed>>,
-     *   groups: list<array{id: string, title: string, full: string}>,
-     *   stats: array{members: int, registered: int, missing: int}
-     * }
-     */
-    public function srinagarGroupRoster(): array
-    {
-        $path = dirname(__DIR__).'/Data/srinagar_whatsapp_groups.json';
-        $decoded = is_file($path) ? json_decode((string) file_get_contents($path), true) : null;
-        $groups = is_array($decoded) ? $decoded : [];
-
-        $phones = [];
-        foreach ($groups as $group) {
-            foreach ($group['members'] ?? [] as $member) {
-                $digits = $this->last10($member['phone'] ?? null);
-                if ($digits !== null) {
-                    $phones[$digits] = true;
-                }
-            }
-        }
-
-        $indexed = $phones === [] ? [] : $this->indexProviders(array_keys($phones));
-        $rows = [];
-        $registered = 0;
-
-        foreach ($groups as $group) {
-            foreach ($group['members'] ?? [] as $member) {
-                $digits = $this->last10($member['phone'] ?? null);
-                $providers = [];
-                if ($digits !== null) {
-                    foreach ($indexed[$digits] ?? [] as $provider) {
-                        $providers[] = $this->enrichProvider($provider);
-                    }
-                }
-                if ($providers !== []) {
-                    $registered++;
-                }
-                $rows[] = [
-                    'group_id' => (string) ($group['id'] ?? ''),
-                    'group' => (string) ($group['title'] ?? ''),
-                    'group_full' => (string) ($group['full'] ?? ''),
-                    'name' => (string) ($member['name'] ?? ''),
-                    'phone' => (string) ($member['phone'] ?? ''),
-                    'role' => (string) ($member['role'] ?? ''),
-                    'providers' => $providers,
-                    'registered' => $providers !== [],
-                ];
-            }
-        }
-
-        return [
-            'rows' => $rows,
-            'groups' => array_map(static fn (array $group) => [
-                'id' => (string) ($group['id'] ?? ''),
-                'title' => (string) ($group['title'] ?? ''),
-                'full' => (string) ($group['full'] ?? ''),
-            ], $groups),
-            'stats' => [
-                'members' => count($rows),
-                'registered' => $registered,
-                'missing' => count($rows) - $registered,
-            ],
-        ];
     }
 
     private function last10(mixed $value): ?string

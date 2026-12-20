@@ -708,7 +708,6 @@ class AdminNavRegistry
                 'admin.provider.whatsapp-match.groups.store',
                 'admin.provider.whatsapp-match.groups.update',
                 'admin.provider.whatsapp-match.groups.destroy',
-                'admin.provider.whatsapp-match.srinagar',
             ]),
             self::entry('providers', $group, null, translate('Provider_List'), route('admin.provider.list', ['status' => 'all']), [
                 'admin/provider/list', 'admin/provider/export*', 'admin/provider/details*', 'admin/provider/edit*', 'admin/provider/collect-cash*',

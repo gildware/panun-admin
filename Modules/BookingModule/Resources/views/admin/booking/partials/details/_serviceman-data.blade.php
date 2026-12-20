@@ -7,6 +7,7 @@
             <a href="tel:{{$booking->serviceman && $booking->serviceman->user ? $booking->serviceman->user->phone: ''}}">
                 {{$booking->serviceman && $booking->serviceman->user ? $booking->serviceman->user->phone: ''}}
             </a>
+            @include('adminmodule::partials._copy-phone-btn', ['phone' => $booking->serviceman?->user?->phone])
         </li>
     </ul>
 @else

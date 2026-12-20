@@ -50,7 +50,12 @@ class CollectCashController extends Controller
             return response()->json(response_formatter(DEFAULT_404, null, error_processor($validator)), 404);
         }
 
-        collectCashTransaction($request->provider_id, $request['amount']);
+        collectCashTransaction(
+            $request->provider_id,
+            $request['amount'],
+            $request->filled('transaction_id') ? \Modules\BookingModule\Services\AdminCompanyInflowPaymentService::truncateLedgerTransactionIdField((string) $request->input('transaction_id')) : null,
+            $request->filled('reference_note') ? trim((string) $request->input('reference_note')) : null,
+        );
 
         return response()->json(response_formatter(DEFAULT_200), 200);
     }

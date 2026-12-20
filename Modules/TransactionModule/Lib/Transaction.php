@@ -1954,12 +1954,13 @@ if (!function_exists('record_booking_completion_provider_commission_payable')) {
 
 //*** (admin) collect cash from provider ***
 if (!function_exists('collectCashTransaction')) {
-    function collectCashTransaction($provider_id, $collect_amount, ?string $transaction_id = null, ?string $reference_note = null, ?string $ledger_payment_method = null, bool $recordLedger = true): void
+    function collectCashTransaction($provider_id, $collect_amount, ?string $transaction_id = null, ?string $reference_note = null, ?string $ledger_payment_method = null, bool $recordLedger = true, ?string $created_by = null): void
     {
         $admin_user_id = User::where('user_type', ADMIN_USER_TYPES[0])->first()->id;
         $provider_user_id = get_user_id($provider_id, PROVIDER_USER_TYPES[0]);
+        $created_by = $created_by ?? auth()->id();
 
-        DB::transaction(function () use ($provider_id, $collect_amount, $admin_user_id, $provider_user_id, $transaction_id, $reference_note, $ledger_payment_method, $recordLedger) {
+        DB::transaction(function () use ($provider_id, $collect_amount, $admin_user_id, $provider_user_id, $transaction_id, $reference_note, $ledger_payment_method, $recordLedger, $created_by) {
 
             $account = Account::where('user_id', $provider_user_id)->first();
             $account->account_payable -= $collect_amount;
@@ -2026,7 +2027,7 @@ if (!function_exists('collectCashTransaction')) {
                     'date' => now()->toDateString(),
                     'received_by' => \Modules\TransactionModule\Entities\LedgerTransaction::RECEIVED_BY_COMPANY,
                     'reference_note' => $reference_note,
-                    'created_by' => auth()->id(),
+                    'created_by' => $created_by,
                 ]);
                 $settlementRef = provider_settlement_ledger_trx_reference((string) $ledger->id);
                 Transaction::query()

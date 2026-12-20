@@ -52,7 +52,12 @@ class CollectCashController extends Controller
             return back();
         }
 
-        collectCashTransaction($request->provider_id, $request['amount']);
+        collectCashTransaction(
+            $request->provider_id,
+            $request['amount'],
+            $request->filled('transaction_id') ? \Modules\BookingModule\Services\AdminCompanyInflowPaymentService::truncateLedgerTransactionIdField((string) $request->input('transaction_id')) : null,
+            $request->filled('reference_note') ? trim((string) $request->input('reference_note')) : null,
+        );
 
         Toastr::success(translate(COLLECT_CASH_SUCCESS_200['message']));
         return back();

@@ -60,7 +60,7 @@
             <div class="party-info">
                 <a href="{{ route('admin.provider.details', [$booking->provider->id, 'web_page' => 'overview']) }}" class="party-name">{{ Str::limit($provName, 48) }}</a>
                 @if($booking->provider->contact_person_phone ?? $booking->provider->company_phone ?? null)
-                    <div class="party-line"><span class="material-icons">phone</span> <a href="tel:{{ $booking->provider->contact_person_phone ?? $booking->provider->company_phone }}">{{ $booking->provider->contact_person_phone ?? $booking->provider->company_phone }}</a></div>
+                    <div class="party-line"><span class="material-icons">phone</span> <a href="tel:{{ $booking->provider->contact_person_phone ?? $booking->provider->company_phone }}">{{ $booking->provider->contact_person_phone ?? $booking->provider->company_phone }}</a>@include('adminmodule::partials._copy-phone-btn', ['phone' => $booking->provider->contact_person_phone ?? $booking->provider->company_phone])</div>
                 @endif
                 @if(!empty($booking->provider->company_address))
                     <div class="party-line"><span class="material-icons">location_on</span> <span>{{ Str::limit($booking->provider->company_address, 120) }}</span></div>

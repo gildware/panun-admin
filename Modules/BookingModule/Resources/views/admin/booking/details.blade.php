@@ -538,6 +538,7 @@
                                     <span class="material-icons">phone</span>
                                     {{ $customerPhone }}
                                 </a>
+                                @include('adminmodule::partials._copy-phone-btn', ['phone' => $customerPhone])
                             @endif
                         </div>
                         <div class="booking-meta">

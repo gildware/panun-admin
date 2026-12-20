@@ -646,7 +646,7 @@ class ProviderController extends Controller
         if ($receivable == $payable) {
 
             withdrawRequestAcceptForAdjustTransaction($request->user()->id, $receivable);
-            collectCashTransaction($provider->id, $payable);
+            collectCashTransaction($provider->id, $payable, null, translate('ledger_ref_provider_adjusted_receivable'));
 
             Toastr::success(translate('account_amount_adjusted_successfully'));
             return redirect()->route('provider.account_info', ['page_type' => 'overview']);

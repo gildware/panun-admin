@@ -76,10 +76,10 @@
                         <td class="link-primary">{{ $lead->id }}</td>
                         <td>{{ $lead->name ?? '—' }}</td>
                         <td>
-                            <div>{{ $lead->phone_number }}</div>
+                            <div class="text-nowrap">{{ $lead->phone_number }}@include('adminmodule::partials._copy-phone-btn', ['phone' => $lead->phone_number])</div>
                             @php $extraPhones = $leadOtherPhones[$lead->id] ?? []; @endphp
                             @foreach($extraPhones as $extraPhone)
-                                <div class="small text-muted">+ {{ $extraPhone }}</div>
+                                <div class="small text-muted text-nowrap">+ {{ $extraPhone }}@include('adminmodule::partials._copy-phone-btn', ['phone' => $extraPhone])</div>
                             @endforeach
                         </td>
                         @if($showsTemperature)
