@@ -881,7 +881,7 @@ class WhatsAppProviderMatchService
                 $zoneIds = [(string) $provider->zone_id];
             }
 
-            // Group the provider's zones by district (top-level parent zone).
+            // Group the provider's zones by their top-level parent zone (used to collapse a fully covered parent).
             $byDistrict = [];
             foreach (array_unique($zoneIds) as $zoneId) {
                 $zone = $allZones->get($zoneId);
@@ -895,12 +895,10 @@ class WhatsAppProviderMatchService
                 }
             }
 
-            $districts = [];
             $zones = [];
             foreach ($byDistrict as $rootId => $info) {
                 $root = $info['root'];
                 $districtName = $zoneLabel($root);
-                $districts[] = $districtName;
 
                 $coveredLeaves = array_keys($info['leaves'] ?? []);
                 $allLeaves = $leavesUnder($rootId);
@@ -919,11 +917,9 @@ class WhatsAppProviderMatchService
                 }
             }
 
-            // The district chosen on the provider profile wins over the zone-derived one.
+            // District comes only from the District field saved on the provider profile.
             $savedDistrict = trim((string) ($provider->district ?? ''));
-            if ($savedDistrict !== '') {
-                $districts = [$savedDistrict];
-            }
+            $districts = $savedDistrict !== '' ? [$savedDistrict] : [];
 
             $out[(string) $provider->id] = [
                 'districts' => array_values(array_unique(array_filter($districts))),
