@@ -133,6 +133,15 @@ class WhatsAppProviderMatchController extends Controller
         ]);
     }
 
+    public function providerSearch(Request $request, WhatsAppProviderMatchService $service): JsonResponse
+    {
+        $this->authorize('provider_view');
+
+        return response()->json([
+            'providers' => $service->searchProviders((string) $request->query('q', '')),
+        ]);
+    }
+
     public function lookup(Request $request, WhatsAppProviderMatchService $service): Renderable
     {
         $this->authorize('provider_view');

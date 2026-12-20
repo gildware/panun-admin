@@ -155,11 +155,19 @@
         #wgGroupModal .modal-dialog {
             max-width: min(84rem, 96vw);
         }
+        #wgGroupModal .modal-dialog.modal-dialog-scrollable {
+            height: auto;
+            max-height: calc(100vh - 2rem);
+        }
+        #wgGroupModal .modal-dialog-scrollable .modal-content {
+            max-height: calc(100vh - 2rem);
+            overflow: hidden;
+        }
         #wgGroupModal .modal-content > form {
             display: flex;
             flex-direction: column;
             min-height: 0;
-            max-height: 100%;
+            max-height: calc(100vh - 2rem);
             overflow: hidden;
         }
         #wgGroupModal .modal-body {
@@ -371,6 +379,70 @@
         .wg-match--denied { --wg-bg: #fff6ed; --wg-border: #f79009; --wg-text: #b54708; }
         .wg-match--lead { --wg-bg: #f4f3ff; --wg-border: #7a5af8; --wg-text: #5925dc; }
         .wg-match--none { --wg-bg: #fef3f2; --wg-border: #f04438; --wg-text: #b42318; }
+        .wg-phone-suggest {
+            position: fixed;
+            z-index: 1070;
+            min-width: 18rem;
+            max-width: 26rem;
+            max-height: 18rem;
+            overflow-y: auto;
+            padding: .25rem;
+            background: #fff;
+            border: 1px solid #d0d5dd;
+            border-radius: .5rem;
+            box-shadow: 0 10px 24px rgba(16, 24, 40, .14);
+        }
+        .wg-phone-suggest[hidden] {
+            display: none;
+        }
+        .wg-phone-suggest__item {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: .5rem;
+            width: 100%;
+            padding: .4rem .55rem;
+            border: 0;
+            border-radius: .35rem;
+            background: transparent;
+            text-align: left;
+            cursor: pointer;
+        }
+        .wg-phone-suggest__item:hover,
+        .wg-phone-suggest__item.is-active {
+            background: #f2f4f7;
+        }
+        .wg-phone-suggest__main {
+            min-width: 0;
+        }
+        .wg-phone-suggest__name {
+            display: block;
+            font-size: .84rem;
+            font-weight: 650;
+            color: #101828;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+        .wg-phone-suggest__meta {
+            display: block;
+            font-size: .74rem;
+            color: #667085;
+            font-variant-numeric: tabular-nums;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+        .wg-phone-suggest__meta mark {
+            padding: 0;
+            background: #fef08a;
+            color: inherit;
+        }
+        .wg-phone-suggest__empty {
+            padding: .5rem .6rem;
+            font-size: .78rem;
+            color: #667085;
+        }
         .wg-row-note {
             grid-column: 2 / -1;
             font-size: .73rem;
@@ -661,6 +733,7 @@
             const storeUrl = @json(route('admin.provider.whatsapp-match.groups.store'));
             const updateUrl = @json(route('admin.provider.whatsapp-match.groups.update'));
             const providerLookupUrl = @json(route('admin.provider.whatsapp-match.groups.provider-lookup'));
+            const providerSearchUrl = @json(route('admin.provider.whatsapp-match.groups.provider-search'));
             const labels = {
                 addTitle: @json(translate('Add_WhatsApp_group')),
                 editTitle: @json(translate('Edit_WhatsApp_group')),
@@ -678,6 +751,10 @@
                 cancel: @json(translate('Cancel')),
                 district: @json(translate('District')),
                 zones: @json(translate('Zones')),
+                more: @json(translate('more')),
+                searching: @json(translate('Searching')),
+                noProvidersFound: @json(translate('No_providers_found')),
+                phonePlaceholder: @json(translate('Search_provider_or_type_number')),
                 areYouSure: @json(translate('are_you_sure') . '?'),
                 confirmRemove: @json(translate('Remove_this_contact_from_the_WhatsApp_group')),
                 empty: @json(translate('No_contacts_yet_add_one_below')),
@@ -770,9 +847,11 @@
                             value="${escapeHtml(contact.phone || '')}"
                             required
                             maxlength="32"
-                            inputmode="tel"
-                            placeholder="7006321479"
+                            placeholder="${escapeHtml(labels.phonePlaceholder)}"
                             autocomplete="off"
+                            role="combobox"
+                            aria-autocomplete="list"
+                            aria-expanded="false"
                         >
                     </div>
                     <div class="wg-cell-name">
@@ -830,6 +909,8 @@
                     row.dataset.nameFor = last10(phoneInput.value);
                 });
 
+                phoneSuggest.attach(phoneInput);
+
                 let debounce = null;
                 phoneInput.addEventListener('input', () => {
                     clearTimeout(debounce);
@@ -848,6 +929,167 @@
                 contactsList.appendChild(row);
                 return row;
             }
+
+            // Shared provider search dropdown for the phone inputs.
+            const phoneSuggest = (() => {
+                modalEl.querySelectorAll('.wg-phone-suggest').forEach(el => el.remove());
+                const box = document.createElement('div');
+                box.className = 'wg-phone-suggest';
+                box.setAttribute('role', 'listbox');
+                box.hidden = true;
+                modalEl.appendChild(box);
+
+                let input = null;
+                let items = [];
+                let active = -1;
+                let timer = null;
+                let requestId = 0;
+                const cache = new Map();
+
+                function position() {
+                    if (!input) return;
+                    const rect = input.getBoundingClientRect();
+                    box.style.left = rect.left + 'px';
+                    box.style.top = (rect.bottom + 4) + 'px';
+                    box.style.minWidth = Math.max(rect.width, 288) + 'px';
+                }
+
+                function close() {
+                    box.hidden = true;
+                    items = [];
+                    active = -1;
+                    input?.setAttribute('aria-expanded', 'false');
+                }
+
+                function highlight(text, query) {
+                    const safe = escapeHtml(text);
+                    if (!query) return safe;
+                    const idx = text.indexOf(query);
+                    if (idx < 0) return safe;
+                    return escapeHtml(text.slice(0, idx)) + '<mark>' + escapeHtml(query) + '</mark>' + escapeHtml(text.slice(idx + query.length));
+                }
+
+                function setActive(index) {
+                    active = index;
+                    [...box.querySelectorAll('.wg-phone-suggest__item')].forEach((el, i) => el.classList.toggle('is-active', i === index));
+                    box.querySelectorAll('.wg-phone-suggest__item')[index]?.scrollIntoView({ block: 'nearest' });
+                }
+
+                function render(results, query, message = '') {
+                    items = results;
+                    active = -1;
+                    const digits = query.replace(/\D+/g, '');
+                    if (results.length === 0) {
+                        box.innerHTML = `<div class="wg-phone-suggest__empty">${escapeHtml(message || labels.noProvidersFound)}</div>`;
+                    } else {
+                        box.innerHTML = results.map((p, i) => {
+                            const place = (p.districts || []).join(', ');
+                            return `
+                                <button type="button" class="wg-phone-suggest__item" role="option" data-index="${i}">
+                                    <span class="wg-phone-suggest__main">
+                                        <span class="wg-phone-suggest__name">${escapeHtml(p.name || labels.noName)}</span>
+                                        <span class="wg-phone-suggest__meta">${highlight(p.phone, digits)}${place ? ' · ' + escapeHtml(place) : ''}</span>
+                                    </span>
+                                    <span class="wg-match wg-match--${categoryOf(p)}">${escapeHtml(p.label || '')}</span>
+                                </button>`;
+                        }).join('');
+                    }
+                    position();
+                    box.hidden = false;
+                    input?.setAttribute('aria-expanded', 'true');
+                }
+
+                async function search(query) {
+                    const id = ++requestId;
+                    if (cache.has(query)) {
+                        render(cache.get(query), query);
+                        return;
+                    }
+                    render([], query, labels.searching);
+                    try {
+                        const response = await fetch(`${providerSearchUrl}?q=${encodeURIComponent(query)}`, {
+                            headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+                            credentials: 'same-origin',
+                        });
+                        if (!response.ok) throw new Error('search failed');
+                        const data = await response.json();
+                        const results = Array.isArray(data?.providers) ? data.providers : [];
+                        cache.set(query, results);
+                        if (id === requestId && input && input.value.trim() === query) {
+                            render(results, query);
+                        }
+                    } catch (e) {
+                        if (id === requestId) close();
+                    }
+                }
+
+                function choose(index) {
+                    const picked = items[index];
+                    if (!picked || !input) return;
+                    const target = input;
+                    close();
+                    target.value = picked.phone;
+                    target.dispatchEvent(new Event('input', { bubbles: true }));
+                    target.closest('.wg-contact-row')?.querySelector('.wg-name-input')?.blur();
+                }
+
+                function onInput(event) {
+                    input = event.target;
+                    clearTimeout(timer);
+                    const query = input.value.trim();
+                    const digits = query.replace(/\D+/g, '');
+                    // A full number is handled by the exact lookup; only suggest while it is partial.
+                    const isPartialNumber = digits.length >= 2 && digits.length < 10;
+                    const isName = /\p{L}/u.test(query) && query.length >= 2;
+                    if (!isPartialNumber && !isName) {
+                        close();
+                        return;
+                    }
+                    timer = setTimeout(() => search(query), 250);
+                }
+
+                function onKeydown(event) {
+                    if (box.hidden) return;
+                    const count = items.length;
+                    if (event.key === 'ArrowDown' && count) {
+                        event.preventDefault();
+                        setActive((active + 1) % count);
+                    } else if (event.key === 'ArrowUp' && count) {
+                        event.preventDefault();
+                        setActive((active - 1 + count) % count);
+                    } else if (event.key === 'Enter') {
+                        event.preventDefault();
+                        if (active >= 0) choose(active);
+                        else if (count === 1) choose(0);
+                    } else if (event.key === 'Escape') {
+                        event.preventDefault();
+                        event.stopPropagation();
+                        close();
+                    }
+                }
+
+                // Pick on mousedown so the input blur does not close the list first.
+                box.addEventListener('mousedown', (event) => {
+                    const btn = event.target.closest('.wg-phone-suggest__item');
+                    event.preventDefault();
+                    if (btn) choose(Number(btn.dataset.index));
+                });
+
+                contactsList.addEventListener('scroll', () => { if (!box.hidden) position(); });
+                window.addEventListener('resize', () => { if (!box.hidden) position(); });
+                modalEl.addEventListener('hide.bs.modal', close);
+
+                return {
+                    attach(phoneInput) {
+                        phoneInput.addEventListener('input', onInput);
+                        phoneInput.addEventListener('keydown', onKeydown);
+                        phoneInput.addEventListener('focus', () => { input = phoneInput; });
+                        phoneInput.addEventListener('blur', () => setTimeout(() => {
+                            if (input === phoneInput) close();
+                        }, 120));
+                    },
+                };
+            })();
 
             const matchCache = new Map();
             const matchCategories = ['active', 'off', 'blacklisted', 'onboarding', 'denied', 'lead'];
@@ -900,9 +1142,13 @@
                 const unique = values => [...new Set(values.map(v => String(v || '').trim()).filter(Boolean))];
                 const districts = unique(providers.flatMap(match => match.districts || []));
                 const zones = unique(providers.flatMap(match => match.zones || []));
-                districtCell.textContent = districts.join(', ');
+                const maxShown = 3;
+                const shortList = list => list.length > maxShown
+                    ? list.slice(0, maxShown).join(', ') + ' +' + (list.length - maxShown) + ' ' + String(labels.more).toLowerCase()
+                    : list.join(', ');
+                districtCell.textContent = shortList(districts);
                 districtCell.title = districts.join(', ');
-                zonesCell.textContent = zones.join(', ');
+                zonesCell.textContent = shortList(zones);
                 zonesCell.title = zones.join(', ');
             }
 

@@ -711,6 +711,107 @@ class WhatsAppProviderMatchService
     }
 
     /**
+     * Registered providers whose name or any phone contains the search text.
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function searchProviders(string $query, int $limit = 8): array
+    {
+        $query = trim($query);
+        $digits = preg_replace('/\D+/', '', $query) ?? '';
+        if (mb_strlen($query) < 2 && strlen($digits) < 2) {
+            return [];
+        }
+
+        $altPhones = [];
+        if (strlen($digits) >= 2 && Schema::hasTable('party_alternate_phones')) {
+            PartyAlternatePhone::query()
+                ->where('owner_type', PartyAlternatePhone::OWNER_PROVIDER)
+                ->where('phone_digits', 'like', '%'.$digits.'%')
+                ->limit(50)
+                ->get(['owner_id', 'phone_digits'])
+                ->each(function ($alt) use (&$altPhones) {
+                    if ($alt->owner_id) {
+                        $altPhones[(string) $alt->owner_id][] = $this->last10($alt->phone_digits);
+                    }
+                });
+        }
+
+        $providers = Provider::query()
+            ->with(['owner:id,phone,provider_admin_phone_digits'])
+            ->select([
+                'id', 'user_id', 'company_name', 'contact_person_name', 'company_phone',
+                'contact_person_phone', 'contact_phone_digits', 'is_approved', 'is_active',
+                'is_suspended', 'performance_status', 'manual_performance_status',
+            ])
+            ->whereNull('deleted_at')
+            ->where(function ($q) use ($query, $digits, $altPhones) {
+                if ($altPhones !== []) {
+                    $q->orWhereIn('id', array_keys($altPhones));
+                }
+                if (strlen($digits) >= 2) {
+                    $like = '%'.$digits.'%';
+                    $q->orWhere('company_phone', 'like', $like)
+                        ->orWhere('contact_person_phone', 'like', $like)
+                        ->orWhere('contact_phone_digits', 'like', $like)
+                        ->orWhereHas('owner', fn ($o) => $o->where('phone', 'like', $like)
+                            ->orWhere('provider_admin_phone_digits', 'like', $like));
+                }
+                if (preg_match('/\p{L}/u', $query)) {
+                    $like = '%'.$query.'%';
+                    $q->orWhere('company_name', 'like', $like)
+                        ->orWhere('contact_person_name', 'like', $like);
+                }
+            })
+            ->orderByRaw("COALESCE(NULLIF(company_name, ''), contact_person_name)")
+            ->limit($limit)
+            ->get();
+
+        $locations = $this->providerLocations($providers->pluck('id')->map(fn ($id) => (string) $id)->all());
+
+        return $providers->map(function (Provider $provider) use ($digits, $locations, $altPhones) {
+            $phones = array_values(array_unique(array_filter([
+                $this->last10($provider->company_phone),
+                $this->last10($provider->contact_person_phone),
+                $this->last10($provider->contact_phone_digits),
+                $this->last10($provider->owner?->phone),
+                ...($altPhones[(string) $provider->id] ?? []),
+            ])));
+            $phone = $phones[0] ?? '';
+            if ($digits !== '') {
+                foreach ($phones as $candidate) {
+                    if (str_contains($candidate, $digits)) {
+                        $phone = $candidate;
+                        break;
+                    }
+                }
+            }
+
+            $info = [
+                'id' => (string) $provider->id,
+                'name' => (string) ($provider->company_name ?: $provider->contact_person_name ?: ''),
+                'is_approved' => (int) $provider->is_approved,
+                'is_active' => (int) $provider->is_active === 1,
+                'is_suspended' => (int) $provider->is_suspended,
+                'performance_status' => (string) ($provider->performance_status ?? ''),
+                'manual_performance_status' => (string) ($provider->manual_performance_status ?? ''),
+            ];
+            [$category, $label] = $this->providerCategory($info);
+            $location = $locations[(string) $provider->id] ?? ['districts' => [], 'zones' => []];
+
+            return [
+                'id' => $info['id'],
+                'name' => $info['name'],
+                'phone' => $phone,
+                'category' => $category,
+                'label' => $label,
+                'districts' => $location['districts'],
+                'zones' => $location['zones'],
+            ];
+        })->filter(fn (array $row) => $row['phone'] !== '')->values()->all();
+    }
+
+    /**
      * Service zones and their districts (top-level parent zones) per provider.
      *
      * @param  list<string>  $providerIds
@@ -747,6 +848,32 @@ class WhatsAppProviderMatchService
             return $current;
         };
 
+        $childrenOf = $allZones->groupBy(fn (Zone $zone) => (string) ($zone->parent_id ?? ''));
+
+        // Leaf zone ids under (and including) a zone.
+        $leavesUnder = function (string $zoneId) use ($childrenOf): array {
+            $leaves = [];
+            $stack = [$zoneId];
+            $seen = [];
+            while ($stack !== []) {
+                $id = array_pop($stack);
+                if (isset($seen[$id])) {
+                    continue;
+                }
+                $seen[$id] = true;
+                $kids = $childrenOf->get($id);
+                if ($kids === null || $kids->isEmpty()) {
+                    $leaves[$id] = true;
+                    continue;
+                }
+                foreach ($kids as $kid) {
+                    $stack[] = (string) $kid->id;
+                }
+            }
+
+            return array_keys($leaves);
+        };
+
         $out = [];
         foreach ($providers as $provider) {
             $zoneIds = $provider->zones->pluck('id')->map(fn ($id) => (string) $id)->all();
@@ -754,17 +881,41 @@ class WhatsAppProviderMatchService
                 $zoneIds = [(string) $provider->zone_id];
             }
 
-            $zones = [];
-            $districts = [];
+            // Group the provider's zones by district (top-level parent zone).
+            $byDistrict = [];
             foreach (array_unique($zoneIds) as $zoneId) {
                 $zone = $allZones->get($zoneId);
-                if (! $zone) {
+                $root = $zone ? $rootOf($zoneId) : null;
+                if (! $zone || ! $root) {
                     continue;
                 }
-                $zones[] = $zoneLabel($zone);
-                $root = $rootOf($zoneId);
-                if ($root) {
-                    $districts[] = $zoneLabel($root);
+                $byDistrict[(string) $root->id]['root'] = $root;
+                foreach ($leavesUnder($zoneId) as $leafId) {
+                    $byDistrict[(string) $root->id]['leaves'][$leafId] = true;
+                }
+            }
+
+            $districts = [];
+            $zones = [];
+            foreach ($byDistrict as $rootId => $info) {
+                $root = $info['root'];
+                $districtName = $zoneLabel($root);
+                $districts[] = $districtName;
+
+                $coveredLeaves = array_keys($info['leaves'] ?? []);
+                $allLeaves = $leavesUnder($rootId);
+                $coversAll = $allLeaves !== [] && count(array_diff($allLeaves, $coveredLeaves)) === 0;
+
+                if ($coversAll) {
+                    // Subscribed to the whole district: show only the parent.
+                    $zones[] = $districtName.' ('.translate('All_zones').')';
+                    continue;
+                }
+                foreach ($coveredLeaves as $leafId) {
+                    $leaf = $allZones->get($leafId);
+                    if ($leaf) {
+                        $zones[] = $zoneLabel($leaf);
+                    }
                 }
             }
 
