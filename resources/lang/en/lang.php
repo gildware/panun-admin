@@ -11907,7 +11907,7 @@ _Message' => 'Customer notification for provider bid offer
   'Each_contact_needs_a_phone_number' => 'Each contact needs a phone number',
   'Each_contact_needs_a_name' => 'Each contact needs a name',
   'Contact_name_is_required_and_auto_filled_from_provider_profile' => 'Contact name is required and auto-filled from the provider profile when the phone matches',
-  'Enter_phone_first_provider_name_fills_automatically_otherwise_type_a_name' => 'Enter the phone number first. If it belongs to a provider, the name fills in automatically; otherwise type a name.',
+  'Enter_phone_first_provider_name_fills_automatically_otherwise_type_a_name' => 'Search a provider by name or phone number (main or other numbers) and pick from the list, or type a full number. Provider details fill in automatically; for anyone else, type a name.',
   'Enter_contact_name' => 'Enter contact name',
   'Checking_provider' => 'Checking provider…',
   'Not_a_provider_type_name' => 'No provider found with this number. Type a name.',
@@ -11996,4 +11996,7 @@ _Message' => 'Customer notification for provider bid offer
   'Provider blacklisted by admin due to performance policy. The provider cannot log in or receive bookings.' => 'Provider blacklisted by admin due to performance policy. The provider cannot log in or receive bookings.',
   'No_checklist_items_configured' => 'No checklist items configured',
   'Remove_this_contact_from_the_WhatsApp_group' => 'Remove this contact from the WhatsApp group',
+  'more' => 'More',
+  'No_providers_found' => 'No providers found',
+  'Search_provider_or_type_number' => 'Search provider or type number',
 );

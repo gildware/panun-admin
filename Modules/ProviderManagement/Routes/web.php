@@ -29,6 +29,7 @@ Route::group(['prefix' => 'admin', 'as' => 'admin.', 'namespace' => 'Web\Admin',
         Route::post('whatsapp-match/groups/update', [WhatsAppProviderMatchController::class, 'updateGroup'])->name('whatsapp-match.groups.update');
         Route::delete('whatsapp-match/groups', [WhatsAppProviderMatchController::class, 'destroyGroup'])->name('whatsapp-match.groups.destroy');
         Route::get('whatsapp-match/groups/provider-lookup', [WhatsAppProviderMatchController::class, 'providerLookup'])->name('whatsapp-match.groups.provider-lookup');
+        Route::get('whatsapp-match/groups/provider-search', [WhatsAppProviderMatchController::class, 'providerSearch'])->name('whatsapp-match.groups.provider-search');
         Route::match(['get', 'post'], 'whatsapp-match/lookup', [WhatsAppProviderMatchController::class, 'lookup'])->name('whatsapp-match.lookup');
         Route::get('top-providers', [ProviderController::class, 'topProviders'])->name('top-providers');
         Route::any('status-update/{id}', [ProviderController::class, 'statusUpdate'])->name('status_update');
