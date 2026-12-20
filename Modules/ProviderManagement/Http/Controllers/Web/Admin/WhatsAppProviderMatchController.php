@@ -5,6 +5,7 @@ namespace Modules\ProviderManagement\Http\Controllers\Web\Admin;
 use Brian2694\Toastr\Facades\Toastr;
 use Illuminate\Contracts\Support\Renderable;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controller;
@@ -57,6 +58,7 @@ class WhatsAppProviderMatchController extends Controller
             (string) $request->input('group_name', ''),
             $this->contactsFromRequest($request),
             null,
+            true,
             true
         );
 
@@ -83,6 +85,7 @@ class WhatsAppProviderMatchController extends Controller
             (string) $request->input('group_name', ''),
             $this->contactsFromRequest($request),
             $originalName !== '' ? $originalName : null,
+            true,
             true
         );
 
@@ -113,6 +116,21 @@ class WhatsAppProviderMatchController extends Controller
         }
 
         return redirect()->route('admin.provider.whatsapp-match.groups');
+    }
+
+    public function providerLookup(Request $request, WhatsAppProviderMatchService $service): JsonResponse
+    {
+        $this->authorize('provider_view');
+
+        $phones = $request->input('phones', []);
+        if (! is_array($phones)) {
+            $phones = [$phones];
+        }
+        $phones = array_slice(array_values(array_filter($phones, 'is_scalar')), 0, 500);
+
+        return response()->json([
+            'matches' => (object) $service->contactMatchesForPhones($phones),
+        ]);
     }
 
     public function lookup(Request $request, WhatsAppProviderMatchService $service): Renderable

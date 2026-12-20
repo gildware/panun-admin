@@ -135,6 +135,7 @@
                                     <a href="tel:{{ preg_replace('/\s+/', '', $otherPhone['display'] ?? '') }}" class="fw-semibold text-decoration-none">
                                         {{ $otherPhone['display'] ?? $otherPhone['phone_digits'] }}
                                     </a>
+                                    @include('adminmodule::partials._copy-phone-btn', ['phone' => $otherPhone['display'] ?? $otherPhone['phone_digits'] ?? ''])
                                     @if(!empty($otherPhone['linked_from_label']))
                                         <div class="text-muted">
                                             {{ translate('From_lead') ?: 'From lead' }}:

@@ -66,6 +66,7 @@
                     <span class="material-icons">phone</span>
                     {{ $lead->phone_number }}
                 </a>
+                @include('adminmodule::partials._copy-phone-btn', ['phone' => $lead->phone_number])
             </div>
             <div class="lead-meta">
                 @if(!empty($isBookedCustomerStatus) && !empty($leadBooking) && !empty($leadBooking['id']))

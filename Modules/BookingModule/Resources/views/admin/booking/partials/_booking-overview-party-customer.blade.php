@@ -59,7 +59,7 @@
                 <div class="party-name">{{ Str::limit($custDisplayName ?: '—', 48) }}</div>
             @endif
             @if ($customerPhone ?? null)
-                <div class="party-line"><span class="material-icons">phone</span> <a href="tel:{{ $customerPhone }}">{{ $customerPhone }}</a></div>
+                <div class="party-line"><span class="material-icons">phone</span> <a href="tel:{{ $customerPhone }}">{{ $customerPhone }}</a>@include('adminmodule::partials._copy-phone-btn', ['phone' => $customerPhone])</div>
             @endif
             @php
                 $customerAddressText = trim((string) (

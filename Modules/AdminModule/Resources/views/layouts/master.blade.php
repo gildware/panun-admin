@@ -220,6 +220,7 @@
 @endif
 <script src="{{asset('assets/admin-module')}}/js/sweet_alert.js"></script>
 <script src="{{asset('assets/admin-module')}}/js/toastr.js"></script>
+<script src="{{asset('assets/admin-module')}}/js/copy-phone.js?v={{ @filemtime(public_path('assets/admin-module/js/copy-phone.js')) }}"></script>
 <script src="{{asset('assets/admin-module')}}/js/dev.js"></script>
 <script src="{{asset('assets/admin-module')}}/js/keyword-highlight.js"></script>
 

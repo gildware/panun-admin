@@ -1,5 +1,6 @@
 <?php
 
+use Modules\BookingModule\Services\AdminCompanyInflowPaymentService;
 use Modules\ProviderManagement\Entities\Provider;
 use Modules\UserManagement\Entities\User;
 
@@ -18,16 +19,34 @@ if (!function_exists('pay_to_admin_success')) {
         $payable = $account->account_payable;
 
         $amount = $data['payment_amount'];
-
+        $providerUserId = $user->owner?->id ? (string) $user->owner->id : null;
+        $gatewayTxnId = AdminCompanyInflowPaymentService::truncateLedgerTransactionIdField((string) ($data['transaction_id'] ?? ''));
+        $gatewayMethod = trim((string) ($data['payment_method'] ?? ''));
 
         if ($payable > $receivable && $receivable != 0) {
             //adjust
             withdrawRequestAcceptForAdjustTransaction($user->owner?->id, $receivable);
-            collectCashTransaction($provider_id, $receivable);
+            collectCashTransaction(
+                $provider_id,
+                $receivable,
+                null,
+                translate('ledger_ref_provider_adjusted_receivable'),
+                null,
+                true,
+                $providerUserId,
+            );
         }
 
         //pay to admin
-        collectCashTransaction($provider_id, $amount);
+        collectCashTransaction(
+            $provider_id,
+            $amount,
+            $gatewayTxnId !== '' ? $gatewayTxnId : null,
+            translate('ledger_ref_provider_paid_online'),
+            $gatewayMethod !== '' ? $gatewayMethod : null,
+            true,
+            $providerUserId,
+        );
 
         $user = Provider::where('id', $provider_id)->first();
         if ($user) {

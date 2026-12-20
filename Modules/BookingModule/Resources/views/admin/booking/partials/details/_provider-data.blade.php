@@ -13,6 +13,7 @@
         <li>
             <span class="material-icons">phone_iphone</span>
             <a href="tel:{{$booking->provider->contact_person_phone??''}}">{{$booking->provider->contact_person_phone??''}}</a>
+            @include('adminmodule::partials._copy-phone-btn', ['phone' => $booking->provider->contact_person_phone ?? ''])
         </li>
         <li>
             <span class="material-icons">map</span>

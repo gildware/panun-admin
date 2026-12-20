@@ -153,7 +153,7 @@
             font-size: .8rem;
         }
         #wgGroupModal .modal-dialog {
-            max-width: 40rem;
+            max-width: min(72rem, 96vw);
         }
         #wgGroupModal .modal-header {
             border-bottom: 1px solid #f2f4f7;
@@ -197,51 +197,213 @@
         .wg-contacts-head label {
             margin: 0;
         }
-        .wg-contacts-list {
-            display: flex;
-            flex-direction: column;
-            gap: .55rem;
-            max-height: 22rem;
-            overflow: auto;
-            padding-right: .15rem;
+        .wg-contacts-table {
+            --wg-cols: 2rem minmax(9rem, 12rem) minmax(0, 1fr) minmax(0, 1.35fr) 2.1rem;
+            border: 1px solid #e4e7ec;
+            border-radius: .55rem;
+            overflow: hidden;
+            background: #fff;
         }
+        .wg-contacts-thead,
         .wg-contact-row {
             display: grid;
-            grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr) auto;
-            gap: .45rem;
-            align-items: start;
-            padding: .55rem;
-            border: 1px solid #e4e7ec;
-            border-radius: .5rem;
-            background: #f9fafb;
+            grid-template-columns: var(--wg-cols);
+            gap: .5rem;
+            align-items: center;
+            padding: .35rem .6rem;
         }
-        .wg-contact-row .wg-field {
+        .wg-contacts-thead {
+            background: #f2f4f7;
+            border-bottom: 1px solid #e4e7ec;
+            font-size: .7rem;
+            font-weight: 650;
+            color: #475467;
+            text-transform: uppercase;
+            letter-spacing: .02em;
+        }
+        .wg-contacts-thead .wg-required {
+            color: #d92d20;
+        }
+        .wg-contacts-list {
+            max-height: min(55vh, 30rem);
+            overflow: auto;
+            counter-reset: wgrow;
+        }
+        .wg-contact-row {
+            counter-increment: wgrow;
+            border-bottom: 1px solid #f2f4f7;
+        }
+        .wg-contact-row:last-child {
+            border-bottom: 0;
+        }
+        .wg-contact-row:hover {
+            background: #fcfcfd;
+        }
+        .wg-contact-row > * {
             min-width: 0;
         }
-        .wg-contact-row .wg-field label {
-            margin-bottom: .2rem;
+        .wg-cell-idx {
+            color: #98a2b3;
+            font-size: .75rem;
+            font-variant-numeric: tabular-nums;
+            text-align: right;
+        }
+        .wg-cell-idx::before {
+            content: counter(wgrow);
+        }
+        #wgGroupModal .wg-contact-row .form-control {
+            padding: .32rem .55rem;
+            font-size: .84rem;
+            border-radius: .4rem;
+        }
+        .wg-name-link {
+            display: block;
+            padding: .32rem 0;
+            font-size: .86rem;
+            font-weight: 650;
+            color: var(--wg-text, #05603a);
+            text-decoration: none;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+        .wg-name-link[href]:hover {
+            text-decoration: underline;
+            color: var(--wg-text, #05603a);
+        }
+        .wg-name-link[href]::after {
+            content: " \2197";
+            font-size: .72rem;
+            opacity: .7;
+        }
+        .wg-remove-contact {
+            width: 1.9rem;
+            height: 1.9rem;
+            padding: 0;
+            border: 1px solid transparent;
+            border-radius: .4rem;
+            background: transparent;
+            color: #98a2b3;
+            font-size: 1.15rem;
+            line-height: 1;
+        }
+        .wg-remove-contact:hover {
+            color: #d92d20;
+            background: #fef3f2;
+            border-color: #fecdca;
+        }
+        .wg-match-list {
+            display: flex;
+            flex-wrap: wrap;
+            gap: .25rem;
+        }
+        .wg-match-list:empty {
+            display: none;
+        }
+        .wg-match {
+            --wg-bg: #ecfdf3;
+            --wg-border: #a6f4c5;
+            --wg-text: #05603a;
+            display: inline-flex;
+            align-items: center;
+            gap: .25rem;
+            max-width: 100%;
+            padding: .12rem .5rem;
+            border: 1px solid var(--wg-border);
+            border-left-width: 3px;
+            border-radius: 999px;
+            background: var(--wg-bg);
+            color: var(--wg-text);
             font-size: .72rem;
             font-weight: 600;
+            line-height: 1.4;
+            text-decoration: none;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        a.wg-match:hover {
+            color: var(--wg-text);
+            filter: brightness(.96);
+            text-decoration: none;
+        }
+        .wg-match .wg-match-extra {
+            font-weight: 500;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        .wg-match--active { --wg-bg: #ecfdf3; --wg-border: #12b76a; --wg-text: #05603a; }
+        .wg-match--off { --wg-bg: #f2f4f7; --wg-border: #98a2b3; --wg-text: #344054; }
+        .wg-match--blacklisted { --wg-bg: #fef3f2; --wg-border: #b42318; --wg-text: #912018; }
+        .wg-match--onboarding { --wg-bg: #eff8ff; --wg-border: #2e90fa; --wg-text: #175cd3; }
+        .wg-match--denied { --wg-bg: #fff6ed; --wg-border: #f79009; --wg-text: #b54708; }
+        .wg-match--lead { --wg-bg: #f4f3ff; --wg-border: #7a5af8; --wg-text: #5925dc; }
+        .wg-legend {
+            display: flex;
+            flex-wrap: wrap;
+            gap: .35rem .75rem;
+            margin-top: .45rem;
+            font-size: .72rem;
+            color: #475467;
+        }
+        .wg-legend span {
+            display: inline-flex;
+            align-items: center;
+            gap: .3rem;
+        }
+        .wg-legend i {
+            display: inline-block;
+            width: .7rem;
+            height: .7rem;
+            border-radius: .2rem;
+            background: var(--wg-bg);
+            border: 1px solid var(--wg-border);
+            border-left-width: 3px;
+        }
+        .wg-lookup-status {
+            display: block;
+            font-size: .72rem;
             color: #667085;
         }
-        .wg-contact-row .wg-remove-contact {
-            margin-top: 1.25rem;
-            white-space: nowrap;
-            font-size: .78rem;
-            padding: .35rem .55rem;
+        .wg-match-list:not(:empty) + .wg-lookup-status {
+            margin-top: .2rem;
+        }
+        .wg-lookup-status:empty {
+            display: none;
+        }
+        .wg-lookup-status.is-warning {
+            color: #d92d20;
+            font-weight: 600;
+            line-height: 1.3;
+        }
+        .wg-contact-row.wg-no-provider,
+        .wg-contact-row.wg-no-provider:hover {
+            background: #fef3f2;
+            box-shadow: inset 3px 0 0 #f04438;
+        }
+        .wg-contact-row.wg-no-provider .wg-name-input {
+            border-color: #fda29b;
         }
         .wg-contacts-empty {
             color: #667085;
             font-size: .82rem;
             padding: .65rem .2rem;
         }
-        @media (max-width: 575.98px) {
-            .wg-contact-row {
-                grid-template-columns: 1fr;
+        @media (max-width: 767.98px) {
+            .wg-contacts-thead {
+                display: none;
             }
-            .wg-contact-row .wg-remove-contact {
-                margin-top: 0;
-                justify-self: start;
+            .wg-contact-row {
+                grid-template-columns: 1.5rem minmax(0, 1fr) 2.1rem;
+                padding: .55rem .5rem;
+            }
+            .wg-contact-row > .wg-cell-name,
+            .wg-contact-row > .wg-cell-found {
+                grid-column: 2 / 3;
+            }
+            .wg-contact-row > .wg-cell-remove {
+                grid-column: 3;
+                grid-row: 1;
             }
         }
     </style>
@@ -361,7 +523,7 @@
 
             <p class="wg-note">
                 {{ translate('Phone_match_uses_last_10_digits') }}.
-                {{ translate('Contact_name_is_optional') }}.
+                {{ translate('Contact_name_is_required_and_auto_filled_from_provider_profile') }}.
             </p>
         </div>
     </div>
@@ -399,8 +561,25 @@
                                 {{ translate('Add_contact') }}
                             </button>
                         </div>
-                        <div id="wg-contacts-list" class="wg-contacts-list" aria-live="polite"></div>
-                        <p class="form-hint">{{ translate('Add_each_contact_with_phone_required_and_name_optional') }}</p>
+                        <div class="wg-contacts-table">
+                            <div class="wg-contacts-thead" aria-hidden="true">
+                                <span>#</span>
+                                <span>{{ translate('Phone_number') }} <span class="wg-required">*</span></span>
+                                <span>{{ translate('Name') }} <span class="wg-required">*</span></span>
+                                <span>{{ translate('Found_in') }}</span>
+                                <span></span>
+                            </div>
+                            <div id="wg-contacts-list" class="wg-contacts-list" aria-live="polite"></div>
+                        </div>
+                        <p class="form-hint">{{ translate('Enter_phone_first_provider_name_fills_automatically_otherwise_type_a_name') }}</p>
+                        <div class="wg-legend">
+                            <span class="wg-match--active"><i></i>{{ translate('Active_provider') }}</span>
+                            <span class="wg-match--off"><i></i>{{ translate('Provider_off_or_suspended') }}</span>
+                            <span class="wg-match--blacklisted"><i></i>{{ translate('Blacklisted_provider') }}</span>
+                            <span class="wg-match--onboarding"><i></i>{{ translate('Onboarding') }}</span>
+                            <span class="wg-match--denied"><i></i>{{ translate('Onboarding_denied') }}</span>
+                            <span class="wg-match--lead"><i></i>{{ translate('Lead') }}</span>
+                        </div>
                     </div>
 
                     <div class="modal-footer">
@@ -420,13 +599,23 @@
         (function () {
             const storeUrl = @json(route('admin.provider.whatsapp-match.groups.store'));
             const updateUrl = @json(route('admin.provider.whatsapp-match.groups.update'));
+            const providerLookupUrl = @json(route('admin.provider.whatsapp-match.groups.provider-lookup'));
             const labels = {
                 addTitle: @json(translate('Add_WhatsApp_group')),
                 editTitle: @json(translate('Edit_WhatsApp_group')),
                 save: @json(translate('Save_WhatsApp_group')),
-                nameOptional: @json(translate('Name_optional')),
+                name: @json(translate('Name')),
+                enterName: @json(translate('Enter_contact_name')),
+                checking: @json(translate('Checking_provider')),
+                notProvider: @json(translate('No_provider_has_this_number_as_primary_or_other_phone_are_you_sure_you_want_to_add_it')),
+                confirmUnmatched: @json(translate('These_numbers_are_not_linked_to_any_provider_as_primary_or_other_phone_add_them_anyway')),
+                openProfile: @json(translate('Open_in_new_tab')),
+                noName: @json(translate('No_name_on_record')),
                 phone: @json(translate('Phone_number')),
                 remove: @json(translate('Remove')),
+                cancel: @json(translate('Cancel')),
+                areYouSure: @json(translate('are_you_sure') . '?'),
+                confirmRemove: @json(translate('Remove_this_contact_from_the_WhatsApp_group')),
                 empty: @json(translate('No_contacts_yet_add_one_below')),
                 needPhone: @json(translate('Each_contact_needs_a_phone_number')),
             };
@@ -458,6 +647,32 @@
                     .replace(/'/g, '&#39;');
             }
 
+            function confirmRemoveContact(row) {
+                const phone = (row.querySelector('input[name$="[phone]"]')?.value || '').trim();
+                const name = (row.querySelector('.wg-name-input')?.value || '').trim()
+                    || (row.querySelector('.wg-name-link')?.textContent || '').trim();
+                const detail = [name, phone].filter(Boolean).join(' · ');
+                const text = labels.confirmRemove + (detail ? '\n\n' + detail : '');
+
+                if (typeof Swal === 'undefined') {
+                    return Promise.resolve(confirm(text));
+                }
+                return Swal.fire({
+                    title: labels.areYouSure,
+                    html: '<div>' + escapeHtml(labels.confirmRemove) + '</div>'
+                        + (detail ? '<div class="mt-2 fw-semibold">' + escapeHtml(detail) + '</div>' : ''),
+                    type: 'warning',
+                    icon: 'warning',
+                    showCancelButton: true,
+                    cancelButtonColor: 'var(--bs-secondary)',
+                    confirmButtonColor: 'var(--bs-danger)',
+                    cancelButtonText: labels.cancel,
+                    confirmButtonText: labels.remove,
+                    reverseButtons: true,
+                    focusCancel: true
+                }).then(result => !!(result && (result.value || result.isConfirmed)));
+            }
+
             function syncEmptyState() {
                 const hasRows = contactsList.querySelectorAll('.wg-contact-row').length > 0;
                 let empty = contactsList.querySelector('.wg-contacts-empty');
@@ -480,21 +695,9 @@
                 row.className = 'wg-contact-row';
                 row.dataset.contactRow = '1';
                 row.innerHTML = `
-                    <div class="wg-field">
-                        <label for="wg-contact-name-${index}">${escapeHtml(labels.nameOptional)}</label>
-                        <input
-                            type="text"
-                            class="form-control"
-                            id="wg-contact-name-${index}"
-                            name="contacts[${index}][name]"
-                            value="${escapeHtml(contact.name || '')}"
-                            maxlength="120"
-                            placeholder="${escapeHtml(labels.nameOptional)}"
-                            autocomplete="off"
-                        >
-                    </div>
-                    <div class="wg-field">
-                        <label for="wg-contact-phone-${index}">${escapeHtml(labels.phone)}</label>
+                    <div class="wg-cell-idx" aria-hidden="true"></div>
+                    <div class="wg-cell-phone">
+                        <label class="visually-hidden" for="wg-contact-phone-${index}">${escapeHtml(labels.phone)}</label>
                         <input
                             type="text"
                             class="form-control"
@@ -508,14 +711,223 @@
                             autocomplete="off"
                         >
                     </div>
-                    <button type="button" class="btn btn-outline-danger wg-remove-contact">${escapeHtml(labels.remove)}</button>
+                    <div class="wg-cell-name">
+                        <label class="visually-hidden" for="wg-contact-name-${index}">${escapeHtml(labels.name)}</label>
+                        <input
+                            type="text"
+                            class="form-control wg-name-input"
+                            id="wg-contact-name-${index}"
+                            name="contacts[${index}][name]"
+                            value="${escapeHtml(contact.name || '')}"
+                            required
+                            maxlength="120"
+                            placeholder="${escapeHtml(labels.enterName)}"
+                            autocomplete="off"
+                        >
+                        <a class="wg-name-link d-none" target="_blank" rel="noopener" title="${escapeHtml(labels.openProfile)}"></a>
+                    </div>
+                    <div class="wg-cell-found">
+                        <div class="wg-match-list"></div>
+                        <small class="wg-lookup-status"></small>
+                    </div>
+                    <div class="wg-cell-remove">
+                        <button type="button" class="wg-remove-contact" title="${escapeHtml(labels.remove)}" aria-label="${escapeHtml(labels.remove)}">&times;</button>
+                    </div>
                 `;
                 row.querySelector('.wg-remove-contact')?.addEventListener('click', () => {
-                    row.remove();
-                    syncEmptyState();
+                    const removeRow = () => {
+                        row.remove();
+                        syncEmptyState();
+                    };
+                    const hasData = [...row.querySelectorAll('input')].some(input => (input.value || '').trim() !== '');
+                    if (!hasData) {
+                        removeRow();
+                        return;
+                    }
+                    confirmRemoveContact(row).then(confirmed => {
+                        if (confirmed) removeRow();
+                    });
                 });
+
+                const phoneInput = row.querySelector('input[name$="[phone]"]');
+                const nameInput = row.querySelector('.wg-name-input');
+                row.dataset.manualName = contact.name || '';
+                row.dataset.initialPhone = last10(contact.phone || '');
+                row.dataset.lookupState = '';
+                // Remember which number a typed/saved name belongs to, so it is dropped when the number changes.
+                if (contact.name) {
+                    row.dataset.nameFor = row.dataset.initialPhone;
+                }
+                nameInput.addEventListener('input', () => {
+                    row.dataset.manualName = nameInput.value;
+                    row.dataset.nameFor = last10(phoneInput.value);
+                });
+
+                let debounce = null;
+                phoneInput.addEventListener('input', () => {
+                    clearTimeout(debounce);
+                    const phone = last10(phoneInput.value);
+                    if (!phone) {
+                        applyMatches(row, [], '');
+                        return;
+                    }
+                    row.dataset.lookupState = 'checking';
+                    row.classList.remove('wg-no-provider');
+                    setLookupStatus(row, labels.checking);
+                    debounce = setTimeout(() => resolveRow(row), 400);
+                });
+
                 contactsList.appendChild(row);
                 return row;
+            }
+
+            const matchCache = new Map();
+            const matchCategories = ['active', 'off', 'blacklisted', 'onboarding', 'denied', 'lead'];
+
+            function last10(value) {
+                const digits = String(value || '').replace(/\D+/g, '');
+                return digits.length >= 10 ? digits.slice(-10) : '';
+            }
+
+            function setLookupStatus(row, text, warning = false) {
+                const status = row.querySelector('.wg-lookup-status');
+                if (!status) return;
+                status.textContent = text || '';
+                status.classList.toggle('is-warning', !!warning && !!text);
+            }
+
+            function categoryOf(match) {
+                return matchCategories.includes(match?.category) ? match.category : 'lead';
+            }
+
+            function buildMatchChip(match, shownName) {
+                const chip = document.createElement(match.url ? 'a' : 'span');
+                chip.className = `wg-match wg-match--${categoryOf(match)}`;
+                chip.title = (match.name || labels.noName) + (match.url ? ' — ' + labels.openProfile : '');
+                if (match.url) {
+                    chip.href = match.url;
+                    chip.target = '_blank';
+                    chip.rel = 'noopener';
+                }
+                chip.append(document.createTextNode(match.label || ''));
+                if (match.name && match.name !== shownName) {
+                    const extra = document.createElement('span');
+                    extra.className = 'wg-match-extra';
+                    extra.textContent = '· ' + match.name;
+                    chip.append(extra);
+                }
+                return chip;
+            }
+
+            // Keep a name only if it was typed/saved for the number currently in the row; otherwise clear it
+            // (e.g. an old provider name autofilled for a previous number).
+            function restoreOwnName(row, nameInput) {
+                const phone = last10(row.querySelector('input[name$="[phone]"]')?.value);
+                const nameFor = row.dataset.nameFor;
+                const keep = nameFor !== undefined && (nameFor === phone || nameFor === '') && !!row.dataset.manualName;
+                if (!keep) {
+                    row.dataset.manualName = '';
+                    delete row.dataset.nameFor;
+                }
+                nameInput.value = keep ? row.dataset.manualName : '';
+            }
+
+            // state: 'found' (matches given), 'none' (looked up, nothing found), '' (nothing to show)
+            function applyMatches(row, matches, state) {
+                const nameInput = row.querySelector('.wg-name-input');
+                const nameLink = row.querySelector('.wg-name-link');
+                const list = row.querySelector('.wg-match-list');
+                if (!nameInput || !nameLink || !list) return;
+
+                const items = Array.isArray(matches) ? matches : [];
+                list.innerHTML = '';
+                nameLink.classList.add('d-none');
+                nameLink.className = 'wg-name-link d-none';
+                nameLink.removeAttribute('href');
+                row.dataset.lookupState = items.length > 0 ? 'found' : (state || '');
+                row.classList.toggle('wg-no-provider', row.dataset.lookupState === 'none');
+
+                if (items.length > 0) {
+                    const named = items.find(match => match.name);
+                    items.forEach(match => list.appendChild(buildMatchChip(match, named?.name)));
+                    if (named) {
+                        nameInput.value = named.name;
+                        nameInput.classList.add('d-none');
+                        nameLink.textContent = named.name;
+                        nameLink.classList.add(`wg-match--${categoryOf(named)}`);
+                        if (named.url) {
+                            nameLink.href = named.url;
+                            nameLink.title = labels.openProfile;
+                        } else {
+                            nameLink.removeAttribute('title');
+                        }
+                        nameLink.classList.remove('d-none');
+                    } else {
+                        nameInput.classList.remove('d-none');
+                        restoreOwnName(row, nameInput);
+                    }
+                    setLookupStatus(row, '');
+                    return;
+                }
+
+                nameInput.classList.remove('d-none');
+                restoreOwnName(row, nameInput);
+                setLookupStatus(row, state === 'none' ? labels.notProvider : '', state === 'none');
+            }
+
+            async function fetchMatches(phones) {
+                const missing = phones.filter(phone => !matchCache.has(phone));
+                if (missing.length > 0) {
+                    const params = new URLSearchParams();
+                    missing.forEach(phone => params.append('phones[]', phone));
+                    const response = await fetch(`${providerLookupUrl}?${params.toString()}`, {
+                        headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+                        credentials: 'same-origin',
+                    });
+                    if (!response.ok) throw new Error('lookup failed');
+                    const data = await response.json();
+                    const matches = data?.matches || {};
+                    missing.forEach(phone => matchCache.set(phone, matches[phone] || []));
+                }
+                const out = {};
+                phones.forEach(phone => { out[phone] = matchCache.get(phone) || []; });
+                return out;
+            }
+
+            async function resolveRows(targetRows) {
+                const byPhone = new Map();
+                targetRows.forEach(row => {
+                    const phone = last10(row.querySelector('input[name$="[phone]"]')?.value);
+                    row.dataset.lookupPhone = phone;
+                    if (phone) {
+                        byPhone.set(row, phone);
+                        row.dataset.lookupState = 'checking';
+                        row.classList.remove('wg-no-provider');
+                        setLookupStatus(row, labels.checking);
+                    }
+                });
+                if (byPhone.size === 0) return;
+
+                let found = {};
+                try {
+                    found = await fetchMatches([...new Set(byPhone.values())]);
+                } catch (e) {
+                    byPhone.forEach((_, row) => {
+                        row.dataset.lookupState = '';
+                        setLookupStatus(row, '');
+                    });
+                    return;
+                }
+
+                byPhone.forEach((phone, row) => {
+                    if (!row.isConnected || row.dataset.lookupPhone !== phone) return;
+                    const matches = found[phone] || [];
+                    applyMatches(row, matches, matches.length > 0 ? 'found' : 'none');
+                });
+            }
+
+            function resolveRow(row) {
+                return resolveRows([row]);
             }
 
             function setContacts(contacts) {
@@ -528,6 +940,7 @@
                     list.forEach(contact => addContactRow(contact || {}));
                 }
                 syncEmptyState();
+                resolveRows([...contactsList.querySelectorAll('.wg-contact-row')]);
             }
 
             function openCreate(seedContacts = null) {
@@ -567,8 +980,58 @@
                     }
                     alert(labels.needPhone);
                     contactsList.querySelector('input[name$="[phone]"]')?.focus();
+                    return;
                 }
+
+                // Already confirmed by the admin on the previous pass: let it through.
+                if (form.dataset.confirmed === '1') {
+                    delete form.dataset.confirmed;
+                    return;
+                }
+
+                event.preventDefault();
+                confirmUnmatchedThenSubmit();
             });
+
+            async function confirmUnmatchedThenSubmit() {
+                // Let the current submit event finish; browsers ignore requestSubmit() fired inside it.
+                await new Promise(resolve => setTimeout(resolve, 0));
+
+                const rowsNow = [...contactsList.querySelectorAll('.wg-contact-row')];
+
+                // Make sure every number has been checked (typing may still be debouncing).
+                const unchecked = rowsNow.filter(row => {
+                    const state = row.dataset.lookupState || '';
+                    return last10(row.querySelector('input[name$="[phone]"]')?.value) && (state === '' || state === 'checking');
+                });
+                if (unchecked.length > 0) {
+                    await resolveRows(unchecked);
+                }
+
+                // Only ask about numbers that are new or were changed in this session.
+                const unmatched = rowsNow.filter(row => {
+                    const phone = last10(row.querySelector('input[name$="[phone]"]')?.value);
+                    return phone && row.dataset.lookupState === 'none' && phone !== (row.dataset.initialPhone || '');
+                });
+
+                if (unmatched.length > 0) {
+                    const list = unmatched
+                        .map(row => '• ' + (row.querySelector('input[name$="[phone]"]')?.value || '').trim())
+                        .join('\n');
+                    if (!confirm(labels.confirmUnmatched + '\n\n' + list)) {
+                        unmatched[0].querySelector('input[name$="[phone]"]')?.focus();
+                        return;
+                    }
+                }
+
+                form.dataset.confirmed = '1';
+                if (typeof form.requestSubmit === 'function') {
+                    form.requestSubmit();
+                } else {
+                    form.dataset.confirmed = '';
+                    form.submit();
+                }
+            }
 
             document.querySelectorAll('.wg-edit-btn').forEach(btn => {
                 btn.addEventListener('click', () => {

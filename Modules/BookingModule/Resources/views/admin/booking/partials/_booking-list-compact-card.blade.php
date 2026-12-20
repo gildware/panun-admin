@@ -192,7 +192,8 @@
                         {{ Str::limit($booking->service_address?->contact_person_name, 30) }}
                     @endif
                     @if($booking->customer?->phone || $booking->service_address?->contact_person_number)
-                        , {{ $booking->customer ? $booking->customer->phone : $booking->service_address?->contact_person_number }}
+                        @php $compactCustomerPhone = $booking->customer ? $booking->customer->phone : $booking->service_address?->contact_person_number; @endphp
+                        , <span class="text-nowrap">{{ $compactCustomerPhone }}@include('adminmodule::partials._copy-phone-btn', ['phone' => $compactCustomerPhone])</span>
                     @endif
                 </span>
             </span>
@@ -210,12 +211,12 @@
                     @if(isset($booking->provider))
                         <a href="{{ route('admin.provider.details', [$booking->provider_id, 'web_page' => 'overview']) }}">
                             {{ $booking->provider->company_name }}
-                        </a>@if($booking->provider->company_phone), {{ $booking->provider->company_phone }}@endif
+                        </a>@if($booking->provider->company_phone), <span class="text-nowrap">{{ $booking->provider->company_phone }}@include('adminmodule::partials._copy-phone-btn', ['phone' => $booking->provider->company_phone])</span>@endif
                     @elseif($isCancelledByProviderList && $booking->providerCancelledByProvider)
                         <span class="text-warning">{{ $booking->isProviderRejectedPendingBooking() ? translate('Provider_rejected_request') : translate('Withdrawn_provider') }}</span>
                         <a href="{{ route('admin.provider.details', [$booking->provider_cancelled_by_provider_id, 'web_page' => 'overview']) }}">
                             {{ $booking->providerCancelledByProvider->company_name }}
-                        </a>@if($booking->providerCancelledByProvider->company_phone), {{ $booking->providerCancelledByProvider->company_phone }}@endif
+                        </a>@if($booking->providerCancelledByProvider->company_phone), <span class="text-nowrap">{{ $booking->providerCancelledByProvider->company_phone }}@include('adminmodule::partials._copy-phone-btn', ['phone' => $booking->providerCancelledByProvider->company_phone])</span>@endif
                     @else
                         <span class="badge badge-danger">{{ translate('unassigned') }}</span>
                     @endif
