@@ -4,7 +4,7 @@
 
     if ($provider) {
         $providerId = $provider->id;
-        $commission = $provider->commission_status == 1 ? $provider->commission_percentage : business_config('default_commission', 'business_information')->live_values;
+        $commission = $provider->commission_status == 1 ? $provider->commission_percentage : (business_config('default_commission', 'business_information')?->live_values ?? 0);
 
         $subscriptionPackages = Modules\BusinessSettingsModule\Entities\SubscriptionPackage::with('subscriptionPackageFeature', 'subscriptionPackageLimit')
             ->OfStatus(1)->get();
@@ -18,7 +18,7 @@
             $today = \Carbon\Carbon::today()->subDay();
             $daysDifference = $endDate->diffInDays($today);
         }
-        $commissionStatus = (int)((business_config('provider_commision', 'provider_config'))->live_values);
+        $commissionStatus = (int)(business_config('provider_commision', 'provider_config')?->live_values ?? 0);
     }
 @endphp
 

@@ -5028,9 +5028,12 @@ if (!function_exists('aggregate_provider_booking_settlement_net_for_completed_jo
      * Repeat rows are grouped by parent so parent receipts are not multiplied. Loss-making (scaled) parents use
      * {@see get_booking_received_and_settlement()} on the parent so customer recovery updates match booking details.
      *
+     * Also returns the commission split on the same basis: commission the company kept out of customer cash it
+     * received, commission the provider must remit (cash was with the provider), and provider money the company holds.
+     *
      * @param  iterable<int, Booking>  $oneTimeBookings
      * @param  iterable<int, BookingRepeat>  $repeats
-     * @return array{settlement_net: float, customer_refund_due_total: float}
+     * @return array{settlement_net: float, customer_refund_due_total: float, commission_settlement_total: float, commission_from_company_receipts_total: float, commission_due_from_provider_total: float, company_holds_for_provider_total: float}
      */
     function aggregate_provider_booking_settlement_net_for_completed_jobs(iterable $oneTimeBookings, iterable $repeats): array
     {
@@ -5039,6 +5042,22 @@ if (!function_exists('aggregate_provider_booking_settlement_net_for_completed_jo
 
         $net = 0.0;
         $customerRefundDue = 0.0;
+        $commissionTotal = 0.0;
+        $commissionFromCompanyReceipts = 0.0;
+        $commissionDueFromProvider = 0.0;
+        $companyHoldsForProvider = 0.0;
+
+        $addCommissionSplit = function (float $commission, float $companyReceived, float $payToProvider, float $providerOwes) use (
+            &$commissionTotal,
+            &$commissionFromCompanyReceipts,
+            &$commissionDueFromProvider,
+            &$companyHoldsForProvider
+        ): void {
+            $commissionTotal += $commission;
+            $commissionFromCompanyReceipts += min(max(0.0, $companyReceived), max(0.0, $commission));
+            $commissionDueFromProvider += $providerOwes;
+            $companyHoldsForProvider += $payToProvider;
+        };
 
         foreach ($oneTimeCol as $b) {
             if (! $b instanceof Booking) {
@@ -5047,6 +5066,12 @@ if (!function_exists('aggregate_provider_booking_settlement_net_for_completed_jo
             $settled = get_booking_received_and_settlement($b);
             $net += (float) ($settled['pay_to_provider'] ?? 0) - (float) ($settled['provider_owes_company'] ?? 0);
             $customerRefundDue += provider_payment_tab_customer_refund_hint_for_main_booking($b);
+            $addCommissionSplit(
+                (float) ($settled['company_share'] ?? 0),
+                (float) ($settled['amount_received_by_company'] ?? 0),
+                (float) ($settled['pay_to_provider'] ?? 0),
+                (float) ($settled['provider_owes_company'] ?? 0)
+            );
         }
 
         foreach ($repeatsCol->groupBy('booking_id') as $_parentId => $group) {
@@ -5058,6 +5083,8 @@ if (!function_exists('aggregate_provider_booking_settlement_net_for_completed_jo
             if (! $main instanceof Booking) {
                 continue;
             }
+            $groupCommission = 0.0;
+            $groupCompanyReceived = 0.0;
             if (booking_should_zero_net_revenue_settlement_display($main)) {
                 $legs = ['pay_to_provider' => 0.0, 'provider_owes_company' => 0.0];
             } elseif (trim((string) ($main->settlement_outcome ?? '')) === BookingFinancialSettlementService::OUTCOME_SCALED_TO_PAYMENTS) {
@@ -5070,6 +5097,8 @@ if (!function_exists('aggregate_provider_booking_settlement_net_for_completed_jo
                     'pay_to_provider' => (float) ($settled['pay_to_provider'] ?? 0),
                     'provider_owes_company' => (float) ($settled['provider_owes_company'] ?? 0),
                 ];
+                $groupCommission = (float) ($settled['company_share'] ?? 0);
+                $groupCompanyReceived = (float) ($settled['amount_received_by_company'] ?? 0);
             } else {
                 $receipts = provider_payment_tab_receipts_for_main_booking($main);
                 $totalCommission = 0.0;
@@ -5086,8 +5115,16 @@ if (!function_exists('aggregate_provider_booking_settlement_net_for_completed_jo
                     $receipts['provider'],
                     $totalCommission
                 );
+                $groupCommission = $totalCommission;
+                $groupCompanyReceived = (float) $receipts['company'];
             }
             $net += (float) $legs['pay_to_provider'] - (float) $legs['provider_owes_company'];
+            $addCommissionSplit(
+                $groupCommission,
+                $groupCompanyReceived,
+                (float) $legs['pay_to_provider'],
+                (float) $legs['provider_owes_company']
+            );
 
             $customerRefundDue += provider_payment_tab_customer_refund_hint_for_main_booking($main);
         }
@@ -5095,6 +5132,10 @@ if (!function_exists('aggregate_provider_booking_settlement_net_for_completed_jo
         return [
             'settlement_net' => round($net, 2),
             'customer_refund_due_total' => round($customerRefundDue, 2),
+            'commission_settlement_total' => round($commissionTotal, 2),
+            'commission_from_company_receipts_total' => round($commissionFromCompanyReceipts, 2),
+            'commission_due_from_provider_total' => round($commissionDueFromProvider, 2),
+            'company_holds_for_provider_total' => round($companyHoldsForProvider, 2),
         ];
     }
 }
@@ -5237,6 +5278,54 @@ if (!function_exists('provider_payment_ledger_context')) {
             'balance_remaining_to_pay_to_provider' => round(max(0.0, $netAfter), 2),
             'provider_account_payable' => $payable,
             'provider_account_receivable' => $receivable,
+        ];
+    }
+}
+
+if (!function_exists('provider_payment_commission_breakdown')) {
+    /**
+     * Commission widget group for the provider payment tab: where the company commission came from and how the
+     * remaining commission reconciles with money the company holds for / paid to the provider (net balance).
+     *
+     * @param  array<string, float|int|string>  $settlementAggregate  {@see aggregate_provider_booking_settlement_net_for_completed_jobs()}
+     * @param  array{payout_out_total?: float|int|string, collect_in_total?: float|int|string}  $ledgerManualTotals
+     * @return array{
+     *     total_commission: float,
+     *     settlement_commission: float,
+     *     commission_adjustment: float,
+     *     from_customers_direct: float,
+     *     due_from_provider: float,
+     *     paid_by_provider: float,
+     *     pending_from_provider: float,
+     *     provider_advance: float,
+     *     not_collected: float,
+     *     company_holds_for_provider: float,
+     *     paid_to_provider: float,
+     *     net_owed_by_provider: float
+     * }
+     */
+    function provider_payment_commission_breakdown(float $totalCommission, array $settlementAggregate, array $ledgerManualTotals): array
+    {
+        $settlementCommission = round((float) ($settlementAggregate['commission_settlement_total'] ?? 0), 2);
+        $fromCustomers = round((float) ($settlementAggregate['commission_from_company_receipts_total'] ?? 0), 2);
+        $dueFromProvider = round((float) ($settlementAggregate['commission_due_from_provider_total'] ?? 0), 2);
+        $holdsForProvider = round((float) ($settlementAggregate['company_holds_for_provider_total'] ?? 0), 2);
+        $paidByProvider = round((float) ($ledgerManualTotals['collect_in_total'] ?? 0), 2);
+        $paidToProvider = round((float) ($ledgerManualTotals['payout_out_total'] ?? 0), 2);
+
+        return [
+            'total_commission' => round($totalCommission, 2),
+            'settlement_commission' => $settlementCommission,
+            'commission_adjustment' => round($totalCommission - $settlementCommission, 2),
+            'from_customers_direct' => $fromCustomers,
+            'due_from_provider' => $dueFromProvider,
+            'paid_by_provider' => $paidByProvider,
+            'pending_from_provider' => round(max(0.0, $dueFromProvider - $paidByProvider), 2),
+            'provider_advance' => round(max(0.0, $paidByProvider - $dueFromProvider), 2),
+            'not_collected' => round(max(0.0, $settlementCommission - $fromCustomers - $dueFromProvider), 2),
+            'company_holds_for_provider' => $holdsForProvider,
+            'paid_to_provider' => $paidToProvider,
+            'net_owed_by_provider' => round($dueFromProvider - $paidByProvider - $holdsForProvider + $paidToProvider, 2),
         ];
     }
 }

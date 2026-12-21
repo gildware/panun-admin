@@ -1284,7 +1284,7 @@ if (!function_exists('provider_warning_amount_calculate')) {
     function provider_warning_amount_calculate($payable, $receivable): bool|string
     {
         if ($payable > $receivable) {
-            $limit_amount = (business_config('max_cash_in_hand_limit_provider', 'provider_config'))->live_values ?? 0;
+            $limit_amount = business_config('max_cash_in_hand_limit_provider', 'provider_config')?->live_values ?? 0;
             $amount = $payable - $receivable;
 
             $percentage_80 = 0.8 * $limit_amount;
@@ -1352,7 +1352,7 @@ if (!function_exists('provider_warning_amount_calculate_for_provider')) {
             return false;
         }
 
-        $limitAmount = (float) ((business_config('max_cash_in_hand_limit_provider', 'provider_config'))->live_values ?? 0);
+        $limitAmount = (float) (business_config('max_cash_in_hand_limit_provider', 'provider_config')?->live_values ?? 0);
         if ($limitAmount <= 0.009) {
             return false;
         }
@@ -1380,7 +1380,7 @@ if (!function_exists('provider_apply_cash_limit_suspension_for_provider')) {
      */
     function provider_apply_cash_limit_suspension_for_provider(Provider|string|null $provider, bool $sendNotifications = true): void
     {
-        if (! (business_config('suspend_on_exceed_cash_limit_provider', 'provider_config'))->live_values) {
+        if (! (business_config('suspend_on_exceed_cash_limit_provider', 'provider_config')?->live_values ?? false)) {
             return;
         }
 
@@ -1401,7 +1401,7 @@ if (!function_exists('provider_apply_cash_limit_suspension_for_provider')) {
 
         $limitStatus = provider_warning_amount_calculate_for_provider($provider);
         $wasSuspended = (int) ($provider->is_suspended ?? 0) === 1;
-        $emailStatus = business_config('email_config_status', 'email_config')->live_values;
+        $emailStatus = business_config('email_config_status', 'email_config')?->live_values ?? false;
 
         if ($limitStatus === '100_percent') {
             if (! $wasSuspended) {

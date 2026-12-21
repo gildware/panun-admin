@@ -208,6 +208,137 @@
                         </div>
                     </div>
 
+                    {{-- Commission breakdown + net balance reconciliation --}}
+                    @php
+                        $cb = $commissionBreakdown ?? null;
+                    @endphp
+                    @if(is_array($cb))
+                        @php
+                            $cbNetOwed = (float) $cb['net_owed_by_provider'];
+                            $cbLedgerOwed = round($providerPayable - $providerReceivable, 2);
+                            $cbLedgerOutOfSync = abs($cbLedgerOwed - $cbNetOwed) > 0.009;
+                        @endphp
+                        <div class="row g-3 mb-30">
+                            <div class="col-12">
+                                <h4 class="mb-2">{{ translate('Commission_breakdown') }}</h4>
+                            </div>
+                            <div class="col-12 col-md-6 col-lg">
+                                <div class="statistics-card statistics-card__style2 h-100 pk-payment-widget-card border border-primary">
+                                    <button type="button" class="btn btn-link pk-payment-widget-info-btn position-absolute top-0 end-0 mt-1 me-1 text-muted" data-pk-popover-src="pk-pop-body-cb-total" data-pk-popover-title="{{ translate('Total_admin_commission') }}" aria-label="{{ translate('Payment_widget_info_aria') }}">
+                                        <i class="material-icons" style="font-size:20px;">info_outline</i>
+                                    </button>
+                                    <h3 class="pe-4">{{ translate('Total_admin_commission') }}</h3>
+                                    <h2 class="text-primary">{{ with_currency_symbol($cb['total_commission']) }}</h2>
+                                    @if(abs((float) $cb['commission_adjustment']) > 0.009)
+                                        <p class="small mb-0 mt-1 text-muted">{{ translate('Commission_after_loss_or_dispute_adjustments') }}: {{ with_currency_symbol($cb['settlement_commission']) }}</p>
+                                    @endif
+                                </div>
+                            </div>
+                            <div class="col-12 col-md-6 col-lg">
+                                <div class="statistics-card statistics-card__style2 h-100 pk-payment-widget-card border border-success">
+                                    <button type="button" class="btn btn-link pk-payment-widget-info-btn position-absolute top-0 end-0 mt-1 me-1 text-muted" data-pk-popover-src="pk-pop-body-cb-direct" data-pk-popover-title="{{ translate('Commission_taken_directly_from_customers') }}" aria-label="{{ translate('Payment_widget_info_aria') }}">
+                                        <i class="material-icons" style="font-size:20px;">info_outline</i>
+                                    </button>
+                                    <h3 class="pe-4">{{ translate('Commission_taken_directly_from_customers') }}</h3>
+                                    <h2 class="text-success">{{ with_currency_symbol($cb['from_customers_direct']) }}</h2>
+                                </div>
+                            </div>
+                            <div class="col-12 col-md-6 col-lg">
+                                <div class="statistics-card statistics-card__style2 h-100 pk-payment-widget-card border border-success">
+                                    <button type="button" class="btn btn-link pk-payment-widget-info-btn position-absolute top-0 end-0 mt-1 me-1 text-muted" data-pk-popover-src="pk-pop-body-cb-paid-by-provider" data-pk-popover-title="{{ translate('Commission_paid_by_provider') }}" aria-label="{{ translate('Payment_widget_info_aria') }}">
+                                        <i class="material-icons" style="font-size:20px;">info_outline</i>
+                                    </button>
+                                    <h3 class="pe-4">{{ translate('Commission_paid_by_provider') }}</h3>
+                                    <h2 class="text-success">{{ with_currency_symbol($cb['paid_by_provider']) }}</h2>
+                                    <p class="small mb-0 mt-1 text-muted">{{ translate('Commission_due_from_provider_on_bookings') }}: {{ with_currency_symbol($cb['due_from_provider']) }}</p>
+                                    @if((float) $cb['provider_advance'] > 0.009)
+                                        <p class="small mb-0 text-muted">{{ translate('Provider_paid_in_advance') }}: {{ with_currency_symbol($cb['provider_advance']) }}</p>
+                                    @endif
+                                </div>
+                            </div>
+                            <div class="col-12 col-md-6 col-lg">
+                                <div class="statistics-card statistics-card__style2 h-100 pk-payment-widget-card border border-warning">
+                                    <button type="button" class="btn btn-link pk-payment-widget-info-btn position-absolute top-0 end-0 mt-1 me-1 text-muted" data-pk-popover-src="pk-pop-body-cb-pending" data-pk-popover-title="{{ translate('Commission_pending_from_provider') }}" aria-label="{{ translate('Payment_widget_info_aria') }}">
+                                        <i class="material-icons" style="font-size:20px;">info_outline</i>
+                                    </button>
+                                    <h3 class="pe-4">{{ translate('Commission_pending_from_provider') }}</h3>
+                                    <h2 class="text-warning">{{ with_currency_symbol($cb['pending_from_provider']) }}</h2>
+                                </div>
+                            </div>
+                            @if((float) $cb['not_collected'] > 0.009)
+                                <div class="col-12 col-md-6 col-lg">
+                                    <div class="statistics-card statistics-card__style2 h-100 pk-payment-widget-card border border-danger">
+                                        <button type="button" class="btn btn-link pk-payment-widget-info-btn position-absolute top-0 end-0 mt-1 me-1 text-muted" data-pk-popover-src="pk-pop-body-cb-not-collected" data-pk-popover-title="{{ translate('Commission_not_collected') }}" aria-label="{{ translate('Payment_widget_info_aria') }}">
+                                            <i class="material-icons" style="font-size:20px;">info_outline</i>
+                                        </button>
+                                        <h3 class="pe-4">{{ translate('Commission_not_collected') }}</h3>
+                                        <h2 class="text-danger">{{ with_currency_symbol($cb['not_collected']) }}</h2>
+                                    </div>
+                                </div>
+                            @endif
+
+                            <div class="col-12">
+                                <div class="border rounded p-3 bg-light">
+                                    <h5 class="mb-3">{{ translate('How_net_balance_is_calculated') }}</h5>
+                                    <table class="table table-sm table-borderless mb-0" style="max-width: 640px;">
+                                        <tbody>
+                                            <tr>
+                                                <td>{{ translate('Commission_due_from_provider_on_bookings') }}</td>
+                                                <td class="text-end text-nowrap">{{ with_currency_symbol($cb['due_from_provider']) }}</td>
+                                            </tr>
+                                            <tr>
+                                                <td>− {{ translate('Commission_paid_by_provider') }}</td>
+                                                <td class="text-end text-nowrap">{{ with_currency_symbol($cb['paid_by_provider']) }}</td>
+                                            </tr>
+                                            <tr>
+                                                <td>− {{ translate('Provider_money_held_by_company') }}</td>
+                                                <td class="text-end text-nowrap">{{ with_currency_symbol($cb['company_holds_for_provider']) }}</td>
+                                            </tr>
+                                            <tr>
+                                                <td>+ {{ translate('Paid_to_provider_by_company') }}</td>
+                                                <td class="text-end text-nowrap">{{ with_currency_symbol($cb['paid_to_provider']) }}</td>
+                                            </tr>
+                                            <tr class="border-top fw-semibold">
+                                                <td>
+                                                    = {{ translate('Net_Balance') }}
+                                                    @if($cbNetOwed > 0.009)
+                                                        <span class="text-success">({{ translate('Provider_has_to_pay_to_company') }})</span>
+                                                    @elseif($cbNetOwed < -0.009)
+                                                        <span class="text-danger">({{ translate('Company_has_to_pay_to_provider') }})</span>
+                                                    @endif
+                                                </td>
+                                                <td class="text-end text-nowrap">{{ with_currency_symbol(abs($cbNetOwed)) }}</td>
+                                            </tr>
+                                        </tbody>
+                                    </table>
+                                    @if($cbLedgerOutOfSync)
+                                        <p class="small text-warning mb-0 mt-2">
+                                            {{ translate('Account_ledger_out_of_sync_warning') }}:
+                                            {{ with_currency_symbol(abs($cbLedgerOwed)) }}
+                                            @if($cbLedgerOwed > 0.009)({{ translate('Provider_has_to_pay_to_company') }})@elseif($cbLedgerOwed < -0.009)({{ translate('Company_has_to_pay_to_provider') }})@endif
+                                        </p>
+                                    @endif
+                                </div>
+                            </div>
+                        </div>
+
+                        <div id="pk-pop-body-cb-total" class="d-none" aria-hidden="true">
+                            <p class="small text-body mb-0">{{ translate('Commission_breakdown_total_hint') }}</p>
+                        </div>
+                        <div id="pk-pop-body-cb-direct" class="d-none" aria-hidden="true">
+                            <p class="small text-body mb-0">{{ translate('Commission_breakdown_direct_hint') }}</p>
+                        </div>
+                        <div id="pk-pop-body-cb-paid-by-provider" class="d-none" aria-hidden="true">
+                            <p class="small text-body mb-0">{{ translate('Commission_breakdown_paid_by_provider_hint') }}</p>
+                        </div>
+                        <div id="pk-pop-body-cb-pending" class="d-none" aria-hidden="true">
+                            <p class="small text-body mb-0">{{ translate('Commission_breakdown_pending_hint') }}</p>
+                        </div>
+                        <div id="pk-pop-body-cb-not-collected" class="d-none" aria-hidden="true">
+                            <p class="small text-body mb-0">{{ translate('Commission_breakdown_not_collected_hint') }}</p>
+                        </div>
+                    @endif
+
                     {{-- Withdraw summary --}}
                     <div class="row g-3 mb-30">
                         <div class="col-12 d-flex justify-content-between align-items-center flex-wrap gap-2">

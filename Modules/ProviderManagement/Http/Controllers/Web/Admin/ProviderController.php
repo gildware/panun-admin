@@ -2105,6 +2105,12 @@ class ProviderController extends Controller
                 (float) ($provider->owner->account->account_payable ?? 0),
             );
 
+            $commissionBreakdown = provider_payment_commission_breakdown(
+                (float) $totalCompanyCommission,
+                $bookingSettlementAggregate,
+                $ledgerManualTotals
+            );
+
             return view('providermanagement::admin.provider.detail.payment', compact(
                 'provider',
                 'webPage',
@@ -2133,7 +2139,8 @@ class ProviderController extends Controller
                 'disputedBookingsTotals',
                 'providerCompensatedToCustomersTotal',
                 'companyCompensatedToProviderTotal',
-                'paymentNetBalance'
+                'paymentNetBalance',
+                'commissionBreakdown'
             ));
         } elseif ($request->web_page == 'work_showcase') {
             $provider = $this->provider->with('owner')->find($id);
