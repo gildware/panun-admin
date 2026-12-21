@@ -250,7 +250,6 @@
                                     </button>
                                     <h3 class="pe-4">{{ translate('Commission_paid_by_provider') }}</h3>
                                     <h2 class="text-success">{{ with_currency_symbol($cb['paid_by_provider']) }}</h2>
-                                    <p class="small mb-0 mt-1 text-muted">{{ translate('Commission_due_from_provider_on_bookings') }}: {{ with_currency_symbol($cb['due_from_provider']) }}</p>
                                     @if((float) $cb['provider_advance'] > 0.009)
                                         <p class="small mb-0 text-muted">{{ translate('Provider_paid_in_advance') }}: {{ with_currency_symbol($cb['provider_advance']) }}</p>
                                     @endif
@@ -280,15 +279,48 @@
                             <div class="col-12">
                                 <div class="border rounded p-3 bg-light">
                                     <h5 class="mb-3">{{ translate('How_net_balance_is_calculated') }}</h5>
+                                    @php
+                                        $cbPendingSigned = round((float) $cb['due_from_provider'] - (float) $cb['paid_by_provider'], 2);
+                                    @endphp
                                     <table class="table table-sm table-borderless mb-0" style="max-width: 640px;">
                                         <tbody>
                                             <tr>
-                                                <td>{{ translate('Commission_due_from_provider_on_bookings') }}</td>
-                                                <td class="text-end text-nowrap">{{ with_currency_symbol($cb['due_from_provider']) }}</td>
+                                                <td colspan="2" class="text-muted small fw-semibold pt-0">{{ translate('Step_1_commission') }}</td>
                                             </tr>
+                                            <tr>
+                                                <td>
+                                                    {{ translate('Total_admin_commission') }}
+                                                    @if(abs((float) $cb['commission_adjustment']) > 0.009)
+                                                        <span class="text-muted small">({{ translate('Commission_after_loss_or_dispute_adjustments') }})</span>
+                                                    @endif
+                                                </td>
+                                                <td class="text-end text-nowrap">{{ with_currency_symbol($cb['settlement_commission']) }}</td>
+                                            </tr>
+                                            <tr>
+                                                <td>− {{ translate('Commission_taken_directly_from_customers') }}</td>
+                                                <td class="text-end text-nowrap">{{ with_currency_symbol($cb['from_customers_direct']) }}</td>
+                                            </tr>
+                                            @if((float) $cb['not_collected'] > 0.009)
+                                                <tr>
+                                                    <td>− {{ translate('Commission_not_collected') }}</td>
+                                                    <td class="text-end text-nowrap">{{ with_currency_symbol($cb['not_collected']) }}</td>
+                                                </tr>
+                                            @endif
                                             <tr>
                                                 <td>− {{ translate('Commission_paid_by_provider') }}</td>
                                                 <td class="text-end text-nowrap">{{ with_currency_symbol($cb['paid_by_provider']) }}</td>
+                                            </tr>
+                                            <tr class="border-top fw-semibold">
+                                                <td>= {{ $cbPendingSigned >= 0 ? translate('Commission_pending_from_provider') : translate('Provider_paid_in_advance') }}</td>
+                                                <td class="text-end text-nowrap">{{ with_currency_symbol(abs($cbPendingSigned)) }}</td>
+                                            </tr>
+
+                                            <tr>
+                                                <td colspan="2" class="text-muted small fw-semibold pt-3">{{ translate('Step_2_settle_with_provider') }}</td>
+                                            </tr>
+                                            <tr>
+                                                <td>{{ $cbPendingSigned >= 0 ? translate('Commission_pending_from_provider') : '− ' . translate('Provider_paid_in_advance') }}</td>
+                                                <td class="text-end text-nowrap">{{ with_currency_symbol(abs($cbPendingSigned)) }}</td>
                                             </tr>
                                             <tr>
                                                 <td>− {{ translate('Provider_money_held_by_company') }}</td>
