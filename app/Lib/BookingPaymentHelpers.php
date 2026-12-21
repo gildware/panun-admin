@@ -5035,7 +5035,7 @@ if (!function_exists('aggregate_provider_booking_settlement_net_for_completed_jo
      * @param  iterable<int, BookingRepeat>  $repeats
      * @return array{settlement_net: float, customer_refund_due_total: float, commission_settlement_total: float, commission_from_company_receipts_total: float, commission_due_from_provider_total: float, company_holds_for_provider_total: float}
      */
-    function aggregate_provider_booking_settlement_net_for_completed_jobs(iterable $oneTimeBookings, iterable $repeats): array
+    function aggregate_provider_booking_settlement_net_for_completed_jobs(iterable $oneTimeBookings, iterable $repeats, ?array &$entries = null): array
     {
         $oneTimeCol = collect($oneTimeBookings);
         $repeatsCol = collect($repeats);
@@ -5047,16 +5047,35 @@ if (!function_exists('aggregate_provider_booking_settlement_net_for_completed_jo
         $commissionDueFromProvider = 0.0;
         $companyHoldsForProvider = 0.0;
 
-        $addCommissionSplit = function (float $commission, float $companyReceived, float $payToProvider, float $providerOwes) use (
+        // When $entries is an array, one row per booking (repeat visits grouped under their main booking) is appended
+        // with the exact figures that feed the totals below (used by the payment tab "View" breakdown modal).
+        $addCommissionSplit = function (float $commission, float $companyReceived, float $payToProvider, float $providerOwes, ?Booking $entryBooking = null, bool $isRepeatGroup = false) use (
             &$commissionTotal,
             &$commissionFromCompanyReceipts,
             &$commissionDueFromProvider,
-            &$companyHoldsForProvider
+            &$companyHoldsForProvider,
+            &$entries
         ): void {
+            $fromCustomer = min(max(0.0, $companyReceived), max(0.0, $commission));
             $commissionTotal += $commission;
-            $commissionFromCompanyReceipts += min(max(0.0, $companyReceived), max(0.0, $commission));
+            $commissionFromCompanyReceipts += $fromCustomer;
             $commissionDueFromProvider += $providerOwes;
             $companyHoldsForProvider += $payToProvider;
+
+            if (is_array($entries) && $entryBooking instanceof Booking) {
+                $when = $entryBooking->service_schedule ?? $entryBooking->created_at;
+                $entries[] = [
+                    'booking_id' => (string) $entryBooking->id,
+                    'readable_id' => (string) ($entryBooking->readable_id ?? $entryBooking->id),
+                    'is_repeat' => $isRepeatGroup,
+                    'date' => $when ? \Illuminate\Support\Carbon::parse($when)->toDateTimeString() : null,
+                    'commission' => round($commission, 2),
+                    'company_received' => round($companyReceived, 2),
+                    'from_customer' => round($fromCustomer, 2),
+                    'pay_to_provider' => round($payToProvider, 2),
+                    'provider_owes_company' => round($providerOwes, 2),
+                ];
+            }
         };
 
         foreach ($oneTimeCol as $b) {
@@ -5070,7 +5089,9 @@ if (!function_exists('aggregate_provider_booking_settlement_net_for_completed_jo
                 (float) ($settled['company_share'] ?? 0),
                 (float) ($settled['amount_received_by_company'] ?? 0),
                 (float) ($settled['pay_to_provider'] ?? 0),
-                (float) ($settled['provider_owes_company'] ?? 0)
+                (float) ($settled['provider_owes_company'] ?? 0),
+                $b,
+                false
             );
         }
 
@@ -5123,7 +5144,9 @@ if (!function_exists('aggregate_provider_booking_settlement_net_for_completed_jo
                 $groupCommission,
                 $groupCompanyReceived,
                 (float) $legs['pay_to_provider'],
-                (float) $legs['provider_owes_company']
+                (float) $legs['provider_owes_company'],
+                $main,
+                true
             );
 
             $customerRefundDue += provider_payment_tab_customer_refund_hint_for_main_booking($main);
@@ -5147,7 +5170,7 @@ if (!function_exists('aggregate_provider_booking_settlement_net_for_provider_id'
      *
      * @return array{settlement_net: float, customer_refund_due_total: float}
      */
-    function aggregate_provider_booking_settlement_net_for_provider_id(string $providerId): array
+    function aggregate_provider_booking_settlement_net_for_provider_id(string $providerId, ?array &$entries = null): array
     {
         $providerBookingIds = DB::table('bookings')->where('provider_id', $providerId)->pluck('id')->toArray();
         $bookingIdsWithRepeats = DB::table('booking_repeats')->whereNotNull('booking_id')->distinct()->pluck('booking_id')->toArray();
@@ -5175,7 +5198,7 @@ if (!function_exists('aggregate_provider_booking_settlement_net_for_provider_id'
             ? BookingRepeat::whereIn('id', $completedRepeatIds)->with('booking.extra_services')->get()
             : collect();
 
-        return aggregate_provider_booking_settlement_net_for_completed_jobs($oneTimeBookingsForRevenue, $repeatsForRevenue);
+        return aggregate_provider_booking_settlement_net_for_completed_jobs($oneTimeBookingsForRevenue, $repeatsForRevenue, $entries);
     }
 }
 

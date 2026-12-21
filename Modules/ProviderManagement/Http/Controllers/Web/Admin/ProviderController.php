@@ -2285,6 +2285,85 @@ class ProviderController extends Controller
     /**
      * Collect amount from provider (provider owes company). Records ledger IN and updates accounts.
      */
+    /**
+     * Entries behind the "How the net balance is calculated" figures on the payment tab (View modal).
+     * Totals are rebuilt from the same sources as {@see provider_payment_commission_breakdown()}.
+     */
+    public function paymentBalanceEntries(string $id, Request $request): JsonResponse
+    {
+        $this->authorize('provider_view');
+
+        $type = (string) $request->query('type', '');
+        if (!in_array($type, ['direct', 'held', 'paid_by_provider', 'paid_to_provider'], true)) {
+            return response()->json(['ok' => false, 'error' => 'invalid_type'], 422);
+        }
+
+        $provider = $this->provider->find($id);
+        if (!$provider) {
+            return response()->json(['ok' => false, 'error' => 'not_found'], 404);
+        }
+        $providerId = (string) $provider->id;
+
+        if ($type === 'direct' || $type === 'held') {
+            $entries = [];
+            aggregate_provider_booking_settlement_net_for_provider_id($providerId, $entries);
+
+            $rows = collect($entries)
+                ->filter(fn (array $e) => $type === 'direct' ? $e['from_customer'] > 0.009 : $e['pay_to_provider'] > 0.009)
+                ->sortByDesc('date')
+                ->values();
+            $amountKey = $type === 'direct' ? 'from_customer' : 'pay_to_provider';
+
+            return response()->json([
+                'ok' => true,
+                'kind' => 'bookings',
+                'type' => $type,
+                'total' => with_currency_symbol((float) $rows->sum($amountKey)),
+                'rows' => $rows->map(fn (array $e) => [
+                    'date' => $e['date'] ? Carbon::parse($e['date'])->format('d M Y') : '—',
+                    'readable_id' => $e['readable_id'],
+                    'booking_url' => route('admin.booking.details', [$e['booking_id']]),
+                    'is_repeat' => $e['is_repeat'],
+                    'commission' => with_currency_symbol($e['commission']),
+                    'received' => with_currency_symbol($e['company_received']),
+                    'amount' => with_currency_symbol($e[$amountKey]),
+                ])->all(),
+            ]);
+        }
+
+        $query = LedgerTransaction::query()
+            ->with(['booking:id,readable_id', 'creator'])
+            ->where('provider_id', $providerId);
+
+        if ($type === 'paid_by_provider') {
+            $query->where('type', LedgerTransaction::TYPE_IN)
+                ->where(function ($c) {
+                    $c->where('payment_method', 'collect_from_provider')->orWhereNull('booking_id');
+                });
+        } else {
+            $query->where('type', LedgerTransaction::TYPE_OUT)
+                ->where('reason', LedgerTransaction::REASON_PROVIDER_PAYOUT);
+        }
+
+        $ledgerRows = $query->orderByDesc('created_at')->get();
+
+        return response()->json([
+            'ok' => true,
+            'kind' => 'ledger',
+            'type' => $type,
+            'total' => with_currency_symbol((float) $ledgerRows->sum('amount')),
+            'rows' => $ledgerRows->map(fn (LedgerTransaction $e) => [
+                'date' => $e->created_at ? $e->created_at->format('d M Y') : '—',
+                'date_full' => $e->created_at ? $e->created_at->format('d M Y, h:i A') : '',
+                'method' => $e->formatPaymentMethodForDisplay(),
+                'transaction_id' => (string) ($e->transaction_id ?? '') !== '' ? (string) $e->transaction_id : '—',
+                'reference' => trim((string) ($e->reference_note ?? '')) !== '' ? trim((string) $e->reference_note) : '—',
+                'entry_by' => $e->resolvedEntryByLabel(),
+                'amount' => with_currency_symbol((float) $e->amount),
+            ])->all(),
+        ]);
+    }
+
     public function collectAmountFromProvider(string $id, Request $request): RedirectResponse
     {
         $this->authorize('provider_update');

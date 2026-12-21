@@ -12024,4 +12024,5 @@ _Message' => 'Customer notification for provider bid offer
   'Search_provider_or_type_number' => 'Search provider or type number',
   'Blocks app login' => 'Blocks app login',
   'Losses' => 'Losses',
+  'Repeat' => 'Repeat',
 );

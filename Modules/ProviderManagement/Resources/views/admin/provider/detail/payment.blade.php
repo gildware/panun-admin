@@ -7,7 +7,7 @@
         .pk-pay-panel {
             display: flex;
             flex-direction: column;
-            height: 100%;
+            min-height: 100%;
             border: 1px solid rgba(0, 0, 0, .09);
             border-radius: .5rem;
             background: #fff;
@@ -117,6 +117,58 @@
             letter-spacing: .03em;
             color: #6b7280;
         }
+        .pk-pay-view {
+            display: inline;
+            margin-inline-start: .375rem;
+            padding: 0 .375rem;
+            border: 1px solid rgba(13, 110, 253, .35);
+            border-radius: 999px;
+            background: transparent;
+            color: var(--bs-primary, #0d6efd);
+            font-size: .6875rem;
+            font-weight: 600;
+            line-height: 1.5;
+            text-transform: capitalize;
+            white-space: nowrap;
+            cursor: pointer;
+        }
+        .pk-pay-view:hover { background: var(--bs-primary, #0d6efd); color: #fff; }
+        .pk-balance-table { font-size: .8125rem; line-height: 1.35; }
+        .pk-balance-table > :not(caption) > * > * {
+            padding: .4rem .75rem !important;
+            border-bottom: 1px solid rgba(0, 0, 0, .06);
+            vertical-align: middle;
+        }
+        .pk-balance-table thead th {
+            position: sticky;
+            top: 0;
+            z-index: 1;
+            background: #f8fafc !important;
+            font-size: .6875rem;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: .03em;
+            color: #6b7280;
+            white-space: nowrap;
+        }
+        .pk-balance-table tbody tr:hover > * { background: rgba(13, 110, 253, .03); }
+        .pk-balance-table tfoot td {
+            background: rgba(13, 110, 253, .04) !important;
+            border-bottom: 0;
+            font-weight: 700;
+        }
+        .pk-balance-table .pk-bt-nowrap { white-space: nowrap; }
+        .pk-balance-table .pk-bt-ellipsis {
+            max-width: 11rem;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+        .pk-balance-table .pk-bt-muted { color: #6b7280; }
+        #pkBalanceEntriesModal .modal-dialog { max-width: min(760px, calc(100vw - 1.5rem)); }
+        #pkBalanceEntriesModal .modal-header { padding: .6rem 1rem; }
+        #pkBalanceEntriesModal .modal-title { font-size: .9375rem; font-weight: 600; }
+        #pkBalanceEntriesModal .modal-footer { padding: .4rem 1rem; }
         .pk-payment-widget-info-btn {
             z-index: 2;
             display: inline-flex !important;
@@ -312,7 +364,9 @@
                                                 <span class="pk-pay-row__value">{{ with_currency_symbol($cb['settlement_commission']) }}</span>
                                             </div>
                                             <div class="pk-pay-row">
-                                                <span class="pk-pay-row__label">− {{ translate('Commission_taken_directly_from_customers') }}</span>
+                                                <span class="pk-pay-row__label">− {{ translate('Commission_taken_directly_from_customers') }}
+                                                    <button type="button" class="pk-pay-view js-pk-balance-view" data-pk-balance-type="direct" data-pk-balance-title="{{ translate('Commission_taken_directly_from_customers') }}">{{ translate('view') }}</button>
+                                                </span>
                                                 <span class="pk-pay-row__value">{{ with_currency_symbol($cb['from_customers_direct']) }}</span>
                                             </div>
                                             @if((float) $cb['not_collected'] > 0.009)
@@ -322,7 +376,9 @@
                                                 </div>
                                             @endif
                                             <div class="pk-pay-row">
-                                                <span class="pk-pay-row__label">− {{ translate('Commission_paid_by_provider') }}</span>
+                                                <span class="pk-pay-row__label">− {{ translate('Commission_paid_by_provider') }}
+                                                    <button type="button" class="pk-pay-view js-pk-balance-view" data-pk-balance-type="paid_by_provider" data-pk-balance-title="{{ translate('Commission_paid_by_provider') }}">{{ translate('view') }}</button>
+                                                </span>
                                                 <span class="pk-pay-row__value">{{ with_currency_symbol($cb['paid_by_provider']) }}</span>
                                             </div>
                                             <div class="pk-pay-row pk-pay-row--total">
@@ -337,11 +393,15 @@
                                                 <span class="pk-pay-row__value">{{ with_currency_symbol(abs($cbPendingSigned)) }}</span>
                                             </div>
                                             <div class="pk-pay-row">
-                                                <span class="pk-pay-row__label">− {{ translate('Provider_money_held_by_company') }}</span>
+                                                <span class="pk-pay-row__label">− {{ translate('Provider_money_held_by_company') }}
+                                                    <button type="button" class="pk-pay-view js-pk-balance-view" data-pk-balance-type="held" data-pk-balance-title="{{ translate('Provider_money_held_by_company') }}">{{ translate('view') }}</button>
+                                                </span>
                                                 <span class="pk-pay-row__value">{{ with_currency_symbol($cb['company_holds_for_provider']) }}</span>
                                             </div>
                                             <div class="pk-pay-row">
-                                                <span class="pk-pay-row__label">+ {{ translate('Paid_to_provider_by_company') }}</span>
+                                                <span class="pk-pay-row__label">+ {{ translate('Paid_to_provider_by_company') }}
+                                                    <button type="button" class="pk-pay-view js-pk-balance-view" data-pk-balance-type="paid_to_provider" data-pk-balance-title="{{ translate('Paid_to_provider_by_company') }}">{{ translate('view') }}</button>
+                                                </span>
                                                 <span class="pk-pay-row__value">{{ with_currency_symbol($cb['paid_to_provider']) }}</span>
                                             </div>
                                             <div class="pk-pay-row pk-pay-row--total">
@@ -1250,11 +1310,176 @@
             </div>
         </div>
     </div>
+
+    {{-- "How the net balance is calculated" → entries behind a figure --}}
+    <div class="modal fade" id="pkBalanceEntriesModal" tabindex="-1" aria-labelledby="pkBalanceEntriesModalTitle" aria-hidden="true">
+        <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+            <div class="modal-content">
+                <div class="modal-header py-2">
+                    <h5 class="modal-title" id="pkBalanceEntriesModalTitle"></h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ translate('close') }}"></button>
+                </div>
+                <div class="modal-body p-0">
+                    <div id="pkBalanceEntriesState" class="text-center text-muted small py-4">{{ translate('Loading') }}…</div>
+                    <div class="table-responsive d-none" id="pkBalanceEntriesTableWrap">
+                        <table class="table table-sm align-middle mb-0 pk-balance-table">
+                            <thead><tr id="pkBalanceEntriesHead"></tr></thead>
+                            <tbody id="pkBalanceEntriesBody"></tbody>
+                            <tfoot><tr class="fw-semibold" id="pkBalanceEntriesFoot"></tr></tfoot>
+                        </table>
+                    </div>
+                </div>
+                <div class="modal-footer py-2">
+                    <button type="button" class="btn btn--secondary btn-sm" data-bs-dismiss="modal">{{ translate('close') }}</button>
+                </div>
+            </div>
+        </div>
+    </div>
 @endsection
 
 @push('script')
     <script>
         "use strict";
+        (function () {
+            var modalEl = document.getElementById('pkBalanceEntriesModal');
+            if (!modalEl) return;
+            var url = @json(route('admin.provider.details.payment_balance_entries', $provider->id));
+            @php
+                $pkBalanceLabels = [
+                    'loading' => translate('Loading') . '…',
+                    'empty' => translate('No_data_found'),
+                    'error' => translate('something_went_wrong'),
+                    'date' => translate('Date'),
+                    'booking' => translate('Booking'),
+                    'commission' => translate('Commission'),
+                    'received' => translate('Received_by_company'),
+                    'amount' => translate('Amount'),
+                    'total' => translate('Total'),
+                    'method' => translate('payment_method'),
+                    'txn' => translate('Transaction_ID'),
+                    'reference' => translate('Reference'),
+                    'entry_by' => translate('Entry_by'),
+                    'repeat' => translate('Repeat'),
+                ];
+            @endphp
+            var L = @json($pkBalanceLabels);
+            var titleEl = document.getElementById('pkBalanceEntriesModalTitle');
+            var stateEl = document.getElementById('pkBalanceEntriesState');
+            var wrapEl = document.getElementById('pkBalanceEntriesTableWrap');
+            var headEl = document.getElementById('pkBalanceEntriesHead');
+            var bodyEl = document.getElementById('pkBalanceEntriesBody');
+            var footEl = document.getElementById('pkBalanceEntriesFoot');
+            var reqSeq = 0;
+
+            function cell(text, cls) {
+                var td = document.createElement('td');
+                if (cls) td.className = cls;
+                td.textContent = text == null ? '' : String(text);
+                return td;
+            }
+            function headCell(text, cls) {
+                var th = document.createElement('th');
+                th.className = 'text-nowrap ' + (cls || '');
+                th.textContent = text;
+                return th;
+            }
+            function showState(msg) {
+                wrapEl.classList.add('d-none');
+                stateEl.textContent = msg;
+                stateEl.classList.remove('d-none');
+            }
+            function render(data) {
+                headEl.innerHTML = '';
+                bodyEl.innerHTML = '';
+                footEl.innerHTML = '';
+                if (!data.rows || !data.rows.length) {
+                    showState(L.empty);
+                    return;
+                }
+                var cols;
+                if (data.kind === 'bookings') {
+                    var isDirect = data.type === 'direct';
+                    headEl.append(headCell(L.date), headCell(L.booking), headCell(L.commission, 'text-end'));
+                    if (isDirect) headEl.append(headCell(L.received, 'text-end'));
+                    headEl.append(headCell(L.amount, 'text-end'));
+                    cols = isDirect ? 5 : 4;
+                    data.rows.forEach(function (r) {
+                        var tr = document.createElement('tr');
+                        tr.appendChild(cell(r.date, 'pk-bt-nowrap'));
+                        var td = document.createElement('td');
+                        td.className = 'pk-bt-nowrap';
+                        var a = document.createElement('a');
+                        a.href = r.booking_url;
+                        a.target = '_blank';
+                        a.rel = 'noopener noreferrer';
+                        a.className = 'fw-semibold text-decoration-none';
+                        a.textContent = r.readable_id;
+                        td.appendChild(a);
+                        if (r.is_repeat) {
+                            var b = document.createElement('span');
+                            b.className = 'badge bg-light text-muted border ms-1';
+                            b.textContent = L.repeat;
+                            td.appendChild(b);
+                        }
+                        tr.appendChild(td);
+                        tr.appendChild(cell(r.commission, 'text-end pk-bt-nowrap'));
+                        if (isDirect) tr.appendChild(cell(r.received, 'text-end pk-bt-nowrap'));
+                        tr.appendChild(cell(r.amount, 'text-end pk-bt-nowrap fw-semibold'));
+                        bodyEl.appendChild(tr);
+                    });
+                } else {
+                    headEl.append(headCell(L.date), headCell(L.method), headCell(L.txn), headCell(L.reference), headCell(L.entry_by), headCell(L.amount, 'text-end'));
+                    cols = 6;
+                    data.rows.forEach(function (r) {
+                        var tr = document.createElement('tr');
+                        var dateTd = cell(r.date, 'pk-bt-nowrap');
+                        if (r.date_full) dateTd.title = r.date_full;
+                        tr.appendChild(dateTd);
+                        var methodTd = cell(r.method, 'pk-bt-ellipsis');
+                        methodTd.title = r.method;
+                        tr.appendChild(methodTd);
+                        tr.appendChild(cell(r.transaction_id, 'pk-bt-nowrap pk-bt-muted'));
+                        var refTd = cell(r.reference, 'pk-bt-ellipsis pk-bt-muted');
+                        refTd.title = r.reference;
+                        tr.appendChild(refTd);
+                        tr.appendChild(cell(r.entry_by, 'pk-bt-ellipsis'));
+                        tr.appendChild(cell(r.amount, 'text-end pk-bt-nowrap fw-semibold'));
+                        bodyEl.appendChild(tr);
+                    });
+                }
+                var totalLabel = cell(L.total, 'text-end');
+                totalLabel.colSpan = cols - 1;
+                footEl.appendChild(totalLabel);
+                footEl.appendChild(cell(data.total, 'text-end pk-bt-nowrap'));
+                stateEl.classList.add('d-none');
+                wrapEl.classList.remove('d-none');
+            }
+
+            document.addEventListener('click', function (e) {
+                var btn = e.target && e.target.closest ? e.target.closest('.js-pk-balance-view') : null;
+                if (!btn) return;
+                e.preventDefault();
+                var type = btn.getAttribute('data-pk-balance-type');
+                titleEl.textContent = btn.getAttribute('data-pk-balance-title') || '';
+                showState(L.loading);
+                bootstrap.Modal.getOrCreateInstance(modalEl).show();
+                var seq = ++reqSeq;
+                fetch(url + '?type=' + encodeURIComponent(type), {
+                    headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+                    credentials: 'same-origin'
+                }).then(function (res) {
+                    if (!res.ok) throw new Error('http_' + res.status);
+                    return res.json();
+                }).then(function (data) {
+                    if (seq !== reqSeq) return;
+                    if (!data || !data.ok) throw new Error('bad_payload');
+                    render(data);
+                }).catch(function () {
+                    if (seq !== reqSeq) return;
+                    showState(L.error);
+                });
+            });
+        })();
         (function () {
             var wrap = document.querySelector('.pk-payment-subtabs-wrap[data-pk-scroll-provider-id]');
             if (wrap) {
