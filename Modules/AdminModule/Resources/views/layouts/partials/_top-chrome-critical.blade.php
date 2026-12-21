@@ -67,6 +67,117 @@
     body:not(.top-chrome-auto-hide) #top-chrome-mode-toggle .top-chrome-mode-option--unpin { display: inline-flex !important; }
     body.top-chrome-auto-hide #top-chrome-mode-toggle .top-chrome-mode-option--pin { display: inline-flex !important; }
     body.top-chrome-auto-hide #top-chrome-mode-toggle .top-chrome-mode-option--unpin { display: none !important; }
+
+    /* Mobile hamburger menu (also often missing from stale CDN top-nav.css). */
+    #top-nav-mobile-toggle.top-nav-mobile-toggle {
+        display: none !important;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+        width: 2rem;
+        height: 2rem;
+        padding: 0;
+        border: 0 !important;
+        border-radius: 0.375rem;
+        background: rgba(255, 255, 255, 0.16) !important;
+        color: #ffffff !important;
+        cursor: pointer;
+        box-shadow: none !important;
+    }
+    #top-nav-mobile-toggle.top-nav-mobile-toggle:hover,
+    #top-nav-mobile-toggle.top-nav-mobile-toggle:focus-visible {
+        background: rgba(255, 255, 255, 0.28) !important;
+        outline: none;
+    }
+    #top-nav-mobile-toggle .material-icons {
+        font-size: 1.35rem;
+        line-height: 1;
+        color: #ffffff;
+    }
+    #top-nav-mobile-toggle .top-nav-mobile-toggle-icon--close { display: none !important; }
+    body.top-nav-mobile-open #top-nav-mobile-toggle .top-nav-mobile-toggle-icon--open { display: none !important; }
+    body.top-nav-mobile-open #top-nav-mobile-toggle .top-nav-mobile-toggle-icon--close { display: inline-flex !important; }
+
+    @media only screen and (max-width: 767px) {
+        body.nav-top { --top-chrome-nav-height: 0rem; }
+        body.nav-top.top-nav-mobile-open { overflow: hidden; }
+        body.nav-top #top-nav-mobile-toggle.top-nav-mobile-toggle { display: inline-flex !important; }
+        body.nav-top #top-chrome-mode-toggle { display: none !important; }
+
+        body.nav-top .top-nav-bar { display: none !important; }
+        body.nav-top.top-nav-mobile-open .top-nav-bar {
+            display: block !important;
+            position: fixed;
+            inset: 0;
+            z-index: 5;
+            width: 100%;
+            max-width: 100%;
+            padding: calc(var(--top-chrome-utility-height, 2.75rem) + var(--top-chrome-impersonation-height, 0rem) + 0.35rem) 0.65rem 1.25rem;
+            overflow-x: hidden;
+            overflow-y: auto;
+            background: #ffffff;
+            border-bottom: 0;
+            -webkit-overflow-scrolling: touch;
+        }
+        body.nav-top.top-nav-mobile-open .top-nav-shell,
+        body.nav-top.top-nav-mobile-open .top-nav-scroll,
+        body.nav-top.top-nav-mobile-open .top-nav-inner {
+            display: flex !important;
+            flex-direction: column;
+            align-items: stretch;
+            width: 100%;
+            max-width: 100%;
+            min-width: 0;
+            height: auto;
+            overflow: visible;
+            gap: 0.2rem;
+        }
+        body.nav-top.top-nav-mobile-open .top-nav-item,
+        body.nav-top.top-nav-mobile-open .top-nav-module-links,
+        body.nav-top.top-nav-mobile-open .top-nav-item--settings {
+            width: 100%;
+            margin: 0;
+            padding: 0;
+            border: 0;
+        }
+        body.nav-top.top-nav-mobile-open .top-nav-admin-divider {
+            width: 100%;
+            height: 1px;
+            margin: 0.35rem 0;
+        }
+        body.nav-top.top-nav-mobile-open .top-nav-trigger {
+            width: 100%;
+            min-height: 2.75rem;
+            justify-content: flex-start;
+            font-size: 0.95rem;
+            padding: 0.55rem 0.7rem;
+        }
+        body.nav-top.top-nav-mobile-open .top-nav-trigger .expand-more-icon { margin-left: auto; }
+        body.nav-top.top-nav-mobile-open .top-nav-dropdown,
+        body.nav-top.top-nav-mobile-open .top-nav-dropdown.is-positioned {
+            position: static !important;
+            top: auto !important;
+            left: auto !important;
+            right: auto !important;
+            min-width: 0 !important;
+            max-width: none;
+            max-height: none;
+            width: 100%;
+            margin: 0.15rem 0 0.35rem;
+            box-shadow: none;
+            border: 0;
+            border-radius: 0.5rem;
+            background: #f4f6fb;
+        }
+        body.nav-top.top-nav-mobile-open .top-nav-module-links {
+            display: flex;
+            flex-direction: column;
+            margin-left: 0;
+            background: transparent;
+            border: 0;
+            overflow: visible;
+        }
+    }
 </style>
 <script>
 (function () {
@@ -115,5 +226,66 @@
     } else {
         bind();
     }
+})();
+
+(function () {
+    var mobileQuery = window.matchMedia('(max-width: 767px)');
+    var docBound = false;
+
+    function setOpen(open) {
+        document.body.classList.toggle('top-nav-mobile-open', !!open);
+        var toggle = document.getElementById('top-nav-mobile-toggle');
+        if (toggle) {
+            toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+        }
+    }
+
+    function bindFallback() {
+        var toggle = document.getElementById('top-nav-mobile-toggle');
+        if (!toggle || toggle.dataset.mobileNavBound === '1') {
+            return;
+        }
+        toggle.dataset.mobileNavBound = '1';
+        toggle.addEventListener('click', function (event) {
+            event.preventDefault();
+            event.stopPropagation();
+            setOpen(!document.body.classList.contains('top-nav-mobile-open'));
+        });
+
+        if (docBound) {
+            return;
+        }
+        docBound = true;
+        document.addEventListener('click', function (event) {
+            if (!document.body.classList.contains('top-nav-mobile-open')) {
+                return;
+            }
+            if (!event.target.closest('.top-chrome')
+                || event.target.closest('.top-nav-dropdown a, .top-group-subnav a, a.top-nav-trigger')) {
+                setOpen(false);
+            }
+        });
+        document.addEventListener('keydown', function (event) {
+            if (event.key === 'Escape') {
+                setOpen(false);
+            }
+        });
+        if (typeof mobileQuery.addEventListener === 'function') {
+            mobileQuery.addEventListener('change', function () {
+                if (!mobileQuery.matches) {
+                    setOpen(false);
+                }
+            });
+        }
+    }
+
+    // Deferred past top-nav.js's own DOMContentLoaded bind so the full handler wins when it is current.
+    document.addEventListener('DOMContentLoaded', function () {
+        setTimeout(bindFallback, 0);
+    });
+    window.addEventListener('load', bindFallback);
+    document.addEventListener('admin:chrome-updated', function () {
+        setTimeout(bindFallback, 0);
+    });
 })();
 </script>
