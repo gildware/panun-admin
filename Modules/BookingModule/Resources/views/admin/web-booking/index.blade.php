@@ -105,7 +105,7 @@
                                                 @endif
                                             </td>
                                             <td>{{ $booking->name }}</td>
-                                            <td class="text-nowrap">{{ $booking->phone }}</td>
+                                            <td class="text-nowrap">{{ $booking->phone }}@include('adminmodule::partials._copy-phone-btn', ['phone' => $booking->phone])</td>
                                             <td>{{ $booking->service_category ?: '—' }}</td>
                                             <td>{{ $booking->area ?: '—' }}</td>
                                             <td>
