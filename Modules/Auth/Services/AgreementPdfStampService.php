@@ -78,6 +78,37 @@ class AgreementPdfStampService
             mkdir($dir, 0775, true);
         }
 
+        $info = @getimagesize($signatureAbsolutePath);
+        if (($info[2] ?? null) !== IMAGETYPE_PNG || ($info['bits'] ?? 0) !== 16) {
+            return $this->renderPdf($signatureAbsolutePath, $outputAbsolutePath, $info);
+        }
+
+        // FPDF rejects 16-bit PNGs. GD decodes them to 8-bit channels; keep the original upload intact.
+        if ($info[0] * $info[1] > 4096 * 4096) {
+            throw new \InvalidArgumentException('Signature image is too large to convert.');
+        }
+        $image = imagecreatefrompng($signatureAbsolutePath);
+        if ($image === false) {
+            throw new \RuntimeException('Unable to decode the signature PNG.');
+        }
+
+        $converted = $dir . '/agreement_8bit_' . bin2hex(random_bytes(16)) . '.png';
+        try {
+            imagesavealpha($image, true);
+            imageinterlace($image, false);
+            if (! imagepng($image, $converted)) {
+                throw new \RuntimeException('Unable to write the converted signature PNG.');
+            }
+            unset($image);
+
+            return $this->renderPdf($converted, $outputAbsolutePath, $info);
+        } finally {
+            @unlink($converted);
+        }
+    }
+
+    private function renderPdf(string $signatureAbsolutePath, string $outputAbsolutePath, array|false $info): string
+    {
         $pdf = new Fpdi();
         $pageCount = $pdf->setSourceFile($this->templatePath());
 
@@ -104,7 +135,7 @@ class AgreementPdfStampService
             $fitW = max(1.0, $boxW - ($insetX * 2));
             $fitH = max(1.0, $boxH - ($insetY * 2));
 
-            [$imgW, $imgH] = $this->fitImageSize($signatureAbsolutePath, $fitW, $fitH);
+            [$imgW, $imgH] = $this->fitImageSize($info, $fitW, $fitH);
             $x = $boxX + $insetX + (($fitW - $imgW) / 2);
             $y = $boxY + $insetY + (($fitH - $imgH) / 2);
 
@@ -185,9 +216,8 @@ class AgreementPdfStampService
     /**
      * @return array{0: float, 1: float}
      */
-    private function fitImageSize(string $imagePath, float $fitW, float $fitH): array
+    private function fitImageSize(array|false $info, float $fitW, float $fitH): array
     {
-        $info = @getimagesize($imagePath);
         if (! $info || empty($info[0]) || empty($info[1])) {
             return [$fitW, $fitH * 0.45];
         }
