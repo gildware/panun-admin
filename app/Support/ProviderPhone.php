@@ -75,6 +75,38 @@ final class ProviderPhone
     }
 
     /**
+     * True for an explicit foreign number: a leading "+", a non-Indian country code and 8-15 digits
+     * in total (E.164 allows at most 15). "+91..." is never foreign, so a malformed Indian number
+     * such as "+91919541851070" is not accepted through this path.
+     */
+    public static function isForeignNumber(?string $phone): bool
+    {
+        $phone = trim((string) $phone);
+        if ($phone === '' || $phone[0] !== '+') {
+            return false;
+        }
+        if (preg_match('/^\+[0-9\s\-\(\)]+$/', $phone) !== 1) {
+            return false;
+        }
+
+        $digits = self::digits($phone);
+
+        return strlen($digits) >= 8
+            && strlen($digits) <= 15
+            && ! str_starts_with($digits, '91')
+            && $digits[0] !== '0';
+    }
+
+    /**
+     * What a customer phone may be: a real Indian mobile in any accepted notation, or an
+     * explicit foreign number written with "+" and its country code.
+     */
+    public static function isAcceptableCustomerPhone(?string $phone): bool
+    {
+        return self::isValidMobile($phone) || self::isForeignNumber($phone);
+    }
+
+    /**
      * True when the value is already stored in the canonical "+91XXXXXXXXXX" form.
      */
     public static function isCanonical(?string $phone): bool

@@ -69,4 +69,42 @@ class ProviderPhoneTest extends TestCase
         $this->assertNull(ProviderPhone::last10('12345'));
         $this->assertNull(ProviderPhone::last10(null));
     }
+
+    #[DataProvider('acceptableCustomerPhones')]
+    public function test_acceptable_customer_phones(string $input): void
+    {
+        $this->assertTrue(ProviderPhone::isAcceptableCustomerPhone($input));
+    }
+
+    public static function acceptableCustomerPhones(): array
+    {
+        return [
+            'bare 10 digits' => ['9103926948'],
+            'with +91' => ['+919103926948'],
+            'with spaces' => ['+91 91039 26948'],
+            'kuwait' => ['+96555304740'],
+            'saudi' => ['+966573546544'],
+        ];
+    }
+
+    #[DataProvider('unacceptableCustomerPhones')]
+    public function test_unacceptable_customer_phones(string $input): void
+    {
+        $this->assertFalse(ProviderPhone::isAcceptableCustomerPhone($input));
+    }
+
+    public static function unacceptableCustomerPhones(): array
+    {
+        return [
+            'nine digits' => ['778081329'],
+            'starts with 5' => ['5678435899'],
+            'starts with 1' => ['1234987123'],
+            'doubled 91' => ['+91919541851070'],
+            'foreign without plus' => ['966573546544'],
+            'too short foreign' => ['+9651234'],
+            'too long foreign' => ['+9651234567890123'],
+            'letters' => ['+96abc5530'],
+            'empty' => [''],
+        ];
+    }
 }

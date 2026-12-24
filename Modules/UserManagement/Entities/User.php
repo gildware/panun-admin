@@ -257,6 +257,30 @@ class User extends Authenticatable
         };
     }
 
+    /**
+     * Customer phone format rule: a real Indian mobile (any accepted notation) or an explicit
+     * foreign number with "+" and country code. When $ignoreUserId is given, an unchanged stored
+     * number is let through so legacy accounts can still be edited without touching the phone.
+     */
+    public static function customerPhoneFormatRule(?string $ignoreUserId = null)
+    {
+        return function (string $attribute, mixed $value, \Closure $fail) use ($ignoreUserId) {
+            $value = trim((string) $value);
+            if ($value === '' || ProviderPhone::isAcceptableCustomerPhone($value)) {
+                return;
+            }
+
+            if ($ignoreUserId !== null && $ignoreUserId !== '') {
+                $own = static::withTrashed()->whereKey($ignoreUserId)->value('phone');
+                if ($own !== null && ProviderPhone::digits($own) === ProviderPhone::digits($value)) {
+                    return;
+                }
+            }
+
+            $fail(translate('Please enter a valid 10-digit Indian mobile number, or a foreign number starting with + and the country code.'));
+        };
+    }
+
     public static function findByContactPhone(string $phone): ?self
     {
         $trim = trim($phone);

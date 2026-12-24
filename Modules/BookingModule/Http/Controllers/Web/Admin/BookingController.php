@@ -682,6 +682,10 @@ class BookingController extends Controller
         $customer = User::findByContactPhoneScoped((string) $leadModel->phone_number, CUSTOMER_USER_TYPES);
 
         if (!$customer) {
+            if (! \App\Support\ProviderPhone::isAcceptableCustomerPhone((string) $leadModel->phone_number)) {
+                Toastr::error(translate('Please enter a valid 10-digit Indian mobile number, or a foreign number starting with + and the country code.'));
+                return redirect()->route('admin.lead.show', $leadModel->id);
+            }
             $defaultPassword = config('app.default_customer_password', '12345678');
             $customer = new User();
             $customer->first_name = $leadModel->name;
@@ -812,6 +816,10 @@ class BookingController extends Controller
 
         $customer = User::findByContactPhoneScoped((string) $wa->phone, CUSTOMER_USER_TYPES);
         if (!$customer) {
+            if (! \App\Support\ProviderPhone::isAcceptableCustomerPhone((string) $wa->phone)) {
+                Toastr::error(translate('Please enter a valid 10-digit Indian mobile number, or a foreign number starting with + and the country code.'));
+                return redirect()->route('admin.whatsapp.conversations.index', ['channel' => 'whatsapp', 'tab' => 'bookings']);
+            }
             $defaultPassword = config('app.default_customer_password', '12345678');
             $customer = new User();
             $name = trim((string) ($wa->name ?? ''));
