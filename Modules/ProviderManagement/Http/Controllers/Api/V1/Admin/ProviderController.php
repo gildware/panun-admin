@@ -388,7 +388,7 @@ class ProviderController extends Controller
                 'min:8',
                 User::uniquePhoneAmongUserTypesRule((string) $provider->user_id, PROVIDER_USER_TYPES),
             ],
-            'contact_person_email' => 'nullable|email|max:191|unique:users,email,' . $provider->user_id . ',id',
+            'contact_person_email' => 'nullable|email|max:191|unique:users,email,' . $provider->user_id . ',id,deleted_at,NULL',
 
             'password' => 'string|min:8',
             'confirm_password' => 'same:password',

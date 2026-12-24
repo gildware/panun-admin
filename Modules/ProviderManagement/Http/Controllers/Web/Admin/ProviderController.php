@@ -2800,7 +2800,7 @@ class ProviderController extends Controller
                 'nullable',
                 'email',
                 'max:191',
-                Rule::unique('users', 'email')->ignore($provider->user_id),
+                Rule::unique('users', 'email')->ignore($provider->user_id)->whereNull('deleted_at'),
             ],
 
             'company_name' => 'exclude_if:provider_type,individual|required_if:provider_type,company|string|max:191',

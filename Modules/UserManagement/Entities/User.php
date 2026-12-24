@@ -216,8 +216,9 @@ class User extends Authenticatable
     public static function uniquePhoneAmongUserTypesRule(?string $ignoreUserId, array $userTypes)
     {
         // One closure rule (usable as a single element of a rules array). It rejects the exact
-        // same stored value (including soft-deleted rows, as before) and the same number written
-        // differently (+91XXXXXXXXXX vs 91XXXXXXXXXX vs XXXXXXXXXX).
+        // same stored value and the same number written differently (+91XXXXXXXXXX vs
+        // 91XXXXXXXXXX vs XXXXXXXXXX). Soft-deleted accounts never block, matching the DB
+        // unique keys and registration.
         return function (string $attribute, mixed $value, \Closure $fail) use ($ignoreUserId, $userTypes) {
             $value = trim((string) $value);
             if ($value === '') {
@@ -226,7 +227,7 @@ class User extends Authenticatable
 
             $hasIgnore = $ignoreUserId !== null && $ignoreUserId !== '';
 
-            $exact = static::withTrashed()->whereIn('user_type', $userTypes)->where('phone', $value);
+            $exact = static::query()->whereIn('user_type', $userTypes)->where('phone', $value);
             if ($hasIgnore) {
                 $exact->where('id', '!=', $ignoreUserId);
             }
