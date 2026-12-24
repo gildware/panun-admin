@@ -515,7 +515,9 @@ class ProviderController extends Controller
 
         $owner = $this->user->where('id', $request->user()->id)->first();
         $newPhone = trim((string) $request->contact_person_phone);
-        if (User::normalizeContactPhoneDigits((string) $owner->phone) !== User::normalizeContactPhoneDigits($newPhone)) {
+        $ownerPhoneKey = \App\Support\ProviderPhone::last10((string) $owner->phone) ?? User::normalizeContactPhoneDigits((string) $owner->phone);
+        $newPhoneKey = \App\Support\ProviderPhone::last10($newPhone) ?? User::normalizeContactPhoneDigits($newPhone);
+        if ($ownerPhoneKey !== $newPhoneKey) {
             $cacheKey = ProviderAccountController::phoneChangeVerifiedCacheKey((string) $request->user()->id, $newPhone);
             if (! Cache::get($cacheKey)) {
                 return response()->json(response_formatter(DEFAULT_400, null, [[

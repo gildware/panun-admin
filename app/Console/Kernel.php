@@ -19,6 +19,8 @@ class Kernel extends ConsoleKernel
         $schedule->command('notifications:send-booking-reminders')->everyFiveMinutes();
         $schedule->command('notifications:send-lead-followup-reminders')->everyFiveMinutes();
         $schedule->command('bookings:record-followup-misses')->everyFiveMinutes();
+        // Read-only check; logs a warning when provider phones drift (wrong format / duplicates).
+        $schedule->command('providers:audit-phones')->weeklyOn(1, '09:00');
         // Home-bundle cache is manual-rebuild only (admin Reset home cache).
         // Do not schedule customer:home-cache:warm — Hostinger keeps last build forever.
     }

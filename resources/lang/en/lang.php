@@ -12025,4 +12025,5 @@ _Message' => 'Customer notification for provider bid offer
   'Blocks app login' => 'Blocks app login',
   'Losses' => 'Losses',
   'Repeat' => 'Repeat',
+  'Please enter a valid 10-digit Indian mobile number.' => 'Please enter a valid 10-digit Indian mobile number.',
 );

@@ -2,6 +2,7 @@
 
 namespace Modules\ProviderManagement\Entities;
 
+use App\Support\ProviderPhone;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -415,6 +416,20 @@ class Provider extends Model
     public static function boot()
     {
         parent::boot();
+
+        // Always store provider phones as "+91XXXXXXXXXX", whichever code path saves them.
+        self::saving(function ($model) {
+            foreach (['contact_person_phone', 'company_phone'] as $column) {
+                $value = $model->getAttribute($column);
+                if ($value === null || $value === '') {
+                    continue;
+                }
+                $canonical = ProviderPhone::canonical((string) $value);
+                if ($canonical !== null) {
+                    $model->setAttribute($column, $canonical);
+                }
+            }
+        });
 
         self::creating(function ($model) {
             // ... code here

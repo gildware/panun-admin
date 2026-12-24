@@ -2,6 +2,7 @@
 
 namespace Modules\UserManagement\Entities;
 
+use App\Support\ProviderPhone;
 use App\Traits\HasUuid;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -146,9 +147,14 @@ class User extends Authenticatable
         $trim = trim($phone);
         $digits = preg_replace('/\D+/', '', $trim) ?? '';
 
+        // Provider-side lookups also match on the last 10 digits, so "+91XXXXXXXXXX"
+        // and "XXXXXXXXXX" are treated as the same number. Customers keep exact matching.
+        $matchLast10 = $userTypes !== [] && array_diff($userTypes, PROVIDER_USER_TYPES) === [];
+        $last10 = $matchLast10 ? ProviderPhone::last10($trim) : null;
+
         return static::query()
             ->whereIn('user_type', $userTypes)
-            ->where(function ($w) use ($trim, $digits) {
+            ->where(function ($w) use ($trim, $digits, $last10) {
                 if ($trim !== '') {
                     $w->where('phone', $trim);
                 }
@@ -157,6 +163,9 @@ class User extends Authenticatable
                 }
                 if ($digits !== '' && DB::connection()->getDriverName() === 'mysql') {
                     $w->orWhereRaw('REGEXP_REPLACE(COALESCE(phone, \'\'), \'[^0-9]\', \'\') = ?', [$digits]);
+                    if ($last10 !== null) {
+                        $w->orWhereRaw('RIGHT(REGEXP_REPLACE(COALESCE(phone, \'\'), \'[^0-9]\', \'\'), 10) = ?', [$last10]);
+                    }
                 }
             })
             ->first();
@@ -225,9 +234,13 @@ class User extends Authenticatable
     public static function providerContactUpdateErrors(string $phone, string $email, string $ignoreUserId): array
     {
         $errors = [];
-        $existingPhone = self::findByContactPhoneScoped($phone, PROVIDER_USER_TYPES);
-        if ($existingPhone && (string) $existingPhone->id !== (string) $ignoreUserId) {
-            $errors['contact_person_phone'] = translate('The contact person phone has already been taken.');
+        if (trim($phone) !== '' && ! ProviderPhone::isValidMobile($phone)) {
+            $errors['contact_person_phone'] = translate('Please enter a valid 10-digit Indian mobile number.');
+        } else {
+            $existingPhone = self::findByContactPhoneScoped($phone, PROVIDER_USER_TYPES);
+            if ($existingPhone && (string) $existingPhone->id !== (string) $ignoreUserId) {
+                $errors['contact_person_phone'] = translate('The contact person phone has already been taken.');
+            }
         }
 
         $email = Str::lower(trim($email));
@@ -247,7 +260,9 @@ class User extends Authenticatable
     {
         $errors = [];
 
-        if (self::findByContactPhoneScoped($phone, PROVIDER_USER_TYPES)) {
+        if (trim($phone) !== '' && ! ProviderPhone::isValidMobile($phone)) {
+            $errors['contact_person_phone'] = translate('Please enter a valid 10-digit Indian mobile number.');
+        } elseif (self::findByContactPhoneScoped($phone, PROVIDER_USER_TYPES)) {
             $errors['contact_person_phone'] = translate('The contact person phone has already been taken.');
         }
 
@@ -416,6 +431,16 @@ class User extends Authenticatable
     public static function boot()
     {
         parent::boot();
+
+        // Provider owners always store phone as "+91XXXXXXXXXX", whichever code path saves them.
+        self::saving(function ($model) {
+            if ($model->user_type === PROVIDER_USER_TYPES[0] && $model->phone !== null && $model->phone !== '') {
+                $canonical = ProviderPhone::canonical((string) $model->phone);
+                if ($canonical !== null) {
+                    $model->phone = $canonical;
+                }
+            }
+        });
 
         self::creating(function ($model) {
             $model->ref_code = generate_referer_code();
