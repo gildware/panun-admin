@@ -280,6 +280,11 @@
 
             document.querySelectorAll('form[data-once-submit]').forEach(function (form) {
                 form.addEventListener('submit', function (event) {
+                    // Never POST to the list page itself (action was not set by the modal trigger).
+                    if (!form.getAttribute('action')) {
+                        event.preventDefault();
+                        return;
+                    }
                     if (form.dataset.submitting === '1') {
                         event.preventDefault();
                         return;

@@ -12026,4 +12026,6 @@ _Message' => 'Customer notification for provider bid offer
   'Losses' => 'Losses',
   'Repeat' => 'Repeat',
   'Please enter a valid 10-digit Indian mobile number.' => 'Please enter a valid 10-digit Indian mobile number.',
+  'Lead_already_restored' => 'Lead already restored',
+  'Lead_not_found' => 'Lead not found',
 );
