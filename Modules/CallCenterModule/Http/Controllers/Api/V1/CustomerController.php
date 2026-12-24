@@ -109,7 +109,7 @@ class CustomerController extends Controller
 
         $validator = Validator::make($request->all(), [
             'name' => 'required|string|max:255',
-            'phone' => 'required|string|max:32',
+            'phone' => ['required', 'string', 'max:32', User::customerPhoneFormatRule()],
             'email' => 'nullable|email|max:255',
             'customer_type' => 'nullable|string|max:32',
             'tags' => 'nullable|array',
@@ -149,7 +149,7 @@ class CustomerController extends Controller
 
         $validator = Validator::make($request->all(), [
             'name' => 'nullable|string|max:255',
-            'phone' => 'nullable|string|max:32',
+            'phone' => ['nullable', 'string', 'max:32', User::customerPhoneFormatRule((string) $profile->user->id), User::uniquePhoneAmongUserTypesRule((string) $profile->user->id, CUSTOMER_USER_TYPES)],
             'email' => 'nullable|email|max:255',
             'customer_type' => 'nullable|string|max:32',
             'tags' => 'nullable|array',
