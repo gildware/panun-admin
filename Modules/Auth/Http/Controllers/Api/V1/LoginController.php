@@ -317,6 +317,8 @@ class LoginController extends Controller
                     ->orWhere('email', $request['email_or_phone']);
             })
             ->first();
+        // Same number typed in another notation (+91 / 91 / 10 digits).
+        $user ??= User::findByContactPhoneScoped((string) $request['email_or_phone'], CUSTOMER_USER_TYPES);
 
         if (!isset($user)) {
             return response()->json(response_formatter(AUTH_LOGIN_404), 404);

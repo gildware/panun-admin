@@ -300,6 +300,8 @@ class LoginController extends Controller
                     ->orWhere('email', $request['email_or_phone']);
             })
             ->first();
+        // Same number typed in another notation (+91 / 91 / 10 digits).
+        $user ??= User::findByContactPhoneScoped((string) $request['email_or_phone'], CUSTOMER_USER_TYPES);
 
         if (isset($user) && Hash::check($request['password'], $user['password'])) {
             if ($manualBlock = $this->resolveManualPerformanceBlockForCustomer($user)) {
