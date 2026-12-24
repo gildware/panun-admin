@@ -2,7 +2,7 @@
 
 /**
  * Production-grade AC Installation seed for dev DB.
- * DB_HOST=82.25.121.201 DB_DATABASE=u397782854_dev_pk_dec DB_USERNAME=... DB_PASSWORD=... \
+ * DB_HOST=<db-host> DB_DATABASE=u397782854_dev_pk_dec DB_USERNAME=... DB_PASSWORD=... \
  * php artisan tinker scripts/apply-ac-installation-dev.php
  */
 

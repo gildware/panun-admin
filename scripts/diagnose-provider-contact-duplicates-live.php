@@ -17,7 +17,7 @@ $dryRun = ! $fix || filter_var(env('PROVIDER_DUP_DRY_RUN', true), FILTER_VALIDAT
 
 $liveConfig = [
     'driver' => 'mysql',
-    'host' => env('IMPORT_DB_HOST', env('TARGET_DB_HOST', '82.25.121.201')),
+    'host' => env('IMPORT_DB_HOST', env('TARGET_DB_HOST')),
     'port' => env('IMPORT_DB_PORT', env('TARGET_DB_PORT', '3306')),
     'database' => env('IMPORT_DB_DATABASE', env('TARGET_DB_DATABASE', 'u397782854_live_pk_dec')),
     'username' => env('IMPORT_DB_USERNAME', env('TARGET_DB_USERNAME', 'u397782854_live_pk_usr')),

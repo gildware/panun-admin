@@ -3,7 +3,7 @@
 /**
  * Upload light + dark category icon pairs to R2 (prod prefix) and update live DB.
  *
- * DB_HOST=82.25.121.201 DB_DATABASE=u397782854_live_pk_dec \
+ * DB_HOST=<db-host> DB_DATABASE=u397782854_live_pk_dec \
  * DB_USERNAME=u397782854_live_pk_usr DB_PASSWORD='...' \
  * php artisan tinker scripts/upload-category-icons-live-themes.php
  */
@@ -35,7 +35,7 @@ StoragePathPrefix::resetCache();
 $liveConnection = 'live_category_upload';
 config(['database.connections.'.$liveConnection => [
     'driver' => 'mysql',
-    'host' => env('DB_HOST', '82.25.121.201'),
+    'host' => env('DB_HOST'),
     'port' => env('DB_PORT', '3306'),
     'database' => env('DB_DATABASE', 'u397782854_live_pk_dec'),
     'username' => env('DB_USERNAME', 'u397782854_live_pk_usr'),

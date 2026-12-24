@@ -3,7 +3,7 @@
 /**
  * Seed AC catalog content on dev DB (u397782854_dev_pk_dec).
  * Run:
- * DB_HOST=82.25.121.201 DB_DATABASE=u397782854_dev_pk_dec DB_USERNAME=u397782854_dev_pk_dec_usr DB_PASSWORD='...' \
+ * DB_HOST=<db-host> DB_DATABASE=u397782854_dev_pk_dec DB_USERNAME=u397782854_dev_pk_dec_usr DB_PASSWORD='...' \
  * php artisan tinker scripts/apply-ac-dev-content.php
  */
 

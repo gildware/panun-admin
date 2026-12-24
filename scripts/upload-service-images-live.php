@@ -36,7 +36,7 @@ StoragePathPrefix::resetCache();
 $liveConnection = 'live_service_upload';
 config(['database.connections.'.$liveConnection => [
     'driver' => 'mysql',
-    'host' => env('DB_HOST', '82.25.121.201'),
+    'host' => env('DB_HOST'),
     'port' => env('DB_PORT', '3306'),
     'database' => env('DB_DATABASE', 'u397782854_live_pk_dec'),
     'username' => env('DB_USERNAME', 'u397782854_live_pk_usr'),
