@@ -101,6 +101,15 @@ return [
         ],
     ],
     'deactivate_sub_slugs' => [],
+    // Appliance cleaning services moved here from Cleaning (see
+    // scripts/move-appliance-cleaning-to-home-appliances-live.php). They are not seeded from
+    // this catalog; this list only stops seed-home-appliances-live.php from deactivating them.
+    'moved_service_slugs' => [
+        'chimney-cleaning',
+        'fan-cleaning',
+        'fridge-cleaning',
+        'oven-microwave-cleaning',
+    ],
     'services' => [
         // Air Conditioners
         [

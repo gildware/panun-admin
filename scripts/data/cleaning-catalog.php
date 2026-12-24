@@ -38,9 +38,9 @@ return [
             'sort_order' => 2,
         ],
         [
-            'name' => 'Appliance & Utility Cleaning',
+            'name' => 'Utility Cleaning',
             'slug' => 'appliance-utility-cleaning',
-            'description' => 'Fan, fridge, oven, chimney, and water tank cleaning by trained professionals.',
+            'description' => 'Water tank cleaning by trained professionals. Appliance cleaning (fan, fridge, oven, chimney) now lives under Home Appliances.',
             'sort_order' => 3,
         ],
         [
@@ -184,47 +184,9 @@ return [
             ],
         ],
 
-        // Appliance & Utility Cleaning
-        [
-            'name' => 'Fan Cleaning',
-            'slug' => 'fan-cleaning',
-            'sub_category_slug' => 'appliance-utility-cleaning',
-            'base_price' => 50.0,
-            'variants' => [
-                cleaning_variant('table-pedestal-fan', 'Table / pedestal fan'),
-                cleaning_variant('ceiling-fan', 'Ceiling fan'),
-            ],
-        ],
-        [
-            'name' => 'Fridge Cleaning',
-            'slug' => 'fridge-cleaning',
-            'sub_category_slug' => 'appliance-utility-cleaning',
-            'base_price' => 50.0,
-            'variants' => [
-                cleaning_variant('standard', 'Standard'),
-                cleaning_variant('intense', 'Intense'),
-            ],
-        ],
-        [
-            'name' => 'Oven / Microwave Cleaning',
-            'slug' => 'oven-microwave-cleaning',
-            'sub_category_slug' => 'appliance-utility-cleaning',
-            'base_price' => 50.0,
-            'variants' => [
-                cleaning_variant('standard', 'Standard'),
-                cleaning_variant('intense', 'Intense'),
-            ],
-        ],
-        [
-            'name' => 'Chimney Cleaning',
-            'slug' => 'chimney-cleaning',
-            'sub_category_slug' => 'appliance-utility-cleaning',
-            'base_price' => 50.0,
-            'variants' => [
-                cleaning_variant('standard', 'Standard'),
-                cleaning_variant('intense', 'Intense'),
-            ],
-        ],
+        // Utility Cleaning
+        // Fan, Fridge, Oven / Microwave and Chimney Cleaning moved to Home Appliances
+        // (slugs: fan-cleaning, fridge-cleaning, oven-microwave-cleaning, chimney-cleaning).
         [
             'name' => 'Water Tank Cleaning',
             'slug' => 'water-tank-cleaning',

@@ -554,6 +554,12 @@ if ($onlySlugs === []) {
     if (! in_array('stabilizer-repair', $protectedSlugs, true)) {
         $protectedSlugs[] = 'stabilizer-repair';
     }
+    // Services moved into Home Appliances by scripts/move-appliance-cleaning-to-home-appliances-live.php.
+    // They keep their cleaning-catalog content, so protect them from the obsolete-service deactivation.
+    $protectedSlugs = array_values(array_unique(array_merge(
+        $protectedSlugs,
+        $catalog['moved_service_slugs'] ?? []
+    )));
 
     $oldServices = Service::on($liveConnection)->withoutGlobalScopes()
         ->where('category_id', $mainCategory->id)
