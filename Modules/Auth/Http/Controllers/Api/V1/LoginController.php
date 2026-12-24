@@ -635,7 +635,7 @@ class LoginController extends Controller
             'first_name' => 'required|string|max:255',
             'last_name' => 'required|string|max:255',
             'email' => 'nullable|email|max:255',
-            'phone' => 'required|max:15',
+            'phone' => ['required', 'max:15', User::customerPhoneFormatRule()],
             'referral_code' => 'nullable|string|max:50',
         ]);
 
