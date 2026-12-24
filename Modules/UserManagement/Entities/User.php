@@ -140,6 +140,23 @@ class User extends Authenticatable
      */
     public static function findByContactPhoneScoped(string $phone, array $userTypes): ?self
     {
+        $query = static::contactPhoneScopedQuery($phone, $userTypes);
+
+        return $query?->first();
+    }
+
+    /**
+     * Query behind {@see findByContactPhoneScoped}.
+     *
+     * Matches the exact value, the digits-only value, or the same Indian number in another
+     * notation ("+91XXXXXXXXXX" = "91XXXXXXXXXX" = "XXXXXXXXXX"). When several accounts match,
+     * the one whose stored digits are identical to the input is returned first, so existing
+     * lookups keep resolving to the same account as before.
+     *
+     * @param  list<string>  $userTypes
+     */
+    public static function contactPhoneScopedQuery(string $phone, array $userTypes): ?Builder
+    {
         if ($userTypes === []) {
             return null;
         }
@@ -147,28 +164,48 @@ class User extends Authenticatable
         $trim = trim($phone);
         $digits = preg_replace('/\D+/', '', $trim) ?? '';
 
-        // Provider-side lookups also match on the last 10 digits, so "+91XXXXXXXXXX"
-        // and "XXXXXXXXXX" are treated as the same number. Customers keep exact matching.
-        $matchLast10 = $userTypes !== [] && array_diff($userTypes, PROVIDER_USER_TYPES) === [];
-        $last10 = $matchLast10 ? ProviderPhone::last10($trim) : null;
+        $isProviderScope = array_diff($userTypes, PROVIDER_USER_TYPES) === [];
+        // Providers: any number with 10+ digits matches on its last 10 digits.
+        // Customers: only a recognisable Indian number (10 digits, 91/0/0091 prefix) matches this way,
+        // so foreign numbers are never merged with an Indian number by accident.
+        $key = $isProviderScope ? ProviderPhone::last10($trim) : ProviderPhone::nationalNumber($trim);
+        $isMysql = DB::connection()->getDriverName() === 'mysql';
+        $storedDigits = 'REGEXP_REPLACE(COALESCE(phone, \'\'), \'[^0-9]\', \'\')';
 
-        return static::query()
+        $query = static::query()
             ->whereIn('user_type', $userTypes)
-            ->where(function ($w) use ($trim, $digits, $last10) {
+            ->where(function ($w) use ($trim, $digits, $key, $isMysql, $isProviderScope, $storedDigits) {
                 if ($trim !== '') {
                     $w->where('phone', $trim);
                 }
                 if ($digits !== '' && $digits !== $trim) {
                     $w->orWhere('phone', $digits);
                 }
-                if ($digits !== '' && DB::connection()->getDriverName() === 'mysql') {
-                    $w->orWhereRaw('REGEXP_REPLACE(COALESCE(phone, \'\'), \'[^0-9]\', \'\') = ?', [$digits]);
-                    if ($last10 !== null) {
-                        $w->orWhereRaw('RIGHT(REGEXP_REPLACE(COALESCE(phone, \'\'), \'[^0-9]\', \'\'), 10) = ?', [$last10]);
+                if ($digits !== '' && $isMysql) {
+                    $w->orWhereRaw($storedDigits . ' = ?', [$digits]);
+                    if ($key !== null) {
+                        if ($isProviderScope) {
+                            $w->orWhereRaw('RIGHT(' . $storedDigits . ', 10) = ?', [$key]);
+                        } else {
+                            $w->orWhereRaw(
+                                'RIGHT(' . $storedDigits . ', 10) = ? AND ('
+                                . 'CHAR_LENGTH(' . $storedDigits . ') = 10'
+                                . ' OR (CHAR_LENGTH(' . $storedDigits . ') = 12 AND LEFT(' . $storedDigits . ', 2) = \'91\')'
+                                . ' OR (CHAR_LENGTH(' . $storedDigits . ') = 11 AND LEFT(' . $storedDigits . ', 1) = \'0\')'
+                                . ' OR (CHAR_LENGTH(' . $storedDigits . ') = 14 AND LEFT(' . $storedDigits . ', 4) = \'0091\'))',
+                                [$key]
+                            );
+                        }
                     }
                 }
-            })
-            ->first();
+            });
+
+        if ($digits !== '' && $isMysql) {
+            $query->orderByRaw('CASE WHEN ' . $storedDigits . ' = ? THEN 0 ELSE 1 END', [$digits])
+                ->orderBy('created_at');
+        }
+
+        return $query;
     }
 
     /**
@@ -178,13 +215,46 @@ class User extends Authenticatable
      */
     public static function uniquePhoneAmongUserTypesRule(?string $ignoreUserId, array $userTypes)
     {
-        $rule = Rule::unique('users', 'phone')->where(fn ($q) => $q->whereIn('user_type', $userTypes));
+        // One closure rule (usable as a single element of a rules array). It rejects the exact
+        // same stored value (including soft-deleted rows, as before) and the same number written
+        // differently (+91XXXXXXXXXX vs 91XXXXXXXXXX vs XXXXXXXXXX).
+        return function (string $attribute, mixed $value, \Closure $fail) use ($ignoreUserId, $userTypes) {
+            $value = trim((string) $value);
+            if ($value === '') {
+                return;
+            }
 
-        if ($ignoreUserId !== null && $ignoreUserId !== '') {
-            $rule = $rule->ignore($ignoreUserId);
-        }
+            $hasIgnore = $ignoreUserId !== null && $ignoreUserId !== '';
 
-        return $rule;
+            $exact = static::withTrashed()->whereIn('user_type', $userTypes)->where('phone', $value);
+            if ($hasIgnore) {
+                $exact->where('id', '!=', $ignoreUserId);
+            }
+            if ($exact->exists()) {
+                $fail(translate('The phone has already been taken.'));
+
+                return;
+            }
+
+            $query = static::contactPhoneScopedQuery($value, $userTypes);
+            if ($query === null) {
+                return;
+            }
+
+            if ($hasIgnore) {
+                // Re-saving an account with its own unchanged number must never be blocked.
+                $own = static::query()->whereKey($ignoreUserId)->value('phone');
+                $ownDigits = preg_replace('/\D+/', '', (string) $own) ?? '';
+                if ($ownDigits !== '' && $ownDigits === (preg_replace('/\D+/', '', $value) ?? '')) {
+                    return;
+                }
+                $query->where('id', '!=', $ignoreUserId);
+            }
+
+            if ($query->reorder()->exists()) {
+                $fail(translate('The phone has already been taken.'));
+            }
+        };
     }
 
     public static function findByContactPhone(string $phone): ?self
@@ -439,6 +509,15 @@ class User extends Authenticatable
                 if ($canonical !== null) {
                     $model->phone = $canonical;
                 }
+            }
+
+            // Customers: new accounts and changed numbers are stored as "+91XXXXXXXXXX". Existing
+            // rows are not rewritten just because some other field was saved.
+            if ($model->user_type === CUSTOMER_USER_TYPES[0]
+                && $model->phone !== null && $model->phone !== ''
+                && (! $model->exists || $model->isDirty('phone'))
+                && ProviderPhone::isValidMobile((string) $model->phone)) {
+                $model->phone = ProviderPhone::canonical((string) $model->phone);
             }
         });
 
