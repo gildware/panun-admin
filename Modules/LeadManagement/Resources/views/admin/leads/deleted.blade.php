@@ -230,7 +230,8 @@
 
 @push('script')
     <script>
-        document.addEventListener('DOMContentLoaded', function () {
+        (function () {
+            function initDeletedLeadsPage() {
             document.querySelectorAll('.lead-table-row').forEach(function (row) {
                 row.addEventListener('click', function (event) {
                     if (event.target.closest('a, button, input, select, textarea, label')) {
@@ -247,7 +248,7 @@
                 var modal = document.getElementById(id);
                 if (!modal) return;
                 modal.addEventListener('show.bs.modal', function (event) {
-                    var button = event.relatedTarget;
+                    var button = event.relatedTarget || modal._lastTrigger;
                     if (!button) return;
                     var form = modal.querySelector('form');
                     form.action = button.getAttribute('data-action') || '';
@@ -266,6 +267,17 @@
                 });
             });
 
+            document.querySelectorAll('[data-bs-toggle="modal"][data-action]').forEach(function (btn) {
+                btn.addEventListener('click', function () {
+                    var target = document.querySelector(btn.getAttribute('data-bs-target'));
+                    if (target) {
+                        target._lastTrigger = btn;
+                        var f = target.querySelector('form');
+                        if (f) f.action = btn.getAttribute('data-action') || '';
+                    }
+                });
+            });
+
             document.querySelectorAll('form[data-once-submit]').forEach(function (form) {
                 form.addEventListener('submit', function (event) {
                     if (form.dataset.submitting === '1') {
@@ -279,6 +291,14 @@
                     }
                 });
             });
-        });
+            }
+
+            // Turbo frame navigations never fire DOMContentLoaded, so run immediately when possible.
+            if (document.readyState === 'loading') {
+                document.addEventListener('DOMContentLoaded', initDeletedLeadsPage);
+            } else {
+                initDeletedLeadsPage();
+            }
+        })();
     </script>
 @endpush

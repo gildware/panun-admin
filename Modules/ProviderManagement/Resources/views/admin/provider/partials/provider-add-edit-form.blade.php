@@ -1537,6 +1537,21 @@
                     if (input.checked) {
                         expandProviderZoneAncestors(input);
                     }
+
+                    // Leaves are toggled programmatically after the form's own change handlers ran.
+                    if (typeof window.markProviderEditUserEdited === "function") {
+                        window.markProviderEditUserEdited();
+                    } else if (typeof window.refreshProviderEditDirtyState === "function") {
+                        window.refreshProviderEditDirtyState();
+                    }
+
+                    var leafForValidation = document.querySelector("input.provider-zone-leaf-cb");
+                    if (leafForValidation && typeof jQuery !== "undefined") {
+                        var zoneValidator = jQuery(leafForValidation).closest("form").data("validator");
+                        if (zoneValidator) {
+                            zoneValidator.element(leafForValidation);
+                        }
+                    }
                 });
 
                 document.addEventListener("change", function (e) {
