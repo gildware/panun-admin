@@ -810,6 +810,10 @@ class LeadOtherPhoneLinkService
             if ($existing) {
                 if ($row->is_done && ! $existing->is_done) {
                     $existing->is_done = true;
+                    $existing->provider_id = $row->provider_id ?: $existing->provider_id;
+                    $existing->save();
+                } elseif ($row->is_done && $existing->is_done && empty($existing->provider_id) && ! empty($row->provider_id)) {
+                    $existing->provider_id = $row->provider_id;
                     $existing->save();
                 }
                 $row->delete();

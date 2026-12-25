@@ -13,11 +13,17 @@ class LeadProviderChecklist extends Model
         'lead_id',
         'provider_checklist_item_id',
         'is_done',
+        'provider_id',
     ];
 
     protected $casts = [
         'is_done' => 'boolean',
     ];
+
+    public function provider(): BelongsTo
+    {
+        return $this->belongsTo(\Modules\ProviderManagement\Entities\Provider::class, 'provider_id')->withTrashed();
+    }
 
     public function lead(): BelongsTo
     {

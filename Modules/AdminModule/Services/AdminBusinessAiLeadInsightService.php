@@ -160,6 +160,7 @@ class AdminBusinessAiLeadInsightService
                 'item_id' => $c->provider_checklist_item_id,
                 'item_name' => $checklistItems->get($c->provider_checklist_item_id)?->name,
                 'is_done' => (bool) $c->is_done,
+                'provider_id' => $c->provider_id,
             ])->values()->all(),
             'linked_bookings' => Booking::query()
                 ->where('lead_id', $lead->id)

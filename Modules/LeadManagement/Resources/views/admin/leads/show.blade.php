@@ -3670,9 +3670,14 @@
         (function () {
             const bulkUrl = '{{ route("admin.lead.checklist.update.bulk", $lead->id) }}';
             const token = '{{ csrf_token() }}';
+            let pendingProofRow = null;
 
             function getCard() {
                 return $('#provider-checklist-card');
+            }
+
+            function checklistRows(card) {
+                return card.find('tbody tr[data-item-id]');
             }
 
             function setRowState(row, isDone) {
@@ -3682,11 +3687,52 @@
                 const chip = row.find('.provider-checklist-status .chip').first();
                 const toggle = row.find('.provider-checklist-toggle').first();
                 toggle.prop('checked', !!isDone);
+                if (!isDone) {
+                    row.attr('data-provider-id', '');
+                    row.find('.provider-checklist-proof').empty();
+                }
                 if (isDone) {
                     chip.removeClass('chip--primary').addClass('chip--success').text('{{ translate("Done") }}');
                 } else {
                     chip.removeClass('chip--success').addClass('chip--primary').text('{{ translate("Pending") }}');
                 }
+            }
+
+            function previousRowsDone(row) {
+                let ok = true;
+                row.prevAll('tr[data-item-id]').each(function () {
+                    if ($(this).attr('data-is-done') !== '1') {
+                        ok = false;
+                    }
+                });
+                return ok;
+            }
+
+            function refreshToggleLocks(card) {
+                const editing = card.hasClass('is-editing');
+                checklistRows(card).each(function () {
+                    const row = $(this);
+                    const toggle = row.find('.provider-checklist-toggle').first();
+                    const canToggle = editing && previousRowsDone(row);
+                    toggle.prop('disabled', !canToggle);
+                    toggle.attr('title', canToggle ? '' : '{{ translate("Complete_this_step_in_order") }}');
+                });
+            }
+
+            function refreshUpdateButton(card) {
+                let dirty = false;
+                let missingProof = false;
+                checklistRows(card).each(function () {
+                    const row = $(this);
+                    if (row.attr('data-is-done') !== row.attr('data-initial-done')
+                        || (row.attr('data-provider-id') || '') !== (row.attr('data-initial-provider-id') || '')) {
+                        dirty = true;
+                    }
+                    if (row.attr('data-requires-provider') === '1' && row.attr('data-is-done') === '1' && !(row.attr('data-provider-id') || '')) {
+                        missingProof = true;
+                    }
+                });
+                card.find('#provider-checklist-update-btn').prop('disabled', !dirty || missingProof);
             }
 
             function exitEditMode(card) {
@@ -3699,9 +3745,52 @@
 
             function enterEditMode(card) {
                 card.addClass('is-editing');
-                card.find('.provider-checklist-toggle').prop('disabled', false);
                 card.find('#provider-checklist-edit-btn').addClass('d-none');
                 card.find('.provider-checklist-edit-only').removeClass('d-none');
+                refreshToggleLocks(card);
+                refreshUpdateButton(card);
+            }
+
+            function proofModal() {
+                return $('#providerChecklistProofModal');
+            }
+
+            function matchedProvider(card) {
+                return {
+                    id: String(card.data('matched-provider-id') || ''),
+                    name: String(card.data('matched-provider-name') || ''),
+                    phone: String(card.data('matched-provider-phone') || ''),
+                    url: String(card.data('matched-provider-url') || '')
+                };
+            }
+
+            function openProofModal(card, row) {
+                pendingProofRow = row;
+                const match = matchedProvider(card);
+                const found = !!match.id;
+                card.find('#provider-checklist-proof-found').toggleClass('d-none', !found);
+                card.find('#provider-checklist-proof-missing').toggleClass('d-none', found);
+                card.find('#provider-checklist-matched-name').text(match.name);
+                card.find('#provider-checklist-matched-phone').text(match.phone);
+                const $link = card.find('#provider-checklist-matched-link');
+                if ($link.length) {
+                    $link.attr('href', match.url || '#');
+                }
+                card.find('#provider-checklist-proof-confirm').prop('disabled', !found);
+                const modalEl = proofModal().get(0);
+                if (modalEl && window.bootstrap?.Modal) {
+                    bootstrap.Modal.getOrCreateInstance(modalEl).show();
+                }
+                if (!found) {
+                    toastr && toastr.error('{{ translate("No_matching_provider_found_for_this_lead") }}');
+                }
+            }
+
+            function closeProofModal() {
+                const modalEl = proofModal().get(0);
+                if (modalEl && window.bootstrap?.Modal) {
+                    bootstrap.Modal.getOrCreateInstance(modalEl).hide();
+                }
             }
 
             $(document).on('click', '#provider-checklist-edit-btn', function () {
@@ -3712,12 +3801,17 @@
             $(document).on('click', '#provider-checklist-cancel-btn', function () {
                 const card = $(this).closest('#provider-checklist-card');
                 if (!card.length) return;
-                card.find('tbody tr').each(function () {
-                    const row = $(this);
-                    const initial = row.attr('data-initial-done') === '1';
-                    setRowState(row, initial);
+                pendingProofRow = null;
+                $.get(window.location.href).done(function (html) {
+                    const $newChecklist = $(html).find('#provider-checklist-card');
+                    if ($newChecklist.length) {
+                        card.replaceWith($newChecklist);
+                    } else {
+                        exitEditMode(card);
+                    }
+                }).fail(function () {
+                    exitEditMode(card);
                 });
-                exitEditMode(card);
             });
 
             $(document).on('change', '.provider-checklist-toggle', function () {
@@ -3726,8 +3820,55 @@
                 const row = toggle.closest('tr');
                 const card = row.closest('#provider-checklist-card');
                 if (!row.length || !card.length || !card.hasClass('is-editing')) return;
-                setRowState(row, toggle.prop('checked'));
-                card.find('#provider-checklist-update-btn').prop('disabled', false);
+
+                const wantsDone = toggle.prop('checked');
+                if (wantsDone && !previousRowsDone(row)) {
+                    toggle.prop('checked', false);
+                    toastr && toastr.error('{{ translate("Complete_previous_checklist_items_first") }}');
+                    return;
+                }
+
+                if (wantsDone && row.attr('data-requires-provider') === '1') {
+                    toggle.prop('checked', false);
+                    openProofModal(card, row);
+                    return;
+                }
+
+                setRowState(row, wantsDone);
+                if (!wantsDone) {
+                    row.nextAll('tr[data-item-id]').each(function () {
+                        setRowState($(this), false);
+                    });
+                }
+                refreshToggleLocks(card);
+                refreshUpdateButton(card);
+            });
+
+            $(document).on('click', '#provider-checklist-proof-confirm', function () {
+                const card = getCard();
+                const row = pendingProofRow;
+                const match = matchedProvider(card);
+                if (!card.length || !row || !row.length || !match.id) {
+                    return;
+                }
+                row.attr('data-provider-id', match.id);
+                setRowState(row, true);
+                row.attr('data-provider-id', match.id);
+                const proof = row.find('.provider-checklist-proof');
+                if (proof.length) {
+                    proof.html($('<span/>').text(match.name));
+                }
+                pendingProofRow = null;
+                closeProofModal();
+                refreshToggleLocks(card);
+                refreshUpdateButton(card);
+            });
+
+            $(document).on('hidden.bs.modal', '#providerChecklistProofModal', function () {
+                if (pendingProofRow && pendingProofRow.length && pendingProofRow.attr('data-is-done') !== '1') {
+                    pendingProofRow.find('.provider-checklist-toggle').prop('checked', false);
+                }
+                pendingProofRow = null;
             });
 
             $(document).on('click', '#provider-checklist-update-btn', function () {
@@ -3735,12 +3876,16 @@
                 const card = updateBtn.closest('#provider-checklist-card');
                 if (!card.length || updateBtn.prop('disabled')) return;
                 const items = [];
-                card.find('tbody tr').each(function () {
+                checklistRows(card).each(function () {
                     const row = $(this);
                     const itemId = parseInt(row.attr('data-item-id'), 10);
                     const isDone = row.attr('data-is-done') === '1';
                     if (!isNaN(itemId)) {
-                        items.push({ provider_checklist_item_id: itemId, is_done: isDone });
+                        items.push({
+                            provider_checklist_item_id: itemId,
+                            is_done: isDone,
+                            provider_id: isDone ? (row.attr('data-provider-id') || null) : null
+                        });
                     }
                 });
                 updateBtn.prop('disabled', true);
@@ -3759,6 +3904,7 @@
                         card.find('tbody tr').each(function () {
                             const row = $(this);
                             row.attr('data-initial-done', row.attr('data-is-done'));
+                            row.attr('data-initial-provider-id', row.attr('data-provider-id') || '');
                         });
                         toastr && toastr.success('{{ translate("Checklist_updated_successfully") }}');
                         var currentUrl = window.location.href;
@@ -3775,9 +3921,21 @@
                             }
                         });
                     },
-                    error: function () {
+                    error: function (xhr) {
                         updateBtn.prop('disabled', false);
-                        toastr && toastr.error('{{ translate("Failed_to_update") }}');
+                        var message = '{{ translate("Failed_to_update") }}';
+                        if (xhr.responseJSON) {
+                            if (xhr.responseJSON.message) {
+                                message = xhr.responseJSON.message;
+                            }
+                            if (xhr.responseJSON.errors) {
+                                var firstKey = Object.keys(xhr.responseJSON.errors)[0];
+                                if (firstKey && xhr.responseJSON.errors[firstKey][0]) {
+                                    message = xhr.responseJSON.errors[firstKey][0];
+                                }
+                            }
+                        }
+                        toastr && toastr.error(message);
                     }
                 });
             });

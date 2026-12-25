@@ -11,10 +11,14 @@ class ProviderChecklistItem extends Model
         'name',
         'description',
         'is_active',
+        'sort_order',
+        'requires_provider',
     ];
 
     protected $casts = [
         'is_active' => 'boolean',
+        'sort_order' => 'integer',
+        'requires_provider' => 'boolean',
     ];
 
     public function leadChecklistEntries(): HasMany

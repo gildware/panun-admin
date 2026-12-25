@@ -914,8 +914,11 @@ font-size: .8125rem;
             padding: .5rem .625rem;
             white-space: pre-line;
 }
-.lead-detail-v2 .lead-sidebar {
-position: sticky; top: .75rem;
+@media (min-width: 992px) {
+  .lead-detail-v2 .lead-sidebar {
+    position: sticky;
+    top: .75rem;
+  }
 }
 .lead-detail-v2 .action-card {
 background: #fff;
@@ -1501,4 +1504,13 @@ outline: none;
 .lead-detail-v2 .provider-checklist-toggle:disabled {
   cursor: default;
   pointer-events: none;
+}
+.lead-detail-v2 #provider-checklist-card.is-editing .provider-checklist-toggle:disabled {
+  opacity: .45 !important;
+  cursor: not-allowed;
+}
+.lead-detail-v2 .provider-checklist-proof a,
+.lead-detail-v2 .provider-checklist-proof span {
+  color: var(--ld-primary, #25274d);
+  font-weight: 600;
 }

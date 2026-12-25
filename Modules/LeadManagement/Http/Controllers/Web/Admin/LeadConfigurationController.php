@@ -39,7 +39,7 @@ class LeadConfigurationController extends Controller
         $customerLeadTags = CustomerLeadTag::orderBy('name')->get();
         $providerLeadStatuses = ProviderLeadStatus::orderBy('name')->get();
         $providerCancellationReasons = ProviderCancellationReason::with('options')->orderBy('name')->get();
-        $providerChecklistItems = ProviderChecklistItem::orderBy('name')->get();
+        $providerChecklistItems = ProviderChecklistItem::orderBy('sort_order')->orderBy('id')->get();
         $outboundEnquiryStatuses = LeadOutboundEnquiryStatus::orderBy('name')->get();
 
         return view('leadmanagement::admin.configuration.index', compact(
@@ -113,6 +113,10 @@ class LeadConfigurationController extends Controller
         }
         if (in_array($type, ['customer_lead_status', 'provider_lead_status'], true)) {
             $payload['base_type'] = $data['base_type'] ?? 'pending';
+        }
+        if ($type === 'provider_checklist_item') {
+            $payload['sort_order'] = ((int) ProviderChecklistItem::max('sort_order')) + 1;
+            $payload['requires_provider'] = false;
         }
         $modelClass::create($payload);
 

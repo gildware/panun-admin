@@ -44,6 +44,7 @@ use Modules\LeadManagement\Services\LeadInitialCallRecordingTranscriptionService
 use Modules\LeadManagement\Services\LeadFollowupService;
 use Modules\LeadManagement\Services\LeadHuntingBoardService;
 use Modules\LeadManagement\Services\LeadOpenStatusService;
+use Modules\LeadManagement\Services\ProviderLeadChecklistService;
 use Modules\LeadManagement\Services\ProviderLeadPanelMatchService;
 use Modules\ZoneManagement\Entities\Zone;
 use Modules\UserManagement\Entities\User;
@@ -2333,12 +2334,28 @@ class LeadController extends Controller
 
         $providerChecklistItems = collect();
         $providerChecklistDoneMap = [];
+        $providerChecklistProofMap = [];
         if ($lead->lead_type === Lead::TYPE_PROVIDER) {
-            $providerChecklistItems = ProviderChecklistItem::active()->orderBy('name')->get();
-            $providerChecklistDoneMap = LeadProviderChecklist::where('lead_id', $lead->id)
+            $providerChecklistItems = app(ProviderLeadChecklistService::class)->orderedActiveItems();
+            $checklistRows = LeadProviderChecklist::where('lead_id', $lead->id)
+                ->with('provider:id,company_name,contact_person_name')
                 ->get()
-                ->keyBy('provider_checklist_item_id')
+                ->keyBy('provider_checklist_item_id');
+            $providerChecklistDoneMap = $checklistRows
                 ->map(fn ($row) => $row->is_done)
+                ->all();
+            $providerChecklistProofMap = $checklistRows
+                ->filter(fn ($row) => $row->is_done && ! empty($row->provider_id))
+                ->map(function ($row) {
+                    $provider = $row->provider;
+                    $name = trim((string) ($provider?->company_name ?: $provider?->contact_person_name ?: ''));
+
+                    return [
+                        'id' => (string) $row->provider_id,
+                        'name' => $name !== '' ? $name : translate('Provider'),
+                        'url' => route('admin.provider.details', [$row->provider_id, 'web_page' => 'overview']),
+                    ];
+                })
                 ->all();
         }
 
@@ -2354,12 +2371,15 @@ class LeadController extends Controller
         );
 
         $panelProviderMatch = null;
+        $matchedChecklistProvider = null;
         if ($lead->lead_type === Lead::TYPE_PROVIDER) {
             try {
                 $panelProviderMatch = app(ProviderLeadPanelMatchService::class)->matchForLead($lead);
+                $matchedChecklistProvider = app(ProviderLeadChecklistService::class)->matchedProviderForLead($lead);
             } catch (\Throwable $e) {
                 report($e);
                 $panelProviderMatch = null;
+                $matchedChecklistProvider = null;
             }
         }
 
@@ -2458,12 +2478,14 @@ class LeadController extends Controller
             'sources',
             'providerChecklistItems',
             'providerChecklistDoneMap',
+            'providerChecklistProofMap',
             'adSources',
             'employees',
             'changeLogs',
             'outboundEnquiryStatuses',
             'leadCtwaDisplay',
             'panelProviderMatch',
+            'matchedChecklistProvider',
             'hasPendingFollowup',
             'hasScheduledFollowup',
             'pendingFollowupIsOverdue',
@@ -2493,32 +2515,30 @@ class LeadController extends Controller
             return redirect()->route('admin.lead.show', $lead->id)->with('error', translate('Lead_is_not_a_provider'));
         }
 
-        ProviderChecklistItem::active()->findOrFail($checklistItem);
+        $item = ProviderChecklistItem::active()->findOrFail($checklistItem);
+        $existing = LeadProviderChecklist::where('lead_id', $lead->id)->get()->keyBy('provider_checklist_item_id');
+        $payload = app(ProviderLeadChecklistService::class)->orderedActiveItems()->map(function (ProviderChecklistItem $activeItem) use ($existing, $item, $checklistItem, $request) {
+            $current = $existing->get($activeItem->id);
+            $isTarget = (int) $activeItem->id === (int) $checklistItem;
 
-        $entry = LeadProviderChecklist::firstOrCreate(
-            [
-                'lead_id' => $lead->id,
-                'provider_checklist_item_id' => $checklistItem,
-            ],
-            ['is_done' => false]
-        );
-        $wasDone = $entry->is_done;
-        $entry->is_done = $request->boolean('is_done');
-        $entry->save();
+            return [
+                'provider_checklist_item_id' => (int) $activeItem->id,
+                'is_done' => $isTarget ? $request->boolean('is_done') : (bool) ($current?->is_done),
+                'provider_id' => $isTarget ? $request->input('provider_id') : ($current?->provider_id),
+            ];
+        })->all();
 
-        if ($wasDone !== $entry->is_done) {
-            $itemName = ProviderChecklistItem::find($checklistItem)?->name ?? (string) $checklistItem;
-            app(LeadChangeLogService::class)->record($lead->id, [
-                'provider_checklist_' . $checklistItem => [
-                    'label' => $itemName,
-                    'old' => $wasDone ? translate('Done') : translate('Pending'),
-                    'new' => $entry->is_done ? translate('Done') : translate('Pending'),
-                ],
-            ]);
+        $changes = app(ProviderLeadChecklistService::class)->apply($lead, $payload);
+        if (! empty($changes)) {
+            app(LeadChangeLogService::class)->record($lead->id, $changes);
         }
 
+        $entry = LeadProviderChecklist::where('lead_id', $lead->id)
+            ->where('provider_checklist_item_id', $item->id)
+            ->first();
+
         if ($request->expectsJson()) {
-            return response()->json(['success' => true, 'is_done' => $entry->is_done]);
+            return response()->json(['success' => true, 'is_done' => (bool) ($entry?->is_done)]);
         }
         return back()->with('success', translate('Checklist_updated_successfully'));
     }
@@ -2537,43 +2557,10 @@ class LeadController extends Controller
             'items' => 'required|array',
             'items.*.provider_checklist_item_id' => 'required|exists:provider_checklist_items,id',
             'items.*.is_done' => 'required',
+            'items.*.provider_id' => 'nullable|uuid|exists:providers,id',
         ]);
 
-        $itemIds = array_column($validated['items'], 'provider_checklist_item_id');
-        $itemsById = ProviderChecklistItem::whereIn('id', $itemIds)->get()->keyBy('id');
-
-        $oldEntries = LeadProviderChecklist::where('lead_id', $lead->id)
-            ->whereIn('provider_checklist_item_id', $itemIds)
-            ->get()
-            ->keyBy('provider_checklist_item_id');
-
-        $changes = [];
-        foreach ($validated['items'] as $row) {
-            $itemId = (int) $row['provider_checklist_item_id'];
-            $wasDone = $oldEntries->get($itemId)?->is_done ?? false;
-            $isDone = filter_var($row['is_done'], FILTER_VALIDATE_BOOLEAN);
-            if ($wasDone === $isDone) {
-                continue;
-            }
-            $name = $itemsById->get($itemId)?->name ?? (string) $itemId;
-            $changes['provider_checklist_' . $itemId] = [
-                'label' => $name,
-                'old' => $wasDone ? translate('Done') : translate('Pending'),
-                'new' => $isDone ? translate('Done') : translate('Pending'),
-            ];
-        }
-
-        foreach ($validated['items'] as $row) {
-            $isDone = filter_var($row['is_done'], FILTER_VALIDATE_BOOLEAN);
-            LeadProviderChecklist::updateOrCreate(
-                [
-                    'lead_id' => $lead->id,
-                    'provider_checklist_item_id' => $row['provider_checklist_item_id'],
-                ],
-                ['is_done' => $isDone]
-            );
-        }
-
+        $changes = app(ProviderLeadChecklistService::class)->apply($lead, $validated['items']);
         if (!empty($changes)) {
             app(LeadChangeLogService::class)->record($lead->id, $changes);
         }

@@ -86,7 +86,11 @@
             </div>
         </section>
 
-        <section class="panel" id="provider-checklist-card">
+        <section class="panel" id="provider-checklist-card"
+                 data-matched-provider-id="{{ ($matchedChecklistProvider ?? [])['id'] ?? '' }}"
+                 data-matched-provider-name="{{ ($matchedChecklistProvider ?? [])['name'] ?? '' }}"
+                 data-matched-provider-phone="{{ ($matchedChecklistProvider ?? [])['phone'] ?? '' }}"
+                 data-matched-provider-url="{{ ($matchedChecklistProvider ?? [])['url'] ?? '' }}">
             <div class="panel__head">
                 <h2 class="panel__title"><span class="material-icons">checklist</span> {{ translate('Provider_Checklist') }}</h2>
                 @if($providerChecklistItems->isNotEmpty())
@@ -101,6 +105,7 @@
             </div>
             <div class="panel__body p-0">
                 @if($providerChecklistItems->isNotEmpty())
+                    <p class="px-3 pt-2 mb-0 text-muted small">{{ translate('Checklist_complete_in_order') }}</p>
                     <div class="table-responsive">
                         <table class="data-table table mb-0">
                             <thead>
@@ -113,9 +118,32 @@
                             </thead>
                             <tbody>
                             @foreach($providerChecklistItems as $item)
-                                @php $isDone = ($providerChecklistDoneMap[$item->id] ?? false); @endphp
-                                <tr data-item-id="{{ $item->id }}" data-initial-done="{{ $isDone ? '1' : '0' }}" data-is-done="{{ $isDone ? '1' : '0' }}">
-                                    <td>{{ $item->name }}</td>
+                                @php
+                                    $isDone = ($providerChecklistDoneMap[$item->id] ?? false);
+                                    $proof = ($providerChecklistProofMap ?? [])[$item->id] ?? null;
+                                    $requiresProvider = (bool) $item->requires_provider;
+                                @endphp
+                                <tr data-item-id="{{ $item->id }}"
+                                    data-initial-done="{{ $isDone ? '1' : '0' }}"
+                                    data-is-done="{{ $isDone ? '1' : '0' }}"
+                                    data-requires-provider="{{ $requiresProvider ? '1' : '0' }}"
+                                    data-provider-id="{{ $proof['id'] ?? '' }}"
+                                    data-initial-provider-id="{{ $proof['id'] ?? '' }}">
+                                    <td>
+                                        {{ $item->name }}
+                                        @if($requiresProvider)
+                                            <div class="provider-checklist-proof small mt-1">
+                                                @if(!empty($proof['id']))
+                                                    <a href="{{ $proof['url'] }}" @if(!empty($inModal)) target="_top" @endif>{{ $proof['name'] }}</a>
+                                                @elseif(!empty(($matchedChecklistProvider ?? [])['id']))
+                                                    <span>{{ translate('Matched_provider') }}: </span>
+                                                    <a href="{{ $matchedChecklistProvider['url'] }}" @if(!empty($inModal)) target="_top" @endif>{{ $matchedChecklistProvider['name'] }}</a>
+                                                @else
+                                                    <span class="text-danger">{{ translate('No_matching_provider_found_for_this_lead') }}</span>
+                                                @endif
+                                            </div>
+                                        @endif
+                                    </td>
                                     <td>{{ $item->description ?? '—' }}</td>
                                     <td class="text-center provider-checklist-status">
                                         @if($isDone)
@@ -138,6 +166,37 @@
                             @endforeach
                             </tbody>
                         </table>
+                    </div>
+                    <div class="modal fade" id="providerChecklistProofModal" tabindex="-1" aria-labelledby="providerChecklistProofModalLabel" aria-hidden="true">
+                        <div class="modal-dialog modal-dialog-centered">
+                            <div class="modal-content">
+                                <div class="modal-header border-0">
+                                    <h5 class="modal-title" id="providerChecklistProofModalLabel">{{ translate('Confirm_registered_provider') }}</h5>
+                                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ translate('Close') }}"></button>
+                                </div>
+                                <div class="modal-body pt-0">
+                                    <div id="provider-checklist-proof-found" class="{{ empty(($matchedChecklistProvider ?? [])['id']) ? 'd-none' : '' }}">
+                                        <p class="mb-3 text-muted">{{ translate('Confirm_matched_provider_help') }}</p>
+                                        <div class="border rounded p-3">
+                                            <div class="small text-muted">{{ translate('Matched_provider') }}</div>
+                                            <div class="fw-semibold" id="provider-checklist-matched-name">{{ ($matchedChecklistProvider ?? [])['name'] ?? '' }}</div>
+                                            <div class="small text-muted" id="provider-checklist-matched-phone">{{ ($matchedChecklistProvider ?? [])['phone'] ?? '' }}</div>
+                                            @if(!empty(($matchedChecklistProvider ?? [])['url']))
+                                                <a href="{{ $matchedChecklistProvider['url'] }}" id="provider-checklist-matched-link" @if(!empty($inModal)) target="_top" @endif>{{ translate('View_provider_in_panel') }}</a>
+                                            @endif
+                                        </div>
+                                    </div>
+                                    <div id="provider-checklist-proof-missing" class="{{ empty(($matchedChecklistProvider ?? [])['id']) ? '' : 'd-none' }}">
+                                        <p class="mb-2 text-danger">{{ translate('No_matching_provider_found_for_this_lead') }}</p>
+                                        <p class="mb-0 text-muted">{{ translate('Add_the_provider_in_admin_first') }}</p>
+                                    </div>
+                                </div>
+                                <div class="modal-footer border-0">
+                                    <button type="button" class="btn btn--secondary" data-bs-dismiss="modal">{{ translate('Cancel') }}</button>
+                                    <button type="button" class="btn btn--primary" id="provider-checklist-proof-confirm" {{ empty(($matchedChecklistProvider ?? [])['id']) ? 'disabled' : '' }}>{{ translate('Confirm') }}</button>
+                                </div>
+                            </div>
+                        </div>
                     </div>
                 @else
                     <p class="panel__body mb-0 text-muted small">{{ translate('No_checklist_items_configured') }}</p>
