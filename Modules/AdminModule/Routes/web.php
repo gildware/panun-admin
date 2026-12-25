@@ -20,6 +20,7 @@ use Modules\AdminModule\Http\Controllers\Web\Admin\DataTransferController;
 use Modules\AdminModule\Http\Controllers\Web\Admin\SystemMaintenanceController;
 use Modules\AdminModule\Http\Controllers\Web\Admin\SystemLogsController;
 use Modules\AdminModule\Http\Controllers\Web\Admin\AdminBusinessAiController;
+use Modules\AdminModule\Http\Controllers\Web\Admin\AiManagerController;
 use Modules\AdminModule\Http\Controllers\Web\Admin\AdminPinnedNavController;
 use Modules\AdminModule\Http\Controllers\Web\Admin\NotificationController;
 use Modules\AdminModule\Http\Controllers\Web\Admin\StaffPresenceController;
@@ -76,6 +77,9 @@ Route::group(['prefix' => 'admin', 'as' => 'admin.', 'namespace' => 'Web\Admin',
     Route::get('my-progress/rank-metric', [EmployeeProgressReportController::class, 'rankMetricDetail'])->name('my-progress.rank-metric');
 
     Route::get('open-work', [OpenWorkController::class, 'index'])->name('open-work.index');
+
+    Route::get('ai-manager/my-issues', [AiManagerController::class, 'myIssues'])->name('ai-manager.my-issues');
+    Route::post('ai-manager/run', [AiManagerController::class, 'run'])->name('ai-manager.run');
 
     Route::get('workflow/stuck', [WorkflowStepController::class, 'stuckIndex'])->middleware(['can:lead_view'])->name('workflow.stuck');
     Route::post('workflow/steps/toggle', [WorkflowStepController::class, 'toggle'])->name('workflow.steps.toggle');

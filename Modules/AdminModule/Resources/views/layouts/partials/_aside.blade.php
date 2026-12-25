@@ -465,6 +465,13 @@ $logo = getBusinessSettingsImageFullPath(key: 'business_logo', settingType: 'bus
                     </a>
                 </li>
                 <li>
+                    <a href="{{ route('admin.ai-manager.my-issues') }}"
+                       class="{{ request()->is('admin/ai-manager*') ? 'active-menu' : '' }}">
+                        <span class="material-icons" title="My Issues">rule</span>
+                        <span class="link-title">My Issues</span>
+                    </a>
+                </li>
+                <li>
                     <a href="{{ route('admin.my-progress', ['tab' => 'monthly']) }}"
                        class="{{ request()->routeIs('admin.my-progress') ? 'active-menu' : '' }}">
                         <span class="material-icons" title="Progress">assessment</span>

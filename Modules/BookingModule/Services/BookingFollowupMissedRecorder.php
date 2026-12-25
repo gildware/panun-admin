@@ -51,10 +51,48 @@ class BookingFollowupMissedRecorder
                         $followup->for
                     )) {
                         $recorded++;
+                        $this->notifyOwner((string) $followup->booking_id, (string) $followup->for);
                     }
                 }
             });
 
         return $recorded;
+    }
+
+    private function notifyOwner(string $bookingId, string $party): void
+    {
+        $booking = Booking::query()->find($bookingId);
+        if (! $booking) {
+            return;
+        }
+
+        $title = 'Booking follow-up missed';
+        $body = trim(($booking->readable_id ? $booking->readable_id.' · ' : '').ucfirst($party).' follow-up was due and has not been logged.');
+        $url = route('admin.booking.details', $booking->id);
+        $inbox = app(\Modules\AdminModule\Services\AdminInboxNotificationService::class);
+
+        $ownerId = trim((string) ($booking->assignee_id ?? ''));
+        if ($ownerId !== '' && $ownerId !== '0') {
+            $inbox->notifyUser(
+                $ownerId,
+                \Modules\AdminModule\Entities\UserNotification::TYPE_BOOKING,
+                $title,
+                $body,
+                $url,
+                'booking_followup_missed',
+                $bookingId.':'.$party,
+            );
+
+            return;
+        }
+
+        $inbox->notifyAllAdmins(
+            \Modules\AdminModule\Entities\UserNotification::TYPE_BOOKING,
+            $title,
+            $body,
+            $url,
+            'booking_followup_missed',
+            $bookingId.':'.$party,
+        );
     }
 }

@@ -62,6 +62,7 @@ class OpenWorkService
         // Without this, Owner filters miss open leads that Progress still counts.
         $this->mergeAssignedOpenLeads($byKey, $today, $now, $namesById);
         $this->mergeActiveBookings($byKey, $today, $now, $namesById);
+        $this->mergePendingTasks($byKey, $today, $now, $namesById);
 
         $items = array_values($byKey);
 

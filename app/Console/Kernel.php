@@ -19,6 +19,7 @@ class Kernel extends ConsoleKernel
         $schedule->command('notifications:send-booking-reminders')->everyFiveMinutes();
         $schedule->command('notifications:send-lead-followup-reminders')->everyFiveMinutes();
         $schedule->command('bookings:record-followup-misses')->everyFiveMinutes();
+        $schedule->command('ai-manager:audit')->everyThirtyMinutes()->withoutOverlapping();
         // Read-only check; logs a warning when provider phones drift (wrong format / duplicates).
         $schedule->command('providers:audit-phones')->weeklyOn(1, '09:00');
         $schedule->command('customers:audit-phones')->weeklyOn(1, '09:05');

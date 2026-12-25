@@ -48,6 +48,7 @@ class UserNotification extends Model
     public const TYPE_DOCUMENT_SUBMITTED = 'document_submitted';
     public const TYPE_DOCUMENT_DECIDED = 'document_decided';
     public const TYPE_MISSED_CALL = 'missed_call';
+    public const TYPE_AI_MANAGER = 'ai_manager';
 
     protected $fillable = [
         'user_id',
@@ -86,7 +87,8 @@ class UserNotification extends Model
             self::TYPE_TIMESHEET_SUBMITTED,
             self::TYPE_TIMESHEET_DECIDED,
             self::TYPE_DOCUMENT_SUBMITTED,
-            self::TYPE_DOCUMENT_DECIDED => self::CATEGORY_INTERNAL,
+            self::TYPE_DOCUMENT_DECIDED,
+            self::TYPE_AI_MANAGER => self::CATEGORY_INTERNAL,
             default => self::CATEGORY_EXTERNAL,
         };
     }
@@ -205,6 +207,7 @@ class UserNotification extends Model
             self::TYPE_TIMESHEET_SUBMITTED, self::TYPE_TIMESHEET_DECIDED => 'schedule',
             self::TYPE_DOCUMENT_SUBMITTED, self::TYPE_DOCUMENT_DECIDED => 'description',
             self::TYPE_MISSED_CALL => 'phone_missed',
+            self::TYPE_AI_MANAGER => 'rule',
             default => 'notifications',
         };
     }
@@ -275,6 +278,7 @@ class UserNotification extends Model
             self::TYPE_TIMESHEET_SUBMITTED, self::TYPE_TIMESHEET_DECIDED => translate('View_timesheet'),
             self::TYPE_DOCUMENT_SUBMITTED, self::TYPE_DOCUMENT_DECIDED => translate('View_document'),
             self::TYPE_MISSED_CALL => translate('View_call'),
+            self::TYPE_AI_MANAGER => 'Visit page',
             default => translate('View_Details'),
         };
     }
