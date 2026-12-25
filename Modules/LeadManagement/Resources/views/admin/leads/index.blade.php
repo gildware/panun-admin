@@ -6,6 +6,75 @@
     <link rel="stylesheet" href="{{ asset('assets/admin-module/plugins/dataTables/jquery.dataTables.min.css') }}"/>
     <link rel="stylesheet" href="{{ asset('assets/admin-module/plugins/dataTables/select.dataTables.min.css') }}"/>
     <style>
+        /* Compact header: tabs + toolbar each on a single line */
+        .lead-index-page .lead-index-tabs {
+            margin-bottom: 0.5rem !important;
+            overflow-x: auto;
+            scrollbar-width: thin;
+        }
+        .lead-index-page .lead-index-tabs .nav {
+            flex-wrap: nowrap !important;
+            gap: 0.25rem !important;
+        }
+        .lead-index-page .lead-index-tabs .nav-item { flex: 0 0 auto; }
+        .lead-index-page .lead-index-tabs .nav-link {
+            padding: 0.4rem 0.6rem !important;
+            font-size: 0.8125rem;
+            line-height: 1.2;
+            white-space: nowrap;
+            display: inline-flex;
+            align-items: center;
+            gap: 0.3rem;
+        }
+        .lead-index-page .lead-index-tabs .nav-link .count {
+            font-size: 0.68rem;
+            padding: 0.1rem 0.4rem;
+            min-width: 0;
+            line-height: 1.2;
+        }
+        /* Tabs + toolbar share a single row */
+        .lead-index-page .lead-index-header-row {
+            display: flex;
+            flex-wrap: nowrap;
+            align-items: center;
+            gap: 0.5rem;
+            margin-bottom: 0.5rem;
+        }
+        .lead-index-page .lead-index-header-row .lead-index-tabs {
+            flex: 0 1 auto;
+            min-width: 0;
+            margin: 0 !important;
+            border: 0 !important;
+        }
+        .lead-index-page .lead-index-header-row .lead-index-toolbar.card {
+            flex: 1 1 auto;
+            min-width: 0;
+            margin: 0 !important;
+        }
+        .lead-index-toolbar__search { min-width: 5rem !important; }
+        .lead-index-toolbar__actions .btn { flex-shrink: 0; }
+        /* Icon-only buttons unless there is plenty of room */
+        @media (max-width: 1699.98px) {
+            .lead-index-toolbar__actions .lead-btn-label { display: none; }
+            .lead-index-toolbar__actions .btn { padding: 0 0.5rem !important; }
+        }
+        .lead-index-page .lead-index-toolbar.card { margin-bottom: 0.5rem !important; }
+        .lead-index-page .lead-index-toolbar .card-body { padding: 0.4rem 0.6rem !important; }
+        .lead-index-toolbar__row { gap: 0.4rem !important; }
+        .lead-index-toolbar__actions { gap: 0.35rem !important; }
+        .lead-index-toolbar__actions .btn {
+            height: 2rem !important;
+            padding: 0 0.65rem !important;
+            font-size: 0.8125rem;
+            gap: 0.2rem !important;
+        }
+        .lead-index-toolbar__actions .btn .material-icons { font-size: 1rem; }
+        .lead-index-toolbar__actions .lead-filter-btn-margin { margin-right: 0.2rem; }
+        .lead-index-toolbar__search .form-control {
+            height: 2rem !important;
+            min-height: 2rem !important;
+            font-size: 0.8125rem;
+        }
         .lead-index-page .page-title-wrap { margin-bottom: 0.75rem !important; gap: 0.75rem !important; }
         .lead-index-page .page-title { font-size: 1.35rem; margin-bottom: 0; }
         .lead-index-page .lead-index-tabs { margin-bottom: 0.75rem !important; gap: 0.5rem !important; }
@@ -41,8 +110,9 @@
         }
 
         /* Table — between default and ultra-compact */
-        .table-leads-card .card-body { padding: 1rem 1.25rem; }
-        .table-leads-fixed-layout { min-width: 1180px; font-size: 0.875rem; }
+        .table-leads-card .card-body { padding: 0.6rem 0.75rem; }
+        .table-leads-fixed-layout { min-width: 1000px; font-size: 0.8125rem; }
+        .table-leads-fixed-layout .btn-lead-view { padding: 0.15rem 0.6rem; font-size: 0.75rem; line-height: 1.3; }
         .lead-temp-pill {
             display: inline-flex;
             align-items: center;
@@ -94,18 +164,20 @@
         .table-leads-fixed-layout th,
         .table-leads-fixed-layout td {
             white-space: nowrap;
-            padding: 0.65rem 0.85rem;
+            padding: 0.3rem 0.5rem;
+            line-height: 1.25;
             vertical-align: middle;
         }
         .table-leads-fixed-layout thead th {
-            font-size: 0.8125rem;
+            font-size: 0.75rem;
             font-weight: 600;
             color: var(--bs-secondary-color, #6c757d);
             background-color: var(--bg-color, #f8f9fa);
         }
         .table-leads-fixed-layout .badge {
-            font-size: 0.75rem;
+            font-size: 0.7rem;
             font-weight: 500;
+            padding: 0.25em 0.55em;
         }
         .table-leads-fixed-layout .lead-followup-cell {
             display: flex;
@@ -129,6 +201,64 @@
         }
         .lead-table-row { cursor: pointer; }
         .lead-table-row:hover { background-color: rgba(13, 110, 253, 0.06); }
+
+        /* Sticky columns: ID, Name, Phone (left) and Action (right) */
+        .table-leads-fixed-layout .lead-sticky-col {
+            position: sticky;
+            z-index: 2;
+            background-color: #fff;
+        }
+        .table-leads-fixed-layout thead .lead-sticky-col {
+            z-index: 3;
+            background-color: var(--bg-color, #f8f9fa);
+        }
+        .table-leads-fixed-layout .lead-table-row:hover .lead-sticky-col {
+            background-color: #f1f6ff;
+        }
+
+        /* Alternate row colours (sticky cells follow the row colour) */
+        .table-leads-fixed-layout tbody tr.lead-table-row:nth-child(odd) > td {
+            background-color: #ffffff;
+            box-shadow: none;
+        }
+        .table-leads-fixed-layout tbody tr.lead-table-row:nth-child(even) > td {
+            background-color: #f3f5f9;
+            box-shadow: none;
+        }
+        .table-leads-fixed-layout tbody tr.lead-table-row:hover > td {
+            background-color: #e8f0fe;
+        }
+        .table-leads-fixed-layout tbody tr.lead-table-row > td.lead-sticky-col--phone {
+            box-shadow: inset -1px 0 0 #e5e7eb, 4px 0 6px -4px rgba(0, 0, 0, 0.15);
+        }
+        .table-leads-fixed-layout tbody tr.lead-table-row > td.lead-sticky-col--action {
+            box-shadow: inset 1px 0 0 #e5e7eb, -4px 0 6px -4px rgba(0, 0, 0, 0.15);
+        }
+        .table-leads-fixed-layout .lead-sticky-col--id {
+            left: 0;
+            width: 56px;
+            min-width: 56px;
+            max-width: 56px;
+        }
+        .table-leads-fixed-layout .lead-sticky-col--name {
+            left: 56px;
+            width: 140px;
+            min-width: 140px;
+            max-width: 140px;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        .table-leads-fixed-layout .lead-sticky-col--phone {
+            left: 196px;
+            width: 150px;
+            min-width: 150px;
+            max-width: 150px;
+            box-shadow: inset -1px 0 0 #e5e7eb, 4px 0 6px -4px rgba(0, 0, 0, 0.15);
+        }
+        .table-leads-fixed-layout .lead-sticky-col--action {
+            right: 0;
+            box-shadow: inset 1px 0 0 #e5e7eb, -4px 0 6px -4px rgba(0, 0, 0, 0.15);
+        }
         .lead-view-modal-dialog {
             width: calc(100vw - 1.5rem);
             max-width: 1440px;
@@ -235,8 +365,9 @@
                         }
                     @endphp
 
-                    <div class="d-flex flex-wrap justify-content-between align-items-center border-bottom mx-lg-4 mb-10 gap-3 lead-index-tabs">
-                        <ul class="nav nav--tabs nav--tabs__style2 nav--tabs__booking-tally flex-wrap gap-2">
+                    <div class="lead-index-header-row">
+                    <div class="d-flex flex-nowrap justify-content-between align-items-center lead-index-tabs">
+                        <ul class="nav nav--tabs nav--tabs__style2 nav--tabs__booking-tally flex-nowrap gap-2">
                             <li class="nav-item">
                                 <a class="nav-link {{ $tab == 'all' ? 'active' : '' }}"
                                    data-lead-tab="all"
@@ -337,35 +468,38 @@
                                                 'outbound_enquiry_count' => isset($outboundEnquiryCount) && $outboundEnquiryCount !== null && ($outboundEnquiryFilter ?? 'all') !== 'all' ? $outboundEnquiryCount : null,
                                             ], fn ($value) => $value !== null && $value !== '' && $value !== [])) }}"
                                            class="btn btn--secondary"
+                                           title="{{ translate('Export') }}"
                                            data-turbo="false">
                                             <span class="material-icons">file_download</span>
-                                            {{ translate('Export') }}
+                                            <span class="lead-btn-label">{{ translate('Export') }}</span>
                                         </a>
                                     @endcan
                                     <button type="button"
                                             class="btn btn-outline-primary d-inline-flex align-items-center gap-2 position-relative lead-filter-btn lead-filter-btn-margin"
                                             data-bs-toggle="offcanvas"
                                             data-bs-target="#leadFilterDrawer"
+                                            title="{{ translate('Filter') }}"
                                             aria-controls="leadFilterDrawer">
                                         <span class="material-icons">filter_list</span>
-                                        {{ translate('Filter') }}
+                                        <span class="lead-btn-label">{{ translate('Filter') }}</span>
                                         @if($filtersAppliedCount > 0)
                                             <span class="position-absolute top-0 start-100 translate-middle badge rounded-pill bg-danger lead-filter-count" id="lead-filter-count-badge">{{ $filtersAppliedCount }}</span>
                                         @endif
                                     </button>
                                     @if(is_super_admin())
-                                        <a href="{{ route('admin.lead.deleted') }}" class="btn btn--secondary">
+                                        <a href="{{ route('admin.lead.deleted') }}" class="btn btn--secondary" title="{{ translate('Deleted_leads') }}">
                                             <span class="material-icons">delete</span>
-                                            {{ translate('Deleted_leads') }}
+                                            <span class="lead-btn-label">{{ translate('Deleted_leads') }}</span>
                                         </a>
                                     @endif
-                                    <button type="button" class="btn btn--primary" data-bs-toggle="modal" data-bs-target="#leadCreateModal">
+                                    <button type="button" class="btn btn--primary" title="{{ translate('Add_New_Lead') }}" data-bs-toggle="modal" data-bs-target="#leadCreateModal">
                                         <span class="material-icons">add</span>
-                                        {{ translate('Add_New_Lead') }}
+                                        <span class="lead-btn-label">{{ translate('Add_New_Lead') }}</span>
                                     </button>
                                 </div>
                             </div>
                         </div>
+                    </div>
                     </div>
 
                     <div class="offcanvas offcanvas-end lead-filter-offcanvas" tabindex="-1" id="leadFilterDrawer" aria-labelledby="leadFilterDrawerLabel" data-select-placeholder="{{ translate('All') }}" style="width: 560px; max-width: 95vw;">
