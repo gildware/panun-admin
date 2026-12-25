@@ -82,7 +82,7 @@ class WebProviderRequestController extends Controller
         $histories = LeadTypeHistory::query()
             ->whereIn('lead_id', $leadIds)
             ->where('type', Lead::TYPE_PROVIDER)
-            ->orderByDesc('created_at')
+            ->currentFirst()
             ->get()
             ->groupBy('lead_id')
             ->map(fn ($group) => $group->first());

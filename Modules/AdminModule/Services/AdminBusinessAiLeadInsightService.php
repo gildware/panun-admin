@@ -727,7 +727,7 @@ class AdminBusinessAiLeadInsightService
         $leadIds = $leads->pluck('id')->all();
         $histories = LeadTypeHistory::query()
             ->whereIn('lead_id', $leadIds)
-            ->orderByDesc('created_at')
+            ->currentFirst()
             ->get()
             ->groupBy('lead_id');
 

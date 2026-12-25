@@ -308,7 +308,7 @@ class LeadController extends Controller
             $leadIds = $leads->pluck('id')->all();
             $histories = LeadTypeHistory::whereIn('lead_id', $leadIds)
                 ->where('type', 'provider')
-                ->orderByDesc('created_at')
+                ->currentFirst()
                 ->get();
             $latestByLead = $histories->groupBy('lead_id')->map(fn ($group) => $group->first());
 
@@ -388,7 +388,7 @@ class LeadController extends Controller
             $leadIds = $leads->pluck('id')->all();
             $histories = LeadTypeHistory::whereIn('lead_id', $leadIds)
                 ->where('type', 'customer')
-                ->orderByDesc('created_at')
+                ->currentFirst()
                 ->get();
             $latestByLead = $histories->groupBy('lead_id')->map(fn ($group) => $group->first());
 
@@ -474,7 +474,7 @@ class LeadController extends Controller
             $leadIds = $leads->pluck('id')->all();
             $histories = LeadTypeHistory::whereIn('lead_id', $leadIds)
                 ->where('type', $tab)
-                ->orderByDesc('created_at')
+                ->currentFirst()
                 ->get();
             $latestByLead = $histories->groupBy('lead_id')->map(fn ($group) => $group->first());
             if ($tab === 'invalid') {
@@ -720,7 +720,7 @@ class LeadController extends Controller
             if ($providerLeadIds !== []) {
                 $histories = LeadTypeHistory::whereIn('lead_id', $providerLeadIds)
                     ->where('type', 'provider')
-                    ->orderByDesc('created_at')
+                    ->currentFirst()
                     ->get();
                 $latestByLead = $histories->groupBy('lead_id')->map(fn ($group) => $group->first());
                 $matchingLeadIds = $latestByLead->filter(function ($h) use ($filterStatusIds, $filterDistrictIds, $filterZoneIds, $filterCategoryIds) {
@@ -752,7 +752,7 @@ class LeadController extends Controller
             if ($customerLeadIds !== []) {
                 $histories = LeadTypeHistory::whereIn('lead_id', $customerLeadIds)
                     ->where('type', 'customer')
-                    ->orderByDesc('created_at')
+                    ->currentFirst()
                     ->get();
                 $latestByLead = $histories->groupBy('lead_id')->map(fn ($group) => $group->first());
                 $leadIdsWithBookingRow = Booking::whereIn('lead_id', $customerLeadIds)
@@ -1759,12 +1759,12 @@ class LeadController extends Controller
                 ? round((float) $data['estimated_service_value'], 2)
                 : null;
 
-            $isUpdateCustomer = $request->boolean('update_customer') && $lead->lead_type === Lead::TYPE_CUSTOMER;
+            // A second Mark as Customer submit can arrive after the lead is already
+            // a customer, without the edit flag. Update the current row instead of
+            // inserting another history row with the same timestamp.
+            $isUpdateCustomer = $lead->lead_type === Lead::TYPE_CUSTOMER;
 
-            $prevCustomerHistory = LeadTypeHistory::where('lead_id', $lead->id)
-                ->where('type', Lead::TYPE_CUSTOMER)
-                ->latest()
-                ->first();
+            $prevCustomerHistory = LeadTypeHistory::currentFor((int) $lead->id, Lead::TYPE_CUSTOMER);
             $existingCustomerData = ($prevCustomerHistory && is_array($prevCustomerHistory->data))
                 ? $prevCustomerHistory->data
                 : [];
@@ -1903,12 +1903,9 @@ class LeadController extends Controller
             $data['zone_ids'] = $zoneIds;
             $data['zone_id'] = $zoneIds[0] ?? null;
 
-            $isUpdateProvider = $request->boolean('update_provider') && $lead->lead_type === Lead::TYPE_PROVIDER;
+            $isUpdateProvider = $lead->lead_type === Lead::TYPE_PROVIDER;
 
-            $prevProviderHistory = LeadTypeHistory::where('lead_id', $lead->id)
-                ->where('type', Lead::TYPE_PROVIDER)
-                ->latest()
-                ->first();
+            $prevProviderHistory = LeadTypeHistory::currentFor((int) $lead->id, Lead::TYPE_PROVIDER);
             $existingProviderData = ($prevProviderHistory && is_array($prevProviderHistory->data))
                 ? $prevProviderHistory->data
                 : [];
@@ -2091,10 +2088,7 @@ class LeadController extends Controller
         }
 
         if (in_array($lead->lead_type, [Lead::TYPE_CUSTOMER, Lead::TYPE_PROVIDER], true) && ! $lead->isNonResponsive()) {
-            $typeHistory = LeadTypeHistory::where('lead_id', $lead->id)
-                ->where('type', $lead->lead_type)
-                ->latest()
-                ->first();
+            $typeHistory = LeadTypeHistory::currentFor((int) $lead->id, (string) $lead->lead_type);
             if (! $this->isLeadOpenByTypeHistory($lead, $typeHistory)) {
                 abort(400, 'Only open customer and provider leads can be marked non-responsive');
             }
@@ -2276,10 +2270,7 @@ class LeadController extends Controller
             $addedByName = $fullName ?: $creator->email;
         }
 
-        $typeHistory = LeadTypeHistory::where('lead_id', $lead->id)
-            ->where('type', $lead->lead_type)
-            ->latest()
-            ->first();
+        $typeHistory = LeadTypeHistory::currentFor((int) $lead->id, (string) $lead->lead_type);
 
         // Prefill mark-as forms after revert-to-unknown from the latest saved type details.
         $customerTypeEditData = $this->latestTypeHistoryData($lead->id, Lead::TYPE_CUSTOMER);
@@ -2609,10 +2600,7 @@ class LeadController extends Controller
         ]);
         $statusId = $validated['provider_lead_status_id'] ?? null;
 
-        $history = LeadTypeHistory::where('lead_id', $lead->id)
-            ->where('type', 'provider')
-            ->latest()
-            ->first();
+        $history = LeadTypeHistory::currentFor((int) $lead->id, Lead::TYPE_PROVIDER);
 
         if (($statusId === null || $statusId === '') && !$history) {
             $statusId = ProviderLeadStatus::defaultPendingStatusId();
@@ -2695,10 +2683,7 @@ class LeadController extends Controller
             'lead_temperature' => 'required|in:'.implode(',', Lead::TEMPERATURES),
         ]);
 
-        $history = LeadTypeHistory::where('lead_id', $lead->id)
-            ->where('type', $lead->lead_type)
-            ->latest()
-            ->first();
+        $history = LeadTypeHistory::currentFor((int) $lead->id, (string) $lead->lead_type);
         $oldData = $history && is_array($history->data) ? $history->data : [];
         $data = $oldData;
         $data['lead_temperature'] = $validated['lead_temperature'];
@@ -2745,10 +2730,7 @@ class LeadController extends Controller
         ]);
         $statusId = $validated['customer_lead_status_id'] ?? null;
 
-        $history = LeadTypeHistory::where('lead_id', $lead->id)
-            ->where('type', 'customer')
-            ->latest()
-            ->first();
+        $history = LeadTypeHistory::currentFor((int) $lead->id, Lead::TYPE_CUSTOMER);
 
         if (($statusId === null || $statusId === '') && !$history) {
             $statusId = CustomerLeadStatus::defaultPendingStatusId();
@@ -2926,10 +2908,7 @@ class LeadController extends Controller
      */
     protected function latestTypeHistoryData(int $leadId, string $type): array
     {
-        $history = LeadTypeHistory::where('lead_id', $leadId)
-            ->where('type', $type)
-            ->latest()
-            ->first();
+        $history = LeadTypeHistory::currentFor($leadId, $type);
 
         return ($history && is_array($history->data)) ? $history->data : [];
     }
@@ -3214,10 +3193,7 @@ class LeadController extends Controller
 
     protected function leadRequiresMandatoryFollowup(Lead $lead): bool
     {
-        $typeHistory = LeadTypeHistory::where('lead_id', $lead->id)
-            ->where('type', $lead->lead_type)
-            ->latest()
-            ->first();
+        $typeHistory = LeadTypeHistory::currentFor((int) $lead->id, (string) $lead->lead_type);
 
         return $this->isLeadOpenByTypeHistory($lead, $typeHistory);
     }
@@ -4178,10 +4154,7 @@ class LeadController extends Controller
             'temporary_provider_id' => 'nullable|uuid|exists:providers,id',
         ]);
 
-        $customerHistory = LeadTypeHistory::where('lead_id', $lead->id)
-            ->where('type', Lead::TYPE_CUSTOMER)
-            ->latest()
-            ->first();
+        $customerHistory = LeadTypeHistory::currentFor((int) $lead->id, Lead::TYPE_CUSTOMER);
 
         if (!$customerHistory || !is_array($customerHistory->data)) {
             toastr()->error(translate('Add_customer_lead_information_before_assigning_a_provider'));

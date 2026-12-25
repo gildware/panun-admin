@@ -122,7 +122,7 @@ class LeadOpenStatusService
                       FROM lead_type_histories AS lth2
                       WHERE lth2.lead_id = {$leadsTable}.id
                         AND lth2.type = ?
-                      ORDER BY lth2.created_at DESC, lth2.id DESC
+                      ORDER BY lth2.updated_at DESC, lth2.id DESC
                       LIMIT 1
                   )
             )
@@ -144,7 +144,7 @@ class LeadOpenStatusService
 
         $histories = LeadTypeHistory::whereIn('lead_id', $leadIds)
             ->whereIn('type', [Lead::TYPE_CUSTOMER, Lead::TYPE_PROVIDER])
-            ->orderByDesc('created_at')
+            ->currentFirst()
             ->get();
 
         $latestByComposite = [];

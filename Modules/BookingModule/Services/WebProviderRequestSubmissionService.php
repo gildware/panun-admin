@@ -139,10 +139,7 @@ class WebProviderRequestSubmissionService
         $lead->remarks = $this->buildRemarks($payload);
         $lead->save();
 
-        $history = LeadTypeHistory::where('lead_id', $lead->id)
-            ->where('type', Lead::TYPE_PROVIDER)
-            ->latest()
-            ->first();
+        $history = LeadTypeHistory::currentFor((int) $lead->id, Lead::TYPE_PROVIDER);
 
         $data = array_merge(
             ($history && is_array($history->data)) ? $history->data : [

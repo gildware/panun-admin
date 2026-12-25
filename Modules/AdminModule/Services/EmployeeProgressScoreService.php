@@ -754,9 +754,8 @@ class EmployeeProgressScoreService
         $histories = LeadTypeHistory::query()
             ->whereIn('lead_id', $leads->pluck('id')->all())
             ->where('type', Lead::TYPE_PROVIDER)
-            ->orderByDesc('created_at')
-            ->orderByDesc('id')
-            ->get(['id', 'lead_id', 'data', 'created_at'])
+            ->currentFirst()
+            ->get(['id', 'lead_id', 'data', 'created_at', 'updated_at'])
             ->groupBy(fn ($history) => (int) $history->lead_id)
             ->map(fn ($group) => $group->first());
 

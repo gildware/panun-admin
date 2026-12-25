@@ -522,8 +522,8 @@ class OpenWorkService
 
         $histories = LeadTypeHistory::query()
             ->whereIn('lead_id', $leadIds)
-            ->orderByDesc('created_at')
-            ->get(['lead_id', 'type', 'data', 'created_at']);
+            ->currentFirst()
+            ->get(['lead_id', 'type', 'data', 'created_at', 'updated_at']);
 
         /** @var array<int, LeadTypeHistory> $latestHistory */
         $latestHistory = [];

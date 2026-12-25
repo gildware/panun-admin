@@ -2239,7 +2239,7 @@ class EmployeeDashboardService
         $historiesByLead = $typedLeadIds !== []
             ? LeadTypeHistory::query()
                 ->whereIn('lead_id', $typedLeadIds)
-                ->orderByDesc('created_at')
+                ->currentFirst()
                 ->get()
                 ->groupBy('lead_id')
             : collect();
@@ -2272,7 +2272,7 @@ class EmployeeDashboardService
             return false;
         }
 
-        $history = $histories?->first();
+        $history = $histories?->first(fn ($row) => (string) $row->type === (string) $lead->lead_type);
         if (! $history) {
             return true;
         }

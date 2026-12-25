@@ -225,7 +225,7 @@ class EmployeeLeadProgressAnalyticsService
         $histories = LeadTypeHistory::query()
             ->whereIn('lead_id', $leadIds)
             ->where('type', Lead::TYPE_INVALID)
-            ->orderByDesc('created_at')
+            ->currentFirst()
             ->get()
             ->groupBy('lead_id')
             ->map(fn ($group) => $group->first());
@@ -283,7 +283,7 @@ class EmployeeLeadProgressAnalyticsService
         $histories = LeadTypeHistory::query()
             ->whereIn('lead_id', $leadIds)
             ->where('type', Lead::TYPE_FUTURE_CUSTOMER)
-            ->orderByDesc('created_at')
+            ->currentFirst()
             ->get()
             ->groupBy('lead_id')
             ->map(fn ($group) => $group->first());

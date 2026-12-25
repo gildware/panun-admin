@@ -88,11 +88,7 @@ class LeadHuntingBoardService
      */
     public function latestCustomerData(Lead $lead): array
     {
-        $history = LeadTypeHistory::query()
-            ->where('lead_id', $lead->id)
-            ->where('type', Lead::TYPE_CUSTOMER)
-            ->latest()
-            ->first();
+        $history = LeadTypeHistory::currentFor((int) $lead->id, Lead::TYPE_CUSTOMER);
 
         return ($history && is_array($history->data)) ? $history->data : [];
     }
@@ -107,22 +103,19 @@ class LeadHuntingBoardService
             return [];
         }
 
-        $latestIds = LeadTypeHistory::query()
-            ->selectRaw('MAX(id) as id')
+        $histories = LeadTypeHistory::query()
             ->whereIn('lead_id', $leadIds)
             ->where('type', Lead::TYPE_CUSTOMER)
-            ->groupBy('lead_id')
-            ->pluck('id');
-
-        if ($latestIds->isEmpty()) {
-            return [];
-        }
-
-        $histories = LeadTypeHistory::query()->whereIn('id', $latestIds)->get();
+            ->currentFirst()
+            ->get();
 
         $out = [];
         foreach ($histories as $history) {
-            $out[(int) $history->lead_id] = is_array($history->data) ? $history->data : [];
+            $leadId = (int) $history->lead_id;
+            if (isset($out[$leadId])) {
+                continue;
+            }
+            $out[$leadId] = is_array($history->data) ? $history->data : [];
         }
 
         return $out;

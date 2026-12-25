@@ -216,7 +216,7 @@ class WhatsAppFollowupContextBuilder
         $history = LeadTypeHistory::query()
             ->where('lead_id', $lead->id)
             ->where('type', $lead->lead_type)
-            ->orderByDesc('created_at')
+            ->currentFirst()
             ->first();
 
         $data = is_array($history?->data) ? $history->data : [];

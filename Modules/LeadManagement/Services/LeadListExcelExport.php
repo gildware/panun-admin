@@ -795,8 +795,7 @@ class LeadListExcelExport
         $histories = LeadTypeHistory::query()
             ->whereIn('lead_id', $leadIds)
             ->when($type !== null, fn ($builder) => $builder->where('type', $type))
-            ->orderByDesc('created_at')
-            ->orderByDesc('id')
+            ->currentFirst()
             ->get(['lead_id', 'type', 'data']);
 
         $latest = [];
@@ -942,8 +941,7 @@ class LeadListExcelExport
             $histories = LeadTypeHistory::query()
                 ->whereIn('lead_id', $ids)
                 ->whereIn('type', $types)
-                ->orderByDesc('created_at')
-                ->orderByDesc('id')
+                ->currentFirst()
                 ->get(['lead_id', 'type', 'data']);
 
             foreach ($histories as $history) {

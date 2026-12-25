@@ -702,10 +702,7 @@ class BookingController extends Controller
         }
 
         // Load latest customer-type history data for this lead (service info, estimated date, etc.)
-        $typeHistory = \Modules\LeadManagement\Entities\LeadTypeHistory::where('lead_id', $leadModel->id)
-            ->where('type', 'customer')
-            ->latest()
-            ->first();
+        $typeHistory = \Modules\LeadManagement\Entities\LeadTypeHistory::currentFor((int) $leadModel->id, 'customer');
 
         $customerData = ($typeHistory && is_array($typeHistory->data)) ? $typeHistory->data : [];
 
@@ -11605,10 +11602,7 @@ class BookingController extends Controller
         $bookedOrCompletedStatus = \Modules\LeadManagement\Entities\CustomerLeadStatus::where('base_type', 'booked')->first()
             ?: \Modules\LeadManagement\Entities\CustomerLeadStatus::where('base_type', 'completed')->first();
 
-        $history = \Modules\LeadManagement\Entities\LeadTypeHistory::where('lead_id', $lead->id)
-            ->where('type', 'customer')
-            ->latest()
-            ->first();
+        $history = \Modules\LeadManagement\Entities\LeadTypeHistory::currentFor((int) $lead->id, 'customer');
 
         $dataHistory = $history && is_array($history->data) ? $history->data : [];
         if ($bookedOrCompletedStatus) {

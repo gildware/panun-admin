@@ -4346,6 +4346,13 @@
 
         $(function () {
             bindDeleteLeadProofModal();
+            $('form[action$="/type"]').on('submit', function () {
+                var $btn = $(this).find('button[type="submit"]');
+                if ($btn.prop('disabled')) {
+                    return false;
+                }
+                $btn.prop('disabled', true);
+            });
         });
     })(jQuery);
     </script>

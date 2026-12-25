@@ -21,10 +21,7 @@ class WorkflowNextStepService
     public function forLead(Lead $lead, array $context = []): array
     {
         $lead->loadMissing(['followups']);
-        $typeHistory = $context['typeHistory'] ?? LeadTypeHistory::where('lead_id', $lead->id)
-            ->where('type', $lead->lead_type)
-            ->latest()
-            ->first();
+        $typeHistory = $context['typeHistory'] ?? LeadTypeHistory::currentFor((int) $lead->id, (string) $lead->lead_type);
         $customerData = ($typeHistory && is_array($typeHistory->data ?? null)) ? $typeHistory->data : [];
         $leadBooking = $context['leadBooking'] ?? null;
         if (empty($leadBooking)) {
@@ -295,10 +292,7 @@ class WorkflowNextStepService
     {
         $lead->loadMissing(['followups']);
         $completions = $this->completionMap(WorkflowStepCompletion::ENTITY_LEAD, (int) $lead->id);
-        $typeHistory = LeadTypeHistory::where('lead_id', $lead->id)
-            ->where('type', $lead->lead_type)
-            ->latest()
-            ->first();
+        $typeHistory = LeadTypeHistory::currentFor((int) $lead->id, (string) $lead->lead_type);
         $customerData = ($typeHistory && is_array($typeHistory->data ?? null)) ? $typeHistory->data : [];
         $detectCtx = [
             'lead' => $lead,

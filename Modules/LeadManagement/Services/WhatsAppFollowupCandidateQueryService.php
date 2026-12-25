@@ -815,7 +815,7 @@ class WhatsAppFollowupCandidateQueryService
         $histories = LeadTypeHistory::query()
             ->whereIn('lead_id', $leadIds)
             ->whereIn('type', [Lead::TYPE_CUSTOMER, Lead::TYPE_PROVIDER])
-            ->orderByDesc('created_at')
+            ->currentFirst()
             ->get();
 
         $latestByComposite = [];

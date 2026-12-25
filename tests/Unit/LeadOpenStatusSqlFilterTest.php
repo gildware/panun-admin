@@ -105,6 +105,53 @@ class LeadOpenStatusSqlFilterTest extends TestCase
         $this->assertNotContains((int) $openCustomer->id, $closedIds);
     }
 
+    public function test_later_status_wins_when_duplicate_rows_share_a_timestamp(): void
+    {
+        $pending = CustomerLeadStatus::query()->create([
+            'name' => 'Pending',
+            'base_type' => 'pending',
+            'is_active' => true,
+        ]);
+        $cancelled = CustomerLeadStatus::query()->create([
+            'name' => 'Cancelled',
+            'base_type' => 'cancel',
+            'is_active' => true,
+        ]);
+
+        $lead = $this->makeLead(Lead::TYPE_CUSTOMER);
+        $savedAt = '2026-09-05 16:46:55';
+
+        $closedRow = LeadTypeHistory::query()->create([
+            'lead_id' => $lead->id,
+            'type' => Lead::TYPE_CUSTOMER,
+            'data' => ['customer_lead_status_id' => $cancelled->id],
+        ]);
+        $stalePending = LeadTypeHistory::query()->create([
+            'lead_id' => $lead->id,
+            'type' => Lead::TYPE_CUSTOMER,
+            'data' => ['customer_lead_status_id' => $pending->id],
+        ]);
+
+        LeadTypeHistory::query()->whereKey($closedRow->id)->update([
+            'created_at' => $savedAt,
+            'updated_at' => '2026-09-10 11:07:57',
+        ]);
+        LeadTypeHistory::query()->whereKey($stalePending->id)->update([
+            'created_at' => $savedAt,
+            'updated_at' => $savedAt,
+        ]);
+
+        $current = LeadTypeHistory::currentFor((int) $lead->id, Lead::TYPE_CUSTOMER);
+        $this->assertSame((int) $closedRow->id, (int) $current?->id);
+
+        $meta = $this->service->buildLeadStatusMeta(collect([$lead->fresh()]));
+        $this->assertFalse($meta[(int) $lead->id]['is_open']);
+
+        $openQuery = Lead::query();
+        $this->service->restrictQueryToOpenLeads($openQuery);
+        $this->assertNotContains((int) $lead->id, $openQuery->pluck('id')->map(fn ($id) => (int) $id)->all());
+    }
+
     private function makeLead(string $type, bool $nonResponsive = false): Lead
     {
         return Lead::query()->create([

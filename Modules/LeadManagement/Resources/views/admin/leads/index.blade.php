@@ -47,11 +47,19 @@
             border: 0 !important;
         }
         .lead-index-page .lead-index-header-row .lead-index-toolbar.card {
-            flex: 1 1 auto;
+            flex: 0 0 auto;
             min-width: 0;
-            margin: 0 !important;
+            margin: 0 0 0 auto !important;
         }
-        .lead-index-toolbar__search { min-width: 5rem !important; }
+        .lead-index-page .lead-index-header-search {
+            flex: 0 1 220px;
+            min-width: 7rem !important;
+        }
+        .lead-index-page .lead-index-header-search .form-control {
+            height: 2rem !important;
+            min-height: 2rem !important;
+            font-size: 0.8125rem;
+        }
         .lead-index-toolbar__actions .btn { flex-shrink: 0; }
         /* Icon-only buttons unless there is plenty of room */
         @media (max-width: 1699.98px) {
@@ -366,6 +374,14 @@
                     @endphp
 
                     <div class="lead-index-header-row">
+                    <div class="lead-index-toolbar__search lead-index-header-search">
+                        <input type="text"
+                               name="search"
+                               id="lead-search-input"
+                               class="form-control"
+                               value="{{ $search ?? '' }}"
+                               placeholder="{{ translate('Search_by_name_phone_or_lead_id') }}">
+                    </div>
                     <div class="d-flex flex-nowrap justify-content-between align-items-center lead-index-tabs">
                         <ul class="nav nav--tabs nav--tabs__style2 nav--tabs__booking-tally flex-nowrap gap-2">
                             <li class="nav-item">
@@ -430,14 +446,6 @@
                     <div class="card mb-3 lead-index-toolbar">
                         <div class="card-body">
                             <div class="lead-index-toolbar__row">
-                                <div class="lead-index-toolbar__search">
-                                    <input type="text"
-                                           name="search"
-                                           id="lead-search-input"
-                                           class="form-control"
-                                           value="{{ $search ?? '' }}"
-                                           placeholder="{{ translate('Search_by_name_phone_or_lead_id') }}">
-                                </div>
                                 <div class="lead-index-toolbar__actions">
                                     @can('lead_export')
                                         <a href="{{ route('admin.lead.export', array_filter([
