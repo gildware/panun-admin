@@ -274,6 +274,10 @@ class SuperfoneCallExcelExport
             $query->where('staff_name', $request->input('agent'));
         }
 
+        if ($request->filled('employee')) {
+            $query->where('employee_user_id', (string) $request->input('employee'));
+        }
+
         if ($request->filled('from')) {
             $query->whereDate('started_at', '>=', $request->input('from'));
         }
@@ -316,7 +320,7 @@ class SuperfoneCallExcelExport
             'dir' => $direction,
         ];
 
-        foreach (['q', 'outcome', 'agent', 'matched', 'direction', 'from', 'to', 'status'] as $key) {
+        foreach (['q', 'outcome', 'agent', 'employee', 'matched', 'direction', 'from', 'to', 'status'] as $key) {
             $value = $request->input($key);
             if ($value !== null && $value !== '') {
                 if ($key === 'status' && ! $this->showingDeleted($request)) {

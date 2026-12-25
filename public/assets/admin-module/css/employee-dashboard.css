@@ -36,6 +36,8 @@
 .emp-dash .tone-unassigned-booking { --wq-tone: #e11d48; --wq-tone-soft: #fff1f2; --wq-tone-border: #fecdd3; --wq-tone-header-text: #be123c; }
 .emp-dash .tone-whatsapp { --wq-tone: #16a34a; --wq-tone-soft: #f0fdf4; --wq-tone-border: #bbf7d0; --wq-tone-header-text: #15803d; }
 .emp-dash .tone-whatsapp-unread { --wq-tone: #0d9488; --wq-tone-soft: #f0fdfa; --wq-tone-border: #99f6e4; --wq-tone-header-text: #0f766e; }
+.emp-dash .tone-call { --wq-tone: #ea580c; --wq-tone-soft: #fff7ed; --wq-tone-border: #fed7aa; --wq-tone-header-text: #c2410c; }
+.emp-dash .tone-callback { --wq-tone: #dc2626; --wq-tone-soft: #fef2f2; --wq-tone-border: #fecaca; --wq-tone-header-text: #b91c1c; }
 .emp-dash .work-queue-split {
     display: flex; flex-direction: column; gap: 12px;
 }

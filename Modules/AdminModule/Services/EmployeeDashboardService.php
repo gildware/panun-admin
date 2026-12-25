@@ -13,6 +13,7 @@ use Modules\BookingModule\Entities\BookingFollowup;
 use Modules\LeadManagement\Entities\Lead;
 use Modules\LeadManagement\Entities\LeadFollowup;
 use Modules\LeadManagement\Entities\LeadTypeHistory;
+use Modules\LeadManagement\Entities\SuperfoneCall;
 use Modules\LeadManagement\Services\LeadFollowupService;
 use Modules\LeadManagement\Services\LeadOpenStatusService;
 use Modules\TaskBoardModule\Entities\TaskColumn;
@@ -61,7 +62,7 @@ class EmployeeDashboardService
         $employeeScope = $this->usesEmployeeDashboardScope($user);
 
         $attentionContext = AdminDashboardCache::rememberMetrics(
-            'work_attention:v2:'.($employeeScope ? 'employee:'.$userId : 'admin').':'.$today->toDateString(),
+            'work_attention:v4:'.($employeeScope ? 'employee:'.$userId : 'admin').':'.$today->toDateString(),
             fn () => $this->buildAttentionContext($userId, $today, $employeeScope),
         );
         $workQueue = $this->buildWorkQueue($userId, $attentionContext, $employeeScope);
@@ -1200,7 +1201,7 @@ class EmployeeDashboardService
         $employeeOptions = $this->formatDashboardEmployeeOptions($employees);
         $defaultEmployeeId = (string) ($employeeOptions[0]['id'] ?? '');
         $perEmployee = $employeeScope
-            ? ['leads' => [], 'bookings' => [], 'tasks' => [], 'whatsapp_assigned_unread' => []]
+            ? ['leads' => [], 'bookings' => [], 'tasks' => [], 'whatsapp_assigned_unread' => [], 'unlinked_calls' => []]
             : $this->buildPerEmployeeAttentionData($today, $employees);
 
         return [
@@ -1221,6 +1222,11 @@ class EmployeeDashboardService
                 ? $this->pendingTasksList($today, $userId)
                 : ['total' => 0, 'items' => collect()],
             'tasks_all' => $this->pendingTasksList($today, null),
+            'unlinked_calls_yours' => $employeeScope
+                ? $this->unlinkedCallsList($userId)
+                : ['total' => 0, 'items' => collect()],
+            'unlinked_calls_all' => $this->unlinkedCallsList(null),
+            'needs_callback' => $this->needsCallbackList(),
             'employee_options' => $employeeOptions,
             'default_employee_id' => $defaultEmployeeId,
             'per_employee' => $perEmployee,
@@ -1262,7 +1268,8 @@ class EmployeeDashboardService
      *     leads: array<string, array{total: int, items: mixed, view_all_url: string}>,
      *     bookings: array<string, array{total: int, items: mixed, view_all_url: string}>,
      *     tasks: array<string, array{total: int, items: mixed, view_all_url: string}>,
-     *     whatsapp_assigned_unread: array<string, array{total: int, items: mixed, view_all_url: string}>
+     *     whatsapp_assigned_unread: array<string, array{total: int, items: mixed, view_all_url: string}>,
+     *     unlinked_calls: array<string, array{total: int, items: mixed, view_all_url: string}>
      * }
      */
     private function buildPerEmployeeAttentionData(Carbon $today, Collection $employees): array
@@ -1272,8 +1279,10 @@ class EmployeeDashboardService
         $bookings = $this->bookingFollowupsPendingForEmployees($today, $employeeIds);
         $tasks = $this->pendingTasksForEmployees($today, $employeeIds);
         $whatsappAssignedUnread = $this->whatsappAssignedUnreadForEmployees($employeeIds);
+        $unlinkedCalls = $this->unlinkedCallsForEmployees($employeeIds);
 
         foreach ($employeeIds as $employeeId) {
+            $unlinkedCalls[$employeeId]['view_all_url'] = $this->unlinkedCallsUrl($employeeId);
             $leads[$employeeId]['view_all_url'] = route('admin.lead.todays_followups', ['handled_by' => $employeeId]);
             $bookings[$employeeId]['view_all_url'] = route('admin.booking.todays_followups', ['assignee_id' => $employeeId]);
             $tasks[$employeeId]['view_all_url'] = route('admin.task-board.index');
@@ -1290,6 +1299,7 @@ class EmployeeDashboardService
             'bookings' => $bookings,
             'tasks' => $tasks,
             'whatsapp_assigned_unread' => $whatsappAssignedUnread,
+            'unlinked_calls' => $unlinkedCalls,
         ];
     }
 
@@ -1390,6 +1400,7 @@ class EmployeeDashboardService
             'unassigned_bookings' => translate('Employee_focus_unassigned_bookings'),
             'whatsapp_unassigned' => translate('Employee_focus_unassigned_whatsapp'),
             'whatsapp_assigned_unread' => translate('Employee_focus_assigned_whatsapp_unread'),
+            'needs_callback' => translate('Employee_focus_needs_callback'),
         ];
 
         $pendingParts = [];
@@ -2342,6 +2353,7 @@ class EmployeeDashboardService
             [$leadCounts, $leadUrls] = $this->mapEmployeeMetricArrays($context['per_employee']['leads'] ?? []);
             [$bookingCounts, $bookingUrls] = $this->mapEmployeeMetricArrays($context['per_employee']['bookings'] ?? []);
             [$taskCounts, $taskUrls] = $this->mapEmployeeMetricArrays($context['per_employee']['tasks'] ?? []);
+            [$callCounts, $callUrls] = $this->mapEmployeeMetricArrays($context['per_employee']['unlinked_calls'] ?? []);
 
             return [
                 $this->buildAdminSplitWidget(
@@ -2384,6 +2396,19 @@ class EmployeeDashboardService
                     $taskUrls,
                     true,
                 ),
+                $this->buildAdminSplitWidget(
+                    'unlinked_calls',
+                    translate('Unlinked_calls'),
+                    'phone_missed',
+                    'call',
+                    $callCounts,
+                    (int) $context['unlinked_calls_all']['total'],
+                    $this->unlinkedCallsUrl(null),
+                    'inbox-box-unlinked_calls',
+                    $employeeOptions,
+                    $defaultEmployeeId,
+                    $callUrls,
+                ) + ['requires_permission' => 'lead_view'],
             ];
         }
 
@@ -2422,6 +2447,19 @@ class EmployeeDashboardService
                 'total' => $context['tasks_yours']['total'],
                 'url' => route('admin.task-board.index'),
                 'scroll_to' => 'inbox-box-pending_tasks',
+            ],
+            [
+                'key' => 'unlinked_calls',
+                'type' => 'split',
+                'title' => translate('Unlinked_calls'),
+                'icon' => 'phone_missed',
+                'tone' => 'call',
+                'yours' => $context['unlinked_calls_yours']['total'],
+                'all' => $context['unlinked_calls_all']['total'],
+                'url_yours' => $this->unlinkedCallsUrl($userId),
+                'url_all' => $this->unlinkedCallsUrl(null),
+                'scroll_to' => 'inbox-box-unlinked_calls',
+                'requires_permission' => 'lead_view',
             ],
         ];
     }
@@ -2509,6 +2547,17 @@ class EmployeeDashboardService
                 'requires_permission' => 'whatsapp_chat_view',
             ],
             $assignedUnreadWidget,
+            [
+                'key' => 'needs_callback',
+                'type' => 'single',
+                'title' => translate('Needs_callback'),
+                'icon' => 'phone_callback',
+                'tone' => 'callback',
+                'total' => $context['needs_callback']['total'],
+                'url' => $this->needsCallbackUrl(),
+                'scroll_to' => 'inbox-box-needs_callback',
+                'requires_permission' => 'lead_view',
+            ],
         ];
     }
 
@@ -2594,9 +2643,36 @@ class EmployeeDashboardService
                 ),
             ];
 
+        $callTabs = $employeeScope
+            ? [
+                'yours' => [
+                    'label' => translate('Yours'),
+                    'total' => $context['unlinked_calls_yours']['total'],
+                    'items' => $context['unlinked_calls_yours']['items'],
+                ],
+                'all' => [
+                    'label' => translate('All'),
+                    'total' => $context['unlinked_calls_all']['total'],
+                    'items' => $context['unlinked_calls_all']['items'],
+                ],
+            ]
+            : [
+                'all' => [
+                    'label' => translate('All'),
+                    'total' => $context['unlinked_calls_all']['total'],
+                    'items' => $context['unlinked_calls_all']['items'],
+                ],
+                'employee' => $this->buildEmployeeTab(
+                    $employeeOptions,
+                    $context['per_employee']['unlinked_calls'] ?? [],
+                    $defaultEmployeeId,
+                ),
+            ];
+
         $leadTabs = $this->tabsWithAssigneeColumn($leadTabs, 'lead_followup');
         $bookingTabs = $this->tabsWithAssigneeColumn($bookingTabs, 'booking_followup');
         $taskTabs = $this->tabsWithAssigneeColumn($taskTabs, 'task');
+        $callTabs = $this->tabsWithAssigneeColumn($callTabs, 'call');
 
         $defaultLeadEmployeeUrl = $context['per_employee']['leads'][$defaultEmployeeId]['view_all_url']
             ?? route('admin.lead.todays_followups');
@@ -2654,6 +2730,24 @@ class EmployeeDashboardService
                 'view_all_all_url' => route('admin.task-board.index'),
                 'footer_yours_label' => translate('View_your_tasks'),
                 'footer_all_label' => translate('View_all_tasks'),
+            ],
+            [
+                'key' => 'unlinked_calls',
+                'box_type' => 'tabbed',
+                'list_format' => 'call',
+                'layout_slot' => 'side',
+                'columns' => $this->listColumns('call'),
+                'title' => translate('Unlinked_calls'),
+                'icon' => 'phone_missed',
+                'tone' => 'call',
+                'tabs' => $callTabs,
+                'requires_permission' => 'lead_view',
+                'view_all_yours_url' => $employeeScope
+                    ? $this->unlinkedCallsUrl($userId)
+                    : ($context['per_employee']['unlinked_calls'][$defaultEmployeeId]['view_all_url'] ?? $this->unlinkedCallsUrl(null)),
+                'view_all_all_url' => $this->unlinkedCallsUrl(null),
+                'footer_yours_label' => translate('View_your_unlinked_calls'),
+                'footer_all_label' => translate('View_all_unlinked_calls'),
             ],
         ];
     }
@@ -2793,6 +2887,28 @@ class EmployeeDashboardService
                 'view_all_all_url' => $assignedUnreadViewAllUrl,
                 'footer_yours_label' => translate('View_your_follow_ups'),
                 'footer_all_label' => translate('View_unread'),
+            ],
+            [
+                'key' => 'needs_callback',
+                'box_type' => 'tabbed',
+                'list_format' => 'call',
+                'layout_slot' => 'default',
+                'columns' => $this->listColumns('call', true),
+                'title' => translate('Needs_callback'),
+                'icon' => 'phone_callback',
+                'tone' => 'callback',
+                'requires_permission' => 'lead_view',
+                'tabs' => [
+                    'all' => [
+                        'label' => translate('All'),
+                        'total' => $context['needs_callback']['total'],
+                        'items' => $context['needs_callback']['items'],
+                    ],
+                ],
+                'view_all_yours_url' => $this->needsCallbackUrl(),
+                'view_all_all_url' => $this->needsCallbackUrl(),
+                'footer_yours_label' => translate('View_calls_needing_callback'),
+                'footer_all_label' => translate('View_calls_needing_callback'),
             ],
         ];
     }
@@ -3600,6 +3716,160 @@ class EmployeeDashboardService
     }
 
     /**
+     * Calls with no live lead or booking, matching the Calls page "Unmatched" filter.
+     */
+    private function unlinkedCallsQuery()
+    {
+        return SuperfoneCall::query()
+            ->whereDoesntHave('lead')
+            ->whereDoesntHave('booking');
+    }
+
+    private function unlinkedCallsUrl(?string $employeeUserId): string
+    {
+        $query = ['matched' => 'no'];
+        if ($employeeUserId !== null) {
+            $query['employee'] = $employeeUserId;
+        }
+
+        return route('admin.calls.index', $query);
+    }
+
+    /**
+     * @return array{total: int, items: Collection<int, array<string, mixed>>}
+     */
+    private function unlinkedCallsList(?string $employeeUserId, int $previewLimit = 8): array
+    {
+        if (! Schema::hasTable('superfone_calls')) {
+            return ['total' => 0, 'items' => collect()];
+        }
+
+        $base = $this->unlinkedCallsQuery()
+            ->when($employeeUserId !== null, fn ($q) => $q->where('employee_user_id', $employeeUserId));
+
+        $calls = (clone $base)
+            ->with('employee')
+            ->orderByDesc('started_at')
+            ->orderByDesc('id')
+            ->take($previewLimit)
+            ->get();
+
+        return [
+            'total' => (clone $base)->count(),
+            'items' => $this->formatCallItems($calls, $employeeUserId === null, ['matched' => 'no']),
+        ];
+    }
+
+    private function needsCallbackUrl(): string
+    {
+        return route('admin.calls.index', ['outcome' => 'needs_callback']);
+    }
+
+    /**
+     * Inbound missed and unallocated calls nobody has called back or marked contacted yet.
+     *
+     * @return array{total: int, items: Collection<int, array<string, mixed>>}
+     */
+    private function needsCallbackList(int $previewLimit = 8): array
+    {
+        if (! Schema::hasTable('superfone_calls')) {
+            return ['total' => 0, 'items' => collect()];
+        }
+
+        $base = SuperfoneCall::query()->awaitingCallback();
+
+        $calls = (clone $base)
+            ->with('employee')
+            ->orderByDesc('superfone_calls.started_at')
+            ->orderByDesc('superfone_calls.id')
+            ->take($previewLimit)
+            ->get();
+
+        return [
+            'total' => (clone $base)->count(),
+            'items' => $this->formatCallItems($calls, true, ['outcome' => 'needs_callback']),
+        ];
+    }
+
+    /**
+     * @param  list<string>  $employeeIds
+     * @return array<string, array{total: int, items: Collection<int, array<string, mixed>>}>
+     */
+    private function unlinkedCallsForEmployees(array $employeeIds, int $previewLimit = 8): array
+    {
+        $buckets = [];
+        foreach ($employeeIds as $employeeId) {
+            $buckets[$employeeId] = ['total' => 0, 'items' => collect()];
+        }
+        if ($employeeIds === [] || ! Schema::hasTable('superfone_calls')) {
+            return $buckets;
+        }
+
+        $counts = $this->unlinkedCallsQuery()
+            ->whereIn('employee_user_id', $employeeIds)
+            ->selectRaw('employee_user_id, COUNT(*) as aggregate')
+            ->groupBy('employee_user_id')
+            ->pluck('aggregate', 'employee_user_id');
+
+        foreach ($counts as $employeeId => $total) {
+            $employeeId = (string) $employeeId;
+            if (! isset($buckets[$employeeId]) || (int) $total === 0) {
+                continue;
+            }
+
+            $calls = $this->unlinkedCallsQuery()
+                ->where('employee_user_id', $employeeId)
+                ->orderByDesc('started_at')
+                ->orderByDesc('id')
+                ->take($previewLimit)
+                ->get();
+
+            $buckets[$employeeId] = [
+                'total' => (int) $total,
+                'items' => $this->formatCallItems($calls, false, ['matched' => 'no']),
+            ];
+        }
+
+        return $buckets;
+    }
+
+    /**
+     * @param  Collection<int, SuperfoneCall>  $calls
+     * @param  array<string, string>  $callsPageFilters
+     * @return Collection<int, array<string, mixed>>
+     */
+    private function formatCallItems(Collection $calls, bool $showAssignee, array $callsPageFilters): Collection
+    {
+        return $calls->map(function (SuperfoneCall $call) use ($showAssignee, $callsPageFilters) {
+            $datetime = $call->started_at ?? $call->created_at;
+            $phone = trim((string) $call->customer_phone);
+            $digits = (string) ($call->customer_phone_digits ?: '');
+            $unallocated = $call->disposition === 'UNALLOCATED' && $call->outcome !== 'missed';
+
+            $row = [
+                'url' => route('admin.calls.index', $callsPageFilters + array_filter([
+                    'q' => $digits !== '' ? $digits : null,
+                ])),
+                'name' => $phone !== '' ? $phone : translate('Unknown'),
+                'name_sub' => $call->directionLabel(),
+                'type' => $unallocated ? translate('Unallocated') : $call->outcomeLabel(),
+                'datetime' => $datetime,
+                'datetime_display' => $this->formatListDateTime($datetime),
+            ];
+
+            if ($showAssignee) {
+                $staffName = trim((string) $call->staff_name);
+                $row['assignee_label'] = $this->employeeDisplayName(
+                    $call->employee,
+                    $staffName !== '' ? $staffName : translate('Unassigned'),
+                );
+            }
+
+            return $row;
+        })->values();
+    }
+
+    /**
      * @return array{total: int, items: Collection<int, array<string, mixed>>}
      */
     private function leadFollowupsPendingTillToday(Carbon $today, ?string $handledByUserId, int $previewLimit = 8): array
@@ -3763,6 +4033,11 @@ class EmployeeDashboardService
                 ['key' => 'type', 'label' => translate('Type')],
                 ['key' => 'datetime', 'label' => translate('Date_time')],
                 ['key' => 'urgency', 'label' => translate('Urgency')],
+            ],
+            'call' => [
+                ['key' => 'name', 'label' => translate('Phone')],
+                ['key' => 'type', 'label' => translate('Result')],
+                ['key' => 'datetime', 'label' => translate('Date_time')],
             ],
             default => [],
         };

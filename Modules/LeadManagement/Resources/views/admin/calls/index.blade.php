@@ -596,7 +596,7 @@
             <div class="card calls-filter-card mb-3">
                 <div class="card-body">
             @php
-                $callsActiveFilters = collect(['q', 'outcome', 'agent', 'matched', 'from', 'to', 'direction'])
+                $callsActiveFilters = collect(['q', 'outcome', 'agent', 'employee', 'matched', 'from', 'to', 'direction'])
                     ->filter(fn ($key) => request()->filled($key))
                     ->count();
                 if ($showingDeleted) {
@@ -617,6 +617,9 @@
             <form method="get" action="{{ route('admin.calls.index') }}" class="calls-filter-bar" id="calls-filter-form">
                 @if($directionReset)
                     <input type="hidden" name="direction" value="{{ $directionReset['direction'] }}">
+                @endif
+                @if(request()->filled('employee'))
+                    <input type="hidden" name="employee" value="{{ request('employee') }}">
                 @endif
                 <div class="calls-filter-field calls-filter-field--search">
                     <label for="call-q">{{ translate('Search') }}</label>

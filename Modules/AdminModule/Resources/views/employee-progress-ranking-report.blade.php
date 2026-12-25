@@ -4,7 +4,7 @@
 
 @push('css_or_js')
 <link rel="stylesheet" href="{{ asset('assets/admin-module/css/employee-progress-premium.css') }}?v=2026101512">
-<link rel="stylesheet" href="{{ asset('assets/admin-module/css/employee-dashboard.css') }}?v=2026101512">
+<link rel="stylesheet" href="{{ asset('assets/admin-module/css/employee-dashboard.css') }}?v=2026122502">
 <style>
     .ranking-marks-report .page-head-employee .form-select {
         min-width: 180px; max-width: 240px;

@@ -15,6 +15,8 @@
         'unassigned_leads' => translate('No_unassigned_leads'),
         'unassigned_bookings' => translate('No_unassigned_bookings'),
         'pending_tasks' => translate('No_pending_tasks'),
+        'unlinked_calls' => translate('No_unlinked_calls'),
+        'needs_callback' => translate('No_calls_need_callback'),
         'lead_followups_pending', 'booking_followups_pending' => translate('All_caught_up'),
         default => translate('no_data_available'),
     };
@@ -23,6 +25,7 @@
     $employeeFooterTemplate = match ($box['key'] ?? '') {
         'pending_tasks' => translate('View_employee_tasks'),
         'whatsapp_assigned_unread' => translate('View_employee_whatsapp_messages'),
+        'unlinked_calls' => translate('View_employee_unlinked_calls'),
         'lead_followups_pending', 'booking_followups_pending' => translate('View_employee_follow_ups'),
         default => '',
     };
