@@ -21,12 +21,12 @@ class WorkflowNextStepService
     public function forLead(Lead $lead, array $context = []): array
     {
         $lead->loadMissing(['followups']);
-        $typeHistory = $context['typeHistory'] ?? LeadTypeHistory::where('lead_id', $lead->id)
-            ->where('type', $lead->lead_type)
-            ->latest()
-            ->first();
+        $typeHistory = $context['typeHistory'] ?? LeadTypeHistory::currentFor((int) $lead->id, (string) $lead->lead_type);
         $customerData = ($typeHistory && is_array($typeHistory->data ?? null)) ? $typeHistory->data : [];
         $leadBooking = $context['leadBooking'] ?? null;
+        if (empty($leadBooking)) {
+            $leadBooking = $this->resolveLeadBooking($lead, $customerData);
+        }
         $isPendingCustomer = $context['isPendingCustomerStatus'] ?? true;
 
         $scenario = $this->resolveLeadScenario($lead, $customerData, $leadBooking, $isPendingCustomer);
@@ -61,6 +61,20 @@ class WorkflowNextStepService
 
         if (in_array($status, ['completed', 'canceled', 'refunded'], true)) {
             return $this->emptyContext('booking', (string) $booking->id);
+        }
+
+        // Non-responsive bookings stay open, but follow-ups are closed.
+        if ($booking->isCustomerNonResponsive()) {
+            $ctx = $this->emptyContext('booking', (string) $booking->id);
+            if (in_array($status, ['pending', 'accepted', 'ongoing', 'on_hold'], true)) {
+                $completions = $this->completionMap(WorkflowStepCompletion::ENTITY_BOOKING, (string) $booking->id);
+                $detectCtx = ['booking' => $booking];
+                $closeSteps = $this->resolveSteps('booking.close', $completions, $detectCtx);
+                $ctx['close_steps'] = $closeSteps;
+                $ctx['close_next'] = $this->findNext($closeSteps);
+            }
+
+            return $ctx;
         }
 
         $scenario = in_array($status, ['accepted', 'ongoing', 'on_hold', 'pending'], true)
@@ -278,7 +292,14 @@ class WorkflowNextStepService
     {
         $lead->loadMissing(['followups']);
         $completions = $this->completionMap(WorkflowStepCompletion::ENTITY_LEAD, (int) $lead->id);
-        $detectCtx = ['lead' => $lead];
+        $typeHistory = LeadTypeHistory::currentFor((int) $lead->id, (string) $lead->lead_type);
+        $customerData = ($typeHistory && is_array($typeHistory->data ?? null)) ? $typeHistory->data : [];
+        $detectCtx = [
+            'lead' => $lead,
+            'typeHistory' => $typeHistory,
+            'customerData' => $customerData,
+            'leadBooking' => $this->resolveLeadBooking($lead, $customerData),
+        ];
 
         $done = [];
         foreach ($stepKeys as $key) {
@@ -447,8 +468,55 @@ class WorkflowNextStepService
             return true;
         }
         $data = $detectCtx['customerData'] ?? [];
+        if (is_array($data) && ! empty($data['booking_id'])) {
+            return true;
+        }
 
-        return ! empty($data['booking_id']);
+        $lead = $detectCtx['lead'] ?? null;
+        if (! $lead instanceof Lead) {
+            return false;
+        }
+
+        return $this->resolveLeadBooking($lead, is_array($data) ? $data : []) !== null;
+    }
+
+    /**
+     * Linked booking for a customer lead: history booking_id, then bookings.lead_id.
+     * Phone-only matches are ignored, same as the lead show page.
+     *
+     * @param  array<string, mixed>  $customerData
+     * @return array{id: string, readable_id: string|null}|null
+     */
+    public function resolveLeadBooking(Lead $lead, array $customerData = []): ?array
+    {
+        if ($lead->lead_type !== Lead::TYPE_CUSTOMER) {
+            return null;
+        }
+
+        $historyBookingId = $customerData['booking_id'] ?? null;
+        if (! empty($historyBookingId)) {
+            $booking = Booking::query()->find($historyBookingId, ['id', 'readable_id']);
+            if ($booking) {
+                return [
+                    'id' => (string) $booking->id,
+                    'readable_id' => $booking->readable_id,
+                ];
+            }
+        }
+
+        $booking = Booking::query()
+            ->where('lead_id', $lead->id)
+            ->orderByDesc('created_at')
+            ->first(['id', 'readable_id']);
+
+        if (! $booking) {
+            return null;
+        }
+
+        return [
+            'id' => (string) $booking->id,
+            'readable_id' => $booking->readable_id,
+        ];
     }
 
     /**

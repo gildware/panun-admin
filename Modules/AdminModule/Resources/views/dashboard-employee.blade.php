@@ -3,7 +3,7 @@
 @section('title', translate('dashboard'))
 
 @push('css_or_js')
-<link rel="stylesheet" href="{{ asset('assets/admin-module/css/employee-dashboard.css') }}?v=2026101512">
+<link rel="stylesheet" href="{{ asset('assets/admin-module/css/employee-dashboard.css') }}?v=2026122626">
 <link rel="stylesheet" href="{{ asset('assets/admin-module/css/employee-progress-premium.css') }}?v=2026101512">
 <style>
     .staff-presence-panel {
@@ -102,9 +102,15 @@
     .staff-presence-history-btn .material-symbols-outlined { font-size: 14px; }
     .staff-presence-panel__body { padding: 0; }
     .staff-presence-table-wrap {
+        max-width: 100%;
         max-height: 340px;
         overflow: auto;
         -webkit-overflow-scrolling: touch;
+    }
+    .staff-presence-panel {
+        max-width: 100%;
+        min-width: 0;
+        overflow: hidden;
     }
     .staff-presence-table {
         width: 100%;
@@ -293,6 +299,8 @@
                 @endif
             </div>
         @endif
+
+        @include('adminmodule::partials._quick-phone-lookup')
 
         {{-- Work queue: pending vs new to pick up --}}
         <div id="what-needs-attention" class="mb-3">

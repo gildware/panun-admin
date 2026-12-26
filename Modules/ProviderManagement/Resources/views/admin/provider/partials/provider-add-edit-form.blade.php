@@ -593,6 +593,16 @@
                     </div>
                 </div>
 
+                @if($isEdit)
+                    <div class="mb-30">
+                        @include('providermanagement::admin.provider.partials._contact-other-phones', [
+                            'provider' => $provider,
+                            'providerOtherPhones' => $providerOtherPhones ?? [],
+                            'otherPhoneAjax' => true,
+                        ])
+                    </div>
+                @endif
+
                 <div class="mb-30">
                     <div class="form-floating form-floating__icon">
                         <input
@@ -1526,6 +1536,21 @@
                     syncProviderZoneLabelStyles();
                     if (input.checked) {
                         expandProviderZoneAncestors(input);
+                    }
+
+                    // Leaves are toggled programmatically after the form's own change handlers ran.
+                    if (typeof window.markProviderEditUserEdited === "function") {
+                        window.markProviderEditUserEdited();
+                    } else if (typeof window.refreshProviderEditDirtyState === "function") {
+                        window.refreshProviderEditDirtyState();
+                    }
+
+                    var leafForValidation = document.querySelector("input.provider-zone-leaf-cb");
+                    if (leafForValidation && typeof jQuery !== "undefined") {
+                        var zoneValidator = jQuery(leafForValidation).closest("form").data("validator");
+                        if (zoneValidator) {
+                            zoneValidator.element(leafForValidation);
+                        }
                     }
                 });
 

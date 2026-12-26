@@ -26,9 +26,9 @@
             <table class="table table-hover align-middle table-leads-fixed-layout mb-0">
                 <thead class="table-light">
                 <tr>
-                <th>{{ translate('ID') }}</th>
-                <th>{{ translate('Name') }}</th>
-                <th>{{ translate('Phone') }}</th>
+                <th class="lead-sticky-col lead-sticky-col--id">{{ translate('ID') }}</th>
+                <th class="lead-sticky-col lead-sticky-col--name">{{ translate('Name') }}</th>
+                <th class="lead-sticky-col lead-sticky-col--phone">{{ translate('Phone') }}</th>
                 @if($showsTemperature)
                     <th>{{ translate('Lead_Temperature') }}</th>
                 @endif
@@ -64,7 +64,7 @@
                     @if($isCustomerTab)
                         <th>{{ translate('Tags') }}</th>
                     @endif
-                    <th class="text-center">{{ translate('Action') }}</th>
+                    <th class="text-center lead-sticky-col lead-sticky-col--action">{{ translate('Action') }}</th>
                 </tr>
                 </thead>
                 <tbody>
@@ -73,9 +73,9 @@
                         $leadDetailUrl = route('admin.lead.show', $lead->id);
                     @endphp
                     <tr class="lead-table-row" data-lead-url="{{ $leadDetailUrl }}">
-                        <td class="link-primary">{{ $lead->id }}</td>
-                        <td>{{ $lead->name ?? '—' }}</td>
-                        <td>
+                        <td class="link-primary lead-sticky-col lead-sticky-col--id">{{ $lead->id }}</td>
+                        <td class="lead-sticky-col lead-sticky-col--name" title="{{ $lead->name }}">{{ $lead->name ?? '—' }}</td>
+                        <td class="lead-sticky-col lead-sticky-col--phone">
                             <div class="text-nowrap">{{ $lead->phone_number }}@include('adminmodule::partials._copy-phone-btn', ['phone' => $lead->phone_number])</div>
                             @php $extraPhones = $leadOtherPhones[$lead->id] ?? []; @endphp
                             @foreach($extraPhones as $extraPhone)
@@ -200,7 +200,7 @@
                                 @endforelse
                             </td>
                         @endif
-                        <td class="text-center">
+                        <td class="text-center lead-sticky-col lead-sticky-col--action">
                             <a href="{{ $leadDetailUrl }}"
                                class="btn btn-sm btn--primary btn-lead-view"
                                data-lead-url="{{ $leadDetailUrl }}"

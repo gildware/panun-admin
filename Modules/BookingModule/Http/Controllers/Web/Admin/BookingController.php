@@ -682,6 +682,10 @@ class BookingController extends Controller
         $customer = User::findByContactPhoneScoped((string) $leadModel->phone_number, CUSTOMER_USER_TYPES);
 
         if (!$customer) {
+            if (! \App\Support\ProviderPhone::isAcceptableCustomerPhone((string) $leadModel->phone_number)) {
+                Toastr::error(translate('Please enter a valid 10-digit Indian mobile number, or a foreign number starting with + and the country code.'));
+                return redirect()->route('admin.lead.show', $leadModel->id);
+            }
             $defaultPassword = config('app.default_customer_password', '12345678');
             $customer = new User();
             $customer->first_name = $leadModel->name;
@@ -698,10 +702,7 @@ class BookingController extends Controller
         }
 
         // Load latest customer-type history data for this lead (service info, estimated date, etc.)
-        $typeHistory = \Modules\LeadManagement\Entities\LeadTypeHistory::where('lead_id', $leadModel->id)
-            ->where('type', 'customer')
-            ->latest()
-            ->first();
+        $typeHistory = \Modules\LeadManagement\Entities\LeadTypeHistory::currentFor((int) $leadModel->id, 'customer');
 
         $customerData = ($typeHistory && is_array($typeHistory->data)) ? $typeHistory->data : [];
 
@@ -812,6 +813,10 @@ class BookingController extends Controller
 
         $customer = User::findByContactPhoneScoped((string) $wa->phone, CUSTOMER_USER_TYPES);
         if (!$customer) {
+            if (! \App\Support\ProviderPhone::isAcceptableCustomerPhone((string) $wa->phone)) {
+                Toastr::error(translate('Please enter a valid 10-digit Indian mobile number, or a foreign number starting with + and the country code.'));
+                return redirect()->route('admin.whatsapp.conversations.index', ['channel' => 'whatsapp', 'tab' => 'bookings']);
+            }
             $defaultPassword = config('app.default_customer_password', '12345678');
             $customer = new User();
             $name = trim((string) ($wa->name ?? ''));
@@ -3241,11 +3246,10 @@ class BookingController extends Controller
             ->where('status', 'scheduled')
             // Include missed follow-ups from previous days up to and including today.
             ->whereDate('date', '<=', $effectiveTo)
-            ->whereHas('booking', function ($bookingQuery) use ($selectedBookingStatus, $bookingStatusOptions) {
+            ->whereHas('booking', function ($bookingQuery) use ($selectedBookingStatus) {
+                $bookingQuery->eligibleForScheduledFollowups();
                 if ($selectedBookingStatus !== '') {
                     $bookingQuery->where('booking_status', $selectedBookingStatus);
-                } else {
-                    $bookingQuery->whereIn('booking_status', $bookingStatusOptions);
                 }
             })
             ->when($dateFrom, function ($q) use ($dateFrom) {
@@ -3693,6 +3697,11 @@ class BookingController extends Controller
     {
         $this->authorize('booking_view');
         $booking = $this->booking->findOrFail($id);
+        if ($booking->isCustomerNonResponsive()) {
+            Toastr::error(translate('Booking_non_responsive_has_no_followups'));
+
+            return $this->redirectAfterBookingFollowup($request, $booking);
+        }
         $requiresNext = $booking->requiresMandatoryNextFollowup();
         $followupAction = $request->input('followup_action', BookingFollowup::ACTION_TAKEN);
 
@@ -3711,7 +3720,7 @@ class BookingController extends Controller
     {
         $this->authorize('booking_view');
         $booking = $this->booking->findOrFail($id);
-        if (! $booking->requiresMandatoryNextFollowup()) {
+        if (! $booking->isOpenBookingStatus()) {
             abort(400, 'Only open bookings can be marked non-responsive');
         }
 
@@ -3734,8 +3743,8 @@ class BookingController extends Controller
     {
         $this->authorize('booking_view');
         $booking = $this->booking->findOrFail($id);
-        if (! $booking->isCustomerNonResponsive() || ! $booking->requiresMandatoryNextFollowup()) {
-            abort(400, 'This booking customer follow-up is not closed as non-responsive');
+        if (! $booking->isCustomerNonResponsive() || ! $booking->isOpenBookingStatus()) {
+            abort(400, 'This booking is not closed as non-responsive');
         }
 
         app(BookingFollowupService::class)->reopenCustomerNonResponsive(
@@ -4560,6 +4569,11 @@ class BookingController extends Controller
     {
         $this->authorize('booking_view');
         $booking = $this->booking->findOrFail($id);
+        if ($booking->isCustomerNonResponsive()) {
+            Toastr::error(translate('Booking_non_responsive_has_no_followups'));
+
+            return $this->redirectAfterBookingFollowup($request, $booking);
+        }
         $followup = $booking->followups()->find($followupId);
 
         if (! $followup) {
@@ -4789,6 +4803,11 @@ class BookingController extends Controller
     {
         $this->authorize('booking_view');
         $booking = $this->booking->findOrFail($id);
+        if ($booking->isCustomerNonResponsive()) {
+            Toastr::error(translate('Booking_non_responsive_has_no_followups'));
+
+            return $this->redirectAfterBookingFollowup($request, $booking);
+        }
         $followup = $booking->followups()->findOrFail($followupId);
 
         $request->merge(['remarks' => trim((string) $request->input('remarks', ''))]);
@@ -4824,13 +4843,36 @@ class BookingController extends Controller
 
         if ($followup->isTaken() && ! empty($validated['followup_at'])) {
             $dueForTaken = $followup->due_followup_at ?? $followup->date;
-            if ($error = $this->bookingFollowupTakenAtOverdueError(
+            $newTakenAt = Carbon::parse($validated['followup_at']);
+            if ($error = $this->bookingFollowupTakenAtOverdueError($dueForTaken, $newTakenAt)) {
+                return $this->redirectBackAfterBookingFollowup($request, $booking)
+                    ->withInput()
+                    ->withErrors(['followup_at' => $error]);
+            }
+            if ($error = $this->bookingFollowupTakenAtCannotReduceLatenessError(
                 $dueForTaken,
-                Carbon::parse($validated['followup_at'])
+                $followup->followup_at,
+                $newTakenAt
             )) {
                 return $this->redirectBackAfterBookingFollowup($request, $booking)
                     ->withInput()
                     ->withErrors(['followup_at' => $error]);
+            }
+        }
+
+        // Moving a still-pending overdue due date is a late reschedule — keep the miss on record/marks.
+        if ($followup->status === 'scheduled' && $dueChanged) {
+            $oldDue = Carbon::parse($previousDue);
+            $actedAt = Carbon::now();
+            if ($oldDue->lt($actedAt)) {
+                return $this->convertOverdueScheduledBookingFollowupToReschedule(
+                    $request,
+                    $booking,
+                    $followup,
+                    $validated,
+                    $oldDue,
+                    $actedAt
+                );
             }
         }
 
@@ -4850,6 +4892,9 @@ class BookingController extends Controller
             $payload['contact_channel'] = null;
             $payload['next_followup_at'] = null;
         } else {
+            // History rows: never rewrite the original due — that would wipe late marks.
+            $payload['date'] = $followup->date;
+            $payload['due_followup_at'] = $followup->due_followup_at ?? $followup->date;
             $payload['followup_at'] = $validated['followup_at'] ?? $followup->followup_at;
             $payload['contact_channel'] = $validated['contact_channel'] ?? $followup->contact_channel;
             $payload['next_followup_at'] = $validated['next_followup_at'] ?? null;
@@ -4877,6 +4922,64 @@ class BookingController extends Controller
         );
 
         Toastr::success(translate('Follow_up_updated_successfully'));
+
+        return $this->redirectAfterBookingFollowup($request, $booking);
+    }
+
+    /**
+     * @param  array<string, mixed>  $validated
+     */
+    protected function convertOverdueScheduledBookingFollowupToReschedule(
+        Request $request,
+        Booking $booking,
+        BookingFollowup $followup,
+        array $validated,
+        Carbon $oldDue,
+        Carbon $actedAt
+    ): RedirectResponse {
+        $for = (string) ($validated['for'] ?? $followup->for);
+        $nextAt = $validated['date'];
+        $remarks = $validated['remarks'] ?? null;
+
+        BookingAuditLogger::recordFollowupMissedIfPast(
+            (string) $booking->id,
+            $oldDue,
+            $actedAt,
+            $for
+        );
+
+        $followup->update([
+            'for' => $for,
+            'status' => 'rescheduled',
+            'date' => $oldDue,
+            'due_followup_at' => $oldDue,
+            'followup_at' => null,
+            'contact_channel' => null,
+            'remarks' => $remarks,
+            'reschedule_reason' => $remarks,
+            'next_followup_at' => $nextAt,
+            'rescheduled_at' => $actedAt,
+            'urgency' => $validated['urgency'] ?? $followup->urgency ?? BookingFollowup::URGENCY_MEDIUM,
+        ]);
+
+        BookingAuditLogger::recordFollowupRescheduled(
+            (string) $booking->id,
+            $oldDue,
+            $nextAt,
+            $remarks,
+            $for
+        );
+
+        app(BookingFollowupService::class)->schedule(
+            $booking,
+            $nextAt,
+            $for,
+            null,
+            null,
+            $validated['urgency'] ?? $followup->urgency ?? BookingFollowup::URGENCY_MEDIUM
+        );
+
+        Toastr::success(translate('Follow_up_rescheduled_successfully'));
 
         return $this->redirectAfterBookingFollowup($request, $booking);
     }
@@ -5101,6 +5204,28 @@ class BookingController extends Controller
         $due = $dueAt instanceof Carbon ? $dueAt : Carbon::parse($dueAt);
         if ($due->isPast() && $takenAt->lt($due)) {
             return translate('Follow_up_taken_at_cannot_be_before_due_when_overdue');
+        }
+
+        return null;
+    }
+
+    protected function bookingFollowupTakenAtCannotReduceLatenessError(
+        mixed $dueAt,
+        mixed $previousTakenAt,
+        Carbon $newTakenAt
+    ): ?string {
+        if ($dueAt === null || $dueAt === '' || $previousTakenAt === null || $previousTakenAt === '') {
+            return null;
+        }
+
+        $due = $dueAt instanceof Carbon ? $dueAt : Carbon::parse($dueAt);
+        $previousTaken = $previousTakenAt instanceof Carbon
+            ? $previousTakenAt
+            : Carbon::parse($previousTakenAt);
+
+        if ($previousTaken->gt($due) && $newTakenAt->lt($previousTaken)) {
+            return translate('Follow_up_taken_at_cannot_reduce_recorded_lateness')
+                ?? 'This follow-up was already taken late. Taken on cannot be moved earlier than the recorded time.';
         }
 
         return null;
@@ -11477,10 +11602,7 @@ class BookingController extends Controller
         $bookedOrCompletedStatus = \Modules\LeadManagement\Entities\CustomerLeadStatus::where('base_type', 'booked')->first()
             ?: \Modules\LeadManagement\Entities\CustomerLeadStatus::where('base_type', 'completed')->first();
 
-        $history = \Modules\LeadManagement\Entities\LeadTypeHistory::where('lead_id', $lead->id)
-            ->where('type', 'customer')
-            ->latest()
-            ->first();
+        $history = \Modules\LeadManagement\Entities\LeadTypeHistory::currentFor((int) $lead->id, 'customer');
 
         $dataHistory = $history && is_array($history->data) ? $history->data : [];
         if ($bookedOrCompletedStatus) {

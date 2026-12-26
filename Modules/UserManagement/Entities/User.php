@@ -2,6 +2,7 @@
 
 namespace Modules\UserManagement\Entities;
 
+use App\Support\ProviderPhone;
 use App\Traits\HasUuid;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -139,6 +140,23 @@ class User extends Authenticatable
      */
     public static function findByContactPhoneScoped(string $phone, array $userTypes): ?self
     {
+        $query = static::contactPhoneScopedQuery($phone, $userTypes);
+
+        return $query?->first();
+    }
+
+    /**
+     * Query behind {@see findByContactPhoneScoped}.
+     *
+     * Matches the exact value, the digits-only value, or the same Indian number in another
+     * notation ("+91XXXXXXXXXX" = "91XXXXXXXXXX" = "XXXXXXXXXX"). When several accounts match,
+     * the one whose stored digits are identical to the input is returned first, so existing
+     * lookups keep resolving to the same account as before.
+     *
+     * @param  list<string>  $userTypes
+     */
+    public static function contactPhoneScopedQuery(string $phone, array $userTypes): ?Builder
+    {
         if ($userTypes === []) {
             return null;
         }
@@ -146,20 +164,48 @@ class User extends Authenticatable
         $trim = trim($phone);
         $digits = preg_replace('/\D+/', '', $trim) ?? '';
 
-        return static::query()
+        $isProviderScope = array_diff($userTypes, PROVIDER_USER_TYPES) === [];
+        // Providers: any number with 10+ digits matches on its last 10 digits.
+        // Customers: only a recognisable Indian number (10 digits, 91/0/0091 prefix) matches this way,
+        // so foreign numbers are never merged with an Indian number by accident.
+        $key = $isProviderScope ? ProviderPhone::last10($trim) : ProviderPhone::nationalNumber($trim);
+        $isMysql = DB::connection()->getDriverName() === 'mysql';
+        $storedDigits = 'REGEXP_REPLACE(COALESCE(phone, \'\'), \'[^0-9]\', \'\')';
+
+        $query = static::query()
             ->whereIn('user_type', $userTypes)
-            ->where(function ($w) use ($trim, $digits) {
+            ->where(function ($w) use ($trim, $digits, $key, $isMysql, $isProviderScope, $storedDigits) {
                 if ($trim !== '') {
                     $w->where('phone', $trim);
                 }
                 if ($digits !== '' && $digits !== $trim) {
                     $w->orWhere('phone', $digits);
                 }
-                if ($digits !== '' && DB::connection()->getDriverName() === 'mysql') {
-                    $w->orWhereRaw('REGEXP_REPLACE(COALESCE(phone, \'\'), \'[^0-9]\', \'\') = ?', [$digits]);
+                if ($digits !== '' && $isMysql) {
+                    $w->orWhereRaw($storedDigits . ' = ?', [$digits]);
+                    if ($key !== null) {
+                        if ($isProviderScope) {
+                            $w->orWhereRaw('RIGHT(' . $storedDigits . ', 10) = ?', [$key]);
+                        } else {
+                            $w->orWhereRaw(
+                                'RIGHT(' . $storedDigits . ', 10) = ? AND ('
+                                . 'CHAR_LENGTH(' . $storedDigits . ') = 10'
+                                . ' OR (CHAR_LENGTH(' . $storedDigits . ') = 12 AND LEFT(' . $storedDigits . ', 2) = \'91\')'
+                                . ' OR (CHAR_LENGTH(' . $storedDigits . ') = 11 AND LEFT(' . $storedDigits . ', 1) = \'0\')'
+                                . ' OR (CHAR_LENGTH(' . $storedDigits . ') = 14 AND LEFT(' . $storedDigits . ', 4) = \'0091\'))',
+                                [$key]
+                            );
+                        }
+                    }
                 }
-            })
-            ->first();
+            });
+
+        if ($digits !== '' && $isMysql) {
+            $query->orderByRaw('CASE WHEN ' . $storedDigits . ' = ? THEN 0 ELSE 1 END', [$digits])
+                ->orderBy('created_at');
+        }
+
+        return $query;
     }
 
     /**
@@ -169,13 +215,71 @@ class User extends Authenticatable
      */
     public static function uniquePhoneAmongUserTypesRule(?string $ignoreUserId, array $userTypes)
     {
-        $rule = Rule::unique('users', 'phone')->where(fn ($q) => $q->whereIn('user_type', $userTypes));
+        // One closure rule (usable as a single element of a rules array). It rejects the exact
+        // same stored value and the same number written differently (+91XXXXXXXXXX vs
+        // 91XXXXXXXXXX vs XXXXXXXXXX). Soft-deleted accounts never block, matching the DB
+        // unique keys and registration.
+        return function (string $attribute, mixed $value, \Closure $fail) use ($ignoreUserId, $userTypes) {
+            $value = trim((string) $value);
+            if ($value === '') {
+                return;
+            }
 
-        if ($ignoreUserId !== null && $ignoreUserId !== '') {
-            $rule = $rule->ignore($ignoreUserId);
-        }
+            $hasIgnore = $ignoreUserId !== null && $ignoreUserId !== '';
 
-        return $rule;
+            $exact = static::query()->whereIn('user_type', $userTypes)->where('phone', $value);
+            if ($hasIgnore) {
+                $exact->where('id', '!=', $ignoreUserId);
+            }
+            if ($exact->exists()) {
+                $fail(translate('The phone has already been taken.'));
+
+                return;
+            }
+
+            $query = static::contactPhoneScopedQuery($value, $userTypes);
+            if ($query === null) {
+                return;
+            }
+
+            if ($hasIgnore) {
+                // Re-saving an account with its own unchanged number must never be blocked.
+                $own = static::query()->whereKey($ignoreUserId)->value('phone');
+                $ownDigits = preg_replace('/\D+/', '', (string) $own) ?? '';
+                if ($ownDigits !== '' && $ownDigits === (preg_replace('/\D+/', '', $value) ?? '')) {
+                    return;
+                }
+                $query->where('id', '!=', $ignoreUserId);
+            }
+
+            if ($query->reorder()->exists()) {
+                $fail(translate('The phone has already been taken.'));
+            }
+        };
+    }
+
+    /**
+     * Customer phone format rule: a real Indian mobile (any accepted notation) or an explicit
+     * foreign number with "+" and country code. When $ignoreUserId is given, an unchanged stored
+     * number is let through so legacy accounts can still be edited without touching the phone.
+     */
+    public static function customerPhoneFormatRule(?string $ignoreUserId = null)
+    {
+        return function (string $attribute, mixed $value, \Closure $fail) use ($ignoreUserId) {
+            $value = trim((string) $value);
+            if ($value === '' || ProviderPhone::isAcceptableCustomerPhone($value)) {
+                return;
+            }
+
+            if ($ignoreUserId !== null && $ignoreUserId !== '') {
+                $own = static::withTrashed()->whereKey($ignoreUserId)->value('phone');
+                if ($own !== null && ProviderPhone::digits($own) === ProviderPhone::digits($value)) {
+                    return;
+                }
+            }
+
+            $fail(translate('Please enter a valid 10-digit Indian mobile number, or a foreign number starting with + and the country code.'));
+        };
     }
 
     public static function findByContactPhone(string $phone): ?self
@@ -225,9 +329,13 @@ class User extends Authenticatable
     public static function providerContactUpdateErrors(string $phone, string $email, string $ignoreUserId): array
     {
         $errors = [];
-        $existingPhone = self::findByContactPhoneScoped($phone, PROVIDER_USER_TYPES);
-        if ($existingPhone && (string) $existingPhone->id !== (string) $ignoreUserId) {
-            $errors['contact_person_phone'] = translate('The contact person phone has already been taken.');
+        if (trim($phone) !== '' && ! ProviderPhone::isValidMobile($phone)) {
+            $errors['contact_person_phone'] = translate('Please enter a valid 10-digit Indian mobile number.');
+        } else {
+            $existingPhone = self::findByContactPhoneScoped($phone, PROVIDER_USER_TYPES);
+            if ($existingPhone && (string) $existingPhone->id !== (string) $ignoreUserId) {
+                $errors['contact_person_phone'] = translate('The contact person phone has already been taken.');
+            }
         }
 
         $email = Str::lower(trim($email));
@@ -247,7 +355,9 @@ class User extends Authenticatable
     {
         $errors = [];
 
-        if (self::findByContactPhoneScoped($phone, PROVIDER_USER_TYPES)) {
+        if (trim($phone) !== '' && ! ProviderPhone::isValidMobile($phone)) {
+            $errors['contact_person_phone'] = translate('Please enter a valid 10-digit Indian mobile number.');
+        } elseif (self::findByContactPhoneScoped($phone, PROVIDER_USER_TYPES)) {
             $errors['contact_person_phone'] = translate('The contact person phone has already been taken.');
         }
 
@@ -416,6 +526,25 @@ class User extends Authenticatable
     public static function boot()
     {
         parent::boot();
+
+        // Provider owners always store phone as "+91XXXXXXXXXX", whichever code path saves them.
+        self::saving(function ($model) {
+            if ($model->user_type === PROVIDER_USER_TYPES[0] && $model->phone !== null && $model->phone !== '') {
+                $canonical = ProviderPhone::canonical((string) $model->phone);
+                if ($canonical !== null) {
+                    $model->phone = $canonical;
+                }
+            }
+
+            // Customers: new accounts and changed numbers are stored as "+91XXXXXXXXXX". Existing
+            // rows are not rewritten just because some other field was saved.
+            if ($model->user_type === CUSTOMER_USER_TYPES[0]
+                && $model->phone !== null && $model->phone !== ''
+                && (! $model->exists || $model->isDirty('phone'))
+                && ProviderPhone::isValidMobile((string) $model->phone)) {
+                $model->phone = ProviderPhone::canonical((string) $model->phone);
+            }
+        });
 
         self::creating(function ($model) {
             $model->ref_code = generate_referer_code();

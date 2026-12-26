@@ -43,7 +43,7 @@ class ReasonLeadReportAnalyticsService
         $histories = LeadTypeHistory::query()
             ->whereIn('lead_id', $leads->pluck('id')->all())
             ->where('type', $leadType)
-            ->orderByDesc('created_at')
+            ->currentFirst()
             ->get()
             ->groupBy('lead_id')
             ->map(fn ($group) => $group->first());

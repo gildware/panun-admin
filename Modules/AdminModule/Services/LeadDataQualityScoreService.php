@@ -322,7 +322,7 @@ class LeadDataQualityScoreService
     {
         $histories = LeadTypeHistory::query()
             ->whereIn('lead_id', $leadIds)
-            ->orderByDesc('created_at')
+            ->currentFirst()
             ->get()
             ->groupBy(fn (LeadTypeHistory $history) => (string) $history->lead_id);
 

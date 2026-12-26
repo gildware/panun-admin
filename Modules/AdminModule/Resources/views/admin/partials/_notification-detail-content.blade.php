@@ -19,10 +19,20 @@
     </div>
 </div>
 
-@if($notification->body)
+@if(!empty($digest))
     <div class="mb-4">
         <h5 class="mb-2">{{ translate('Description') }}</h5>
-        <p class="mb-0 text-muted">{{ $notification->body }}</p>
+        @include('adminmodule::admin.ai-manager._digest-points', [
+            'payload' => $digest->payload ?? [],
+            'kind' => $digest->kind,
+            'compact' => false,
+            'showFix' => false,
+        ])
+    </div>
+@elseif($notification->body)
+    <div class="mb-4">
+        <h5 class="mb-2">{{ translate('Description') }}</h5>
+        <p class="mb-0 text-muted" style="white-space: pre-line;">{{ $notification->body }}</p>
     </div>
 @endif
 

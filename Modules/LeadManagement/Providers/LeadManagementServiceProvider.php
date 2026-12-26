@@ -21,6 +21,7 @@ class LeadManagementServiceProvider extends ServiceProvider
             $this->commands([
                 \Modules\LeadManagement\Console\WhatsAppVoiceFollowupAutoDispatchCommand::class,
                 \Modules\LeadManagement\Console\LeadSanityTestCommand::class,
+                \Modules\LeadManagement\Console\RemapSuperfoneCallEmployeesCommand::class,
             ]);
         }
     }

@@ -490,7 +490,7 @@ class VoiceBulkAudienceService
         $histories = LeadTypeHistory::query()
             ->whereIn('lead_id', $customerLeadIds)
             ->where('type', Lead::TYPE_CUSTOMER)
-            ->orderByDesc('created_at')
+            ->currentFirst()
             ->get();
 
         $latestByLead = $histories->groupBy('lead_id')->map(fn ($group) => $group->first());
@@ -558,7 +558,7 @@ class VoiceBulkAudienceService
         $histories = LeadTypeHistory::query()
             ->whereIn('lead_id', $leadIds)
             ->where('type', $type)
-            ->orderByDesc('created_at')
+            ->currentFirst()
             ->get();
 
         $latestByLead = $histories->groupBy('lead_id')->map(fn ($group) => $group->first());

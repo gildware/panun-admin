@@ -16,6 +16,7 @@
     ])
 @endif
 
+@include('adminmodule::admin.ai-manager._record-banner')
 @include('bookingmodule::admin.booking.partials.details._special-financial-settlement-banner', ['booking' => $booking])
 
 <div class="d-flex flex-wrap justify-content-between align-items-center flex-xxl-nowrap gap-3 mb-3 booking-detail-nav-wrap">

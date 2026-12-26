@@ -23,7 +23,7 @@
                         @endif
                     </h5>
                     @if($notification->body)
-                        <p class="card-text fz-14 mb-1">{{ Str::limit($notification->body, 120) }}</p>
+                        <p class="card-text fz-14 mb-1">{{ Str::limit(preg_replace('/\s+/', ' ', $notification->body), 120) }}</p>
                     @endif
                     @include('adminmodule::admin.partials._notification-time', ['notification' => $notification])
                 </div>
@@ -41,7 +41,7 @@
                             <span class="badge bg-secondary-subtle text-secondary">{{ $notification->typeLabel() }}</span>
                         </div>
                         @if($notification->body)
-                            <p class="mb-1 text-muted fz-14">{{ Str::limit($notification->body, 160) }}</p>
+                            <p class="mb-1 text-muted fz-14">{{ Str::limit(preg_replace('/\s+/', ' ', $notification->body), 160) }}</p>
                         @endif
                         @include('adminmodule::admin.partials._notification-time', ['notification' => $notification])
                     </div>

@@ -96,7 +96,7 @@
                                             <td>{{ $enquiries->firstItem() + $key }}</td>
                                             <td class="oe-customer-cell">
                                                 <div>{{ $enquiry->customer_name }}</div>
-                                                <div class="oe-phone">{{ $enquiry->phone_number }}</div>
+                                                <div class="oe-phone text-nowrap">{{ $enquiry->phone_number }}@include('adminmodule::partials._copy-phone-btn', ['phone' => $enquiry->phone_number])</div>
                                                 @if($enquiry->isFromFutureCustomerLead())
                                                     <span class="badge rounded-pill bg-info text-capitalize mt-1">{{ translate('Future_Customer') }}</span>
                                                 @endif

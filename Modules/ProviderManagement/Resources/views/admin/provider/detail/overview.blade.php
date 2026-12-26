@@ -416,6 +416,11 @@
                                                 <span class="material-symbols-outlined">call</span>
                                                 <a href="tel:{{ $provider->contact_person_phone }}">{{ $provider->contact_person_phone }}</a>
                                             </div>
+                                            @include('providermanagement::admin.provider.partials._contact-other-phones', [
+                                                'provider' => $provider,
+                                                'providerOtherPhones' => $providerOtherPhones ?? [],
+                                                'otherPhoneAjax' => false,
+                                            ])
                                             <div class="overview-info-item">
                                                 <span class="material-symbols-outlined">mail</span>
                                                 <a href="mailto:{{ $provider->contact_person_email }}">{{ $provider->contact_person_email }}</a>

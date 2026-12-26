@@ -816,6 +816,10 @@ const SYSTEM_MODULES = [
 
     ['key' => 'addon', 'value' => 'System Addon'],
 
+    ['key' => 'ai_assistant', 'value' => 'AI Assistant'],
+
+    ['key' => 'ai_manager_settings', 'value' => 'AI Manager Settings'],
+
     ['key' => 'whatsapp', 'value' => 'WhatsApp',
         'submodules' => [
             ['key' => 'whatsapp_chat', 'value' => 'WhatsApp Conversations'],

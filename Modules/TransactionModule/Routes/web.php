@@ -23,6 +23,8 @@ Route::group(['prefix' => 'admin', 'as'=>'admin.', 'namespace' => 'Web\Admin','m
 
     Route::get('transaction/pending-provider-balances', [PendingProviderBalancesController::class, 'index'])
         ->name('transaction.pending_provider_balances.index');
+    Route::get('transaction/pending-provider-balances/download', [PendingProviderBalancesController::class, 'download'])
+        ->name('transaction.pending_provider_balances.download');
     Route::post('transaction/pending-provider-balances/send-reminders', [PendingProviderBalancesController::class, 'sendReminders'])
         ->middleware(['can:provider_update'])
         ->name('transaction.pending_provider_balances.send_reminders');

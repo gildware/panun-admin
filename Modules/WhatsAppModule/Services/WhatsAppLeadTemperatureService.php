@@ -267,7 +267,7 @@ class WhatsAppLeadTemperatureService
         $history = LeadTypeHistory::query()
             ->where('lead_id', $lead->id)
             ->where('type', $lead->lead_type)
-            ->latest()
+            ->currentFirst()
             ->first();
         $oldData = $history && is_array($history->data) ? $history->data : [];
         $oldForDiff = $oldData;

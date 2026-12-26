@@ -3,8 +3,8 @@
         && method_exists($booking, 'isCustomerNonResponsive')
         && $booking->isCustomerNonResponsive();
     $bookingOpenForFollowup = is_object($booking ?? null)
-        && method_exists($booking, 'requiresMandatoryNextFollowup')
-        && $booking->requiresMandatoryNextFollowup();
+        && method_exists($booking, 'isOpenBookingStatus')
+        && $booking->isOpenBookingStatus();
 @endphp
 @can('booking_view')
     @if($bookingOpenForFollowup && $customerNonResponsive)

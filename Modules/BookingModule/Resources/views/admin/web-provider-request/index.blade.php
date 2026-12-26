@@ -112,7 +112,7 @@
                                                 @endif
                                             </td>
                                             <td>{{ $providerRequest->name }}</td>
-                                            <td class="text-nowrap">{{ $providerRequest->phone }}</td>
+                                            <td class="text-nowrap">{{ $providerRequest->phone }}@include('adminmodule::partials._copy-phone-btn', ['phone' => $providerRequest->phone])</td>
                                             <td>{{ $providerRequest->service_category ?: '—' }}</td>
                                             <td>{{ $providerRequest->area ?: '—' }}</td>
                                             <td>

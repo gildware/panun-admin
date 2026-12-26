@@ -26,11 +26,9 @@
                     <div class="card-body voice-call-recording-box">
                         @if($hasRecording)
                             <audio controls
-                                   preload="metadata"
+                                   preload="none"
                                    class="w-100 voice-call-audio-player"
-                                   src="{{ $lead->initial_call_recording_url }}">
-                                <source src="{{ $lead->initial_call_recording_url }}" type="{{ $lead->initial_call_recording_mime ?: 'audio/mpeg' }}">
-                            </audio>
+                                   src="{{ $lead->initial_call_recording_url }}"></audio>
                         @else
                             <p class="text-muted mb-0 small">{{ translate('No_recording_available') }}</p>
                         @endif

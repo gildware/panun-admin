@@ -155,6 +155,7 @@ class WhatsAppCloudService
         $version = (string) config('services.whatsapp_cloud.version', 'v19.0');
         $messagesUrl = "https://graph.facebook.com/{$version}/{$phoneId}/messages";
 
+        $mediaCleanupPath = null;
         try {
             $payload = [
                 'messaging_product' => 'whatsapp',
@@ -162,9 +163,13 @@ class WhatsAppCloudService
             ];
 
             if ($mediaPath) {
-                $fullPath = Storage::disk('public')->path($mediaPath);
-                if (!is_file($fullPath)) {
-                    Log::warning('WhatsApp media file not found', ['path' => $fullPath]);
+                $resolvedMedia = \Modules\WhatsAppModule\Support\WhatsAppConversationMedia::localFilesystemPath($mediaPath);
+                $fullPath = $resolvedMedia['path'] ?? '';
+                if (!empty($resolvedMedia['cleanup'])) {
+                    $mediaCleanupPath = $fullPath;
+                }
+                if ($fullPath === '' || !is_file($fullPath)) {
+                    Log::warning('WhatsApp media file not found', ['path' => $mediaPath]);
                 } else {
                     $mediaUrl = "https://graph.facebook.com/{$version}/{$phoneId}/media";
                     $uploadResponse = Http::withToken($token)
@@ -329,6 +334,10 @@ class WhatsAppCloudService
             ];
 
             return null;
+        } finally {
+            if (!empty($mediaCleanupPath) && is_file($mediaCleanupPath)) {
+                @unlink($mediaCleanupPath);
+            }
         }
     }
 
@@ -647,7 +656,7 @@ class WhatsAppCloudService
         if (in_array($ext, $videoExtensions, true)) {
             return 'video';
         }
-        $audioExtensions = ['mp3', 'ogg', 'wav', 'm4a', 'aac', 'oga'];
+        $audioExtensions = ['mp3', 'ogg', 'wav', 'm4a', 'aac', 'oga', 'opus', 'webm'];
         if (in_array($ext, $audioExtensions, true)) {
             return 'audio';
         }
@@ -656,7 +665,7 @@ class WhatsAppCloudService
     }
 
     /**
-     * Download inbound Cloud API media to the public disk (same behaviour as legacy internal sync).
+     * Download inbound Cloud API media onto the configured media disk (R2/S3 on live).
      */
     public function downloadInboundMediaToPublicDisk(?string $mediaId, ?string $directUrl, ?string $mimeType): ?string
     {
@@ -707,26 +716,19 @@ class WhatsAppCloudService
                 return null;
             }
 
-            $contentType = strtolower($resolvedMime ?: ($fileResp->header('Content-Type') ?? ''));
-            $ext = 'bin';
-            if (str_starts_with($contentType, 'image/')) {
-                $ext = match ($contentType) {
-                    'image/jpeg', 'image/jpg' => 'jpg',
-                    'image/png' => 'png',
-                    'image/gif' => 'gif',
-                    default => 'jpg',
-                };
-            } elseif ($contentType === 'application/pdf') {
-                $ext = 'pdf';
-            } elseif (str_starts_with($contentType, 'video/')) {
-                $ext = 'mp4';
-            } elseif (str_starts_with($contentType, 'audio/')) {
-                $ext = 'mp3';
+            $body = $fileResp->body();
+            if (!is_string($body) || $body === '') {
+                return null;
             }
+
+            $contentType = strtolower($resolvedMime ?: ($fileResp->header('Content-Type') ?? ''));
+            $ext = \Modules\WhatsAppModule\Support\WhatsAppConversationMedia::extensionFromMimeAndBytes($contentType, $body);
 
             $filename = 'in_' . ($mediaId ?: uniqid('', true)) . '.' . $ext;
             $path = 'whatsapp_attachments/' . $filename;
-            Storage::disk('public')->put($path, $fileResp->body());
+            if (!\Modules\WhatsAppModule\Support\WhatsAppConversationMedia::put($path, $body, $contentType)) {
+                return null;
+            }
 
             return $path;
         } catch (\Throwable $e) {

@@ -593,8 +593,7 @@ class InboundLeadExcelExport
         $histories = LeadTypeHistory::query()
             ->whereIn('lead_id', array_keys($leadTypes))
             ->when($type !== null, fn ($builder) => $builder->where('type', $type))
-            ->orderByDesc('created_at')
-            ->orderByDesc('id')
+            ->currentFirst()
             ->get(['lead_id', 'type', 'data']);
 
         $latest = [];
@@ -719,8 +718,7 @@ class InboundLeadExcelExport
                 Lead::TYPE_INVALID,
                 Lead::TYPE_FUTURE_CUSTOMER,
             ])
-            ->orderByDesc('created_at')
-            ->orderByDesc('id')
+            ->currentFirst()
             ->get(['lead_id', 'type', 'data']);
 
         $latest = [];

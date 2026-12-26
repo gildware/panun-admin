@@ -345,9 +345,8 @@
 
                 var directNav = typesWithDirectNavigation().indexOf(alert.type) !== -1 && alert.action_url;
 
-                Swal.fire({
+                var swalOpts = {
                     title: alert.title || '{{ translate('New_Notification') }}',
-                    text: alert.body || '',
                     icon: cfg.icon,
                     showCloseButton: true,
                     showCancelButton: true,
@@ -356,7 +355,14 @@
                     confirmButtonText: directNav
                         ? (alert.action_label || '{{ translate('View_Details') }}')
                         : '{{ translate('View_Details') }}',
-                }).then(function (result) {
+                };
+                if (alert.html) {
+                    swalOpts.html = alert.html;
+                } else {
+                    swalOpts.text = alert.body || '';
+                }
+
+                Swal.fire(swalOpts).then(function (result) {
                     if (!result.value || !alert.id) {
                         return;
                     }

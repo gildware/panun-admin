@@ -10,7 +10,6 @@ $cancelled_by_customer_menu_count = $menuCounts['cancelled_by_customer'];
 $pending_providers = $menuCounts['pending_providers'];
 $pending_showcase_items = $menuCounts['pending_showcase_items'];
 $pending_profile_changes = $menuCounts['pending_profile_changes'];
-$denied_providers = $menuCounts['denied_providers'];
 $logo = getBusinessSettingsImageFullPath(key: 'business_logo', settingType: 'business_information', path: 'business/', defaultPath: 'assets/placeholder.png');
 ?>
 
@@ -465,6 +464,13 @@ $logo = getBusinessSettingsImageFullPath(key: 'business_logo', settingType: 'bus
                     </a>
                 </li>
                 <li>
+                    <a href="{{ route('admin.ai-manager.my-issues') }}"
+                       class="{{ request()->is('admin/ai-manager*') ? 'active-menu' : '' }}">
+                        <span class="material-icons" title="My Issues">rule</span>
+                        <span class="link-title">My Issues</span>
+                    </a>
+                </li>
+                <li>
                     <a href="{{ route('admin.my-progress', ['tab' => 'monthly']) }}"
                        class="{{ request()->routeIs('admin.my-progress') ? 'active-menu' : '' }}">
                         <span class="material-icons" title="Progress">assessment</span>
@@ -736,7 +742,7 @@ $logo = getBusinessSettingsImageFullPath(key: 'business_logo', settingType: 'bus
                        class="{{request()->is('admin/provider/onboarding*')?'active-menu':''}}">
                         <span class="material-icons" title="{{translate('Onboarding_Request')}}">description</span>
                         <span class="link-title">{{translate('Onboarding_Request')}} <span
-                                class="count">{{$pending_providers + $denied_providers}}</span></span>
+                                class="count">{{$pending_providers}}</span></span>
                     </a>
                 </li>
                 <li>
@@ -757,9 +763,9 @@ $logo = getBusinessSettingsImageFullPath(key: 'business_logo', settingType: 'bus
                 </li>
             @endcan
             @canany(['provider_view', 'provider_add'])
-                <li class="has-sub-item  {{(request()->is('admin/provider/list') || request()->is('admin/provider/live-view*') || request()->is('admin/provider/whatsapp-match*') || request()->is('admin/provider/create') || request()->is('admin/provider/details*') || request()->is('admin/provider/edit*') || request()->is('admin/provider/collect-cash*'))?'sub-menu-opened':''}}">
+                <li class="has-sub-item  {{(request()->is('admin/provider/list') || request()->is('admin/provider/live-view*') || request()->is('admin/provider/whatsapp-match*') || request()->is('admin/provider/create') || request()->is('admin/provider/details*') || request()->is('admin/provider/edit*') || request()->is('admin/provider/collect-cash*') || request()->is('admin/transaction/pending-provider-balances*'))?'sub-menu-opened':''}}">
                     <a href="#"
-                       class="{{(request()->is('admin/provider/list') || request()->is('admin/provider/live-view*') || request()->is('admin/provider/whatsapp-match*') || request()->is('admin/provider/create') || request()->is('admin/provider/details*') || request()->is('admin/provider/edit*') || request()->is('admin/provider/collect-cash*'))?'active-menu':''}}">
+                       class="{{(request()->is('admin/provider/list') || request()->is('admin/provider/live-view*') || request()->is('admin/provider/whatsapp-match*') || request()->is('admin/provider/create') || request()->is('admin/provider/details*') || request()->is('admin/provider/edit*') || request()->is('admin/provider/collect-cash*') || request()->is('admin/transaction/pending-provider-balances*'))?'active-menu':''}}">
                         <span class="material-icons" title="Providers">engineering</span>
                         <span class="link-title">{{translate('providers')}}</span>
                     </a>
@@ -776,6 +782,10 @@ $logo = getBusinessSettingsImageFullPath(key: 'business_logo', settingType: 'bus
                             <li>
                                 <a href="{{route('admin.provider.list', ['status'=>'all'])}}"
                                    class="{{(request()->is('admin/provider/list') || request()->is('admin/provider/details*') || request()->is('admin/provider/edit*') || request()->is('admin/provider/collect-cash*'))?'active-menu':''}}">{{translate('Provider_List')}}</a>
+                            </li>
+                            <li>
+                                <a href="{{ route('admin.transaction.pending_provider_balances.index') }}"
+                                   class="{{ request()->is('admin/transaction/pending-provider-balances*') ? 'active-menu' : '' }}">{{ translate('Pending_provider_balances') }}</a>
                             </li>
                         @endcan
                         @can('provider_add')

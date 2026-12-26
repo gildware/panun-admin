@@ -6,6 +6,17 @@
         $contactMark = $contactMarks[$call->id] ?? null;
         $needsCallback = ! $showingDeleted && isset($awaitingCallbackIds[$call->id]) && $contactMark === null;
         $deleteLabel = $call->customer_phone ?: ($call->cdr_uuid ?: ('#'.$call->id));
+        $wrapupStatus = $call->wrapupStatus();
+        $isWrapped = $call->isWrappedUp();
+        $currentUserId = auth()->id() ? (string) auth()->id() : '';
+        $canWrapCall = ! $showingDeleted
+            && ! $isWrapped
+            && (is_super_admin() || $call->employee_user_id === null || (string) $call->employee_user_id === $currentUserId);
+        $wrapupTooltip = match ($wrapupStatus) {
+            'not_relevant' => trim((string) ($call->wrapup_skip_reason ?: translate('Not_relevant'))),
+            'wrapped' => trim((string) ($call->wrapup_remarks ?: translate('Wrapped'))),
+            default => translate('This_call_is_not_finished_until_it_is_linked_and_updated'),
+        };
     @endphp
     <tr @class([
         'calls-row--needs-callback' => $needsCallback,
@@ -21,29 +32,39 @@
                        aria-label="{{ translate('Select_call') }}">
             </td>
         @endif
-        <td data-col="time">
+        <td data-col="time" data-label="{{ translate('Time') }}">
+            <span class="calls-card-only material-icons calls-card-meta-icon" aria-hidden="true">calendar_today</span>
             <a href="{{ route('admin.calls.show', $call) }}">
                 {{ $call->formatIst('started_at') }}
             </a>
         </td>
-        <td data-col="direction">
+        <td class="calls-mobile-break" aria-hidden="true"></td>
+        <td data-col="direction" data-label="{{ translate('Direction') }}">
             @if($call->direction === 'INBOUND')
                 <span class="call-pill call-pill--in">
                     <span class="material-icons">call_received</span>
-                    {{ translate('Inbound') }}
+                    {{ translate('Inbound') }}<span class="calls-card-only"> {{ translate('Call') }}</span>
                 </span>
             @elseif($call->direction === 'OUTBOUND')
                 <span class="call-pill call-pill--out">
                     <span class="material-icons">call_made</span>
-                    {{ translate('Outbound') }}
+                    {{ translate('Outbound') }}<span class="calls-card-only"> {{ translate('Call') }}</span>
                 </span>
             @else
                 {{ $call->directionLabel() }}
             @endif
         </td>
-        <td data-col="phone" title="{{ $call->customer_phone }}">{{ $call->customer_phone ?: '—' }}</td>
-        <td data-col="employee" title="{{ $call->staff_name }}">{{ $call->staff_name ?: '—' }}</td>
-        <td class="calls-result-cell" data-col="result">
+        <td data-col="phone" data-label="{{ translate('Phone') }}">
+            <span class="calls-card-only calls-card-avatar" aria-hidden="true"><span class="material-icons">person</span></span>
+            <span class="calls-phone-text">{{ $call->customer_phone ?: '—' }}</span>
+            @if($call->customer_phone)
+                <button type="button" class="calls-card-only calls-copy-phone" data-copy="{{ $call->customer_phone }}" aria-label="{{ translate('Copy') }}">
+                    <span class="material-icons" aria-hidden="true">content_copy</span>
+                </button>
+            @endif
+        </td>
+        <td data-col="employee" data-label="{{ translate('Employee') }}" title="{{ $call->staff_name }}" @class(['calls-mobile-empty' => blank($call->staff_name)])>{{ $call->staff_name ?: '—' }}</td>
+        <td class="calls-result-cell" data-col="result" data-label="{{ translate('Result') }}">
             @php
                 $outcome = $call->outcome ?: 'unknown';
                 if ($outcome === 'missed' && $call->direction === 'OUTBOUND') {
@@ -81,26 +102,39 @@
                     </span>
                 @endif
             </span>
+            <a href="{{ route('admin.calls.show', $call) }}" class="calls-card-only calls-card-more" data-turbo="false" aria-label="{{ translate('view') }}">
+                <span class="material-icons" aria-hidden="true">more_horiz</span>
+            </a>
         </td>
-        <td data-col="duration">{{ $call->durationLabel() }}</td>
-        <td data-col="recording">
+        <td data-col="duration" data-label="{{ translate('Duration') }}">{{ $call->durationLabel() }}</td>
+        <td class="calls-card-line">
+            <span><span class="material-icons" aria-hidden="true">schedule</span>{{ translate('Duration') }}: {{ $call->durationLabel() }}</span>
+            @if(filled($call->staff_name))
+                <span><span class="material-icons" aria-hidden="true">person</span>{{ $call->staff_name }}</span>
+            @endif
+        </td>
+        <td data-col="recording" data-label="{{ translate('Recording') }}">
             @if($call->hasRecording())
                 <button type="button"
                         class="call-pill call-pill--rec calls-play-recording"
                         title="{{ translate('Play_recording') }}"
                         data-recording-url="{{ route('admin.calls.recording', $call) }}"
                         data-recording-title="{{ $call->customer_phone ?: translate('Recording') }}">
-                    <span class="material-icons">mic</span>
+                    <span class="material-icons calls-desktop-only">mic</span>
+                    <span class="material-icons calls-card-only">play_arrow</span>
+                    <span class="calls-card-only">0:00 / {{ $call->durationLabel() }}</span>
                 </button>
             @elseif($call->summary_text)
-                <span class="call-pill call-pill--note" title="{{ translate('Summary') }}">
-                    <span class="material-icons">notes</span>
+                <span class="call-pill call-pill--note" title="{{ $call->summary_text }}">
+                    <span class="material-icons">sticky_note_2</span>
+                    <span class="calls-card-only">{{ \Illuminate\Support\Str::limit($call->summary_text, 72) }}</span>
                 </span>
             @else
-                —
+                <span class="calls-card-only calls-card-notes"><span class="material-icons" aria-hidden="true">sticky_note_2</span>{{ translate('No_notes_yet') }}</span>
+                <span class="calls-desktop-only text-muted">—</span>
             @endif
         </td>
-        <td data-col="party">
+        <td data-col="party" data-label="{{ translate('Customer_or_Provider') }}" @class(['calls-mobile-empty' => ! $call->provider && ! $call->customer])>
             @php
                 $partyProvider = trim((string) ($call->provider->company_name ?? $call->provider->contact_person_name ?? ''));
                 $partyCustomer = trim((string) (($call->customer->first_name ?? '').' '.($call->customer->last_name ?? '')));
@@ -113,14 +147,14 @@
                 <span class="text-muted">—</span>
             @endif
         </td>
-        <td class="calls-lead-cell" data-col="lead">
+        <td @class(['calls-lead-cell', 'calls-mobile-empty' => ! $call->lead]) data-col="lead" data-label="{{ translate('Lead') }}">
             @include('leadmanagement::admin.calls._lead_cell', [
                 'call' => $call,
                 'openBookings' => $bookingChoices[$call->id] ?? collect(),
                 'rowsOnly' => $rowsOnly ?? false,
             ])
         </td>
-        <td class="calls-booking-cell" data-col="booking">
+        <td @class(['calls-booking-cell', 'calls-mobile-empty' => ! $call->booking]) data-col="booking" data-label="{{ translate('Booking') }}">
             @if($call->booking)
                 @php $bookingStatus = (string) ($call->booking->booking_status ?: 'pending'); @endphp
                 <a class="booking-chip booking-chip--{{ $bookingStatus }}" href="{{ route('admin.booking.details', [$call->booking_id, 'web_page' => 'details']) }}">
@@ -131,7 +165,25 @@
                 <span class="text-muted">—</span>
             @endif
         </td>
-        <td class="calls-actions-cell" data-col="actions">
+        <td data-col="wrapup" data-label="{{ translate('Wrap_up') }}">
+            @if($wrapupStatus === 'wrapped')
+                <span class="call-pill call-pill--wrapup-wrapped" title="{{ $wrapupTooltip }}">
+                    <span class="material-icons" aria-hidden="true">check_circle</span>
+                    {{ translate('Wrapped') }}
+                </span>
+            @elseif($wrapupStatus === 'not_relevant')
+                <span class="call-pill call-pill--wrapup-not-relevant" title="{{ $wrapupTooltip }}">
+                    <span class="material-icons" aria-hidden="true">do_not_disturb_on</span>
+                    {{ translate('Not_relevant') }}
+                </span>
+            @else
+                <span class="call-pill call-pill--wrapup-pending" title="{{ $wrapupTooltip }}">
+                    <span class="material-icons" aria-hidden="true">schedule</span>
+                    {{ translate('Pending') }}
+                </span>
+            @endif
+        </td>
+        <td class="calls-actions-cell" data-col="actions" data-label="{{ translate('Actions') }}">
             <div class="calls-actions-stack">
             @if($showingDeleted)
                 <div class="calls-actions-primary">
@@ -161,69 +213,24 @@
                         data-bs-target="#call-contact-modal"
                         data-contact-action="{{ route('admin.calls.contact', $call) }}"
                         data-contact-phone="{{ $call->customer_phone }}">
+                    <span class="calls-card-only material-icons" aria-hidden="true">check</span>
                     {{ translate('Mark_contacted') }}
                 </button>
             @endif
             <div class="calls-actions-primary">
-            @can('lead_add')
-                @if(strlen((string) ($call->customer_phone_digits ?: '')) >= 8)
-                    <button type="button"
-                            class="btn btn-outline-secondary calls-link-lead-btn"
-                            data-bs-toggle="modal"
-                            data-bs-target="#call-create-lead-modal"
-                            data-create-lead-action="{{ route('admin.calls.create-lead', $call) }}"
-                            data-create-lead-phone="{{ $call->customer_phone }}">
-                        {{ translate('New_lead') }}
-                    </button>
-                @endif
-            @endcan
-            @if(!$call->lead && !$call->booking)
-                @php
-                    $linkProvider = trim((string) ($call->provider->company_name ?? $call->provider->contact_person_name ?? ''));
-                    $linkCustomer = trim((string) (($call->customer->first_name ?? '').' '.($call->customer->last_name ?? '')));
-                    if ($call->provider) {
-                        $linkParty = 'provider';
-                        $linkPartyName = $linkProvider !== '' ? $linkProvider : translate('Provider');
-                    } elseif ($call->customer) {
-                        $linkParty = 'customer';
-                        $linkPartyName = $linkCustomer !== '' ? $linkCustomer : translate('Customer');
-                    } else {
-                        $linkParty = 'none';
-                        $linkPartyName = '';
-                    }
-                    $reopenLead = (($reopenLeadByCall ?? [])[$call->id] ?? null);
-                @endphp
+            @if($canWrapCall)
                 <button type="button"
-                        class="btn btn--primary calls-link-lead-btn"
-                        data-bs-toggle="modal"
-                        data-bs-target="#call-link-lead-modal"
-                        data-phone="{{ $call->customer_phone }}"
-                        data-party="{{ $linkParty }}"
-                        data-party-name="{{ $linkPartyName }}"
-                        data-options-url="{{ route('admin.calls.link-options', $call) }}"
-                        data-lead-action="{{ route('admin.calls.link', $call) }}"
-                        data-booking-action="{{ route('admin.calls.booking', $call) }}"
-                        @can('lead_add')
-                            @if(strlen((string) ($call->customer_phone_digits ?: '')) >= 8)
-                                data-create-lead-action="{{ route('admin.calls.create-lead', $call) }}"
-                                data-create-lead-phone="{{ $call->customer_phone }}"
-                            @endif
-                        @endcan>
-                    {{ translate('Link_call') }}
+                        class="btn btn--primary calls-link-lead-btn calls-wrap-call-btn"
+                        data-call-wrapup-modal="{{ route('admin.calls.wrap-up.modal', $call) }}"
+                        data-call-wrapup-id="{{ $call->id }}">
+                    <span class="calls-card-only material-icons" aria-hidden="true">assignment_turned_in</span>
+                    {{ translate('Wrap_call') }}
                 </button>
-                @if($reopenLead)
-                    @can('lead_update')
-                        <form method="post" action="{{ route('admin.calls.reopen-link', $call) }}" onsubmit="return confirm(@json(translate('Reopen_non_responsive_lead_and_link_call')));">
-                            @csrf
-                            <input type="hidden" name="lead_id" value="{{ $reopenLead->id }}">
-                            <button type="submit" class="btn btn-outline-secondary calls-link-lead-btn">{{ translate('Reopen') }} #{{ $reopenLead->id }}</button>
-                        </form>
-                    @endcan
-                @endif
-            @else
+            @endif
+            @if($call->lead || $call->booking)
                 <form method="post" action="{{ route('admin.calls.unmatch', $call) }}" onsubmit="return confirm(@json(translate('Unmatch_this_call')));">
                     @csrf
-                    <button type="submit" class="btn btn--danger calls-unmatch-btn">{{ translate('Unmatch') }}</button>
+                    <button type="submit" class="btn btn--danger calls-unmatch-btn"><span class="calls-card-only material-icons" aria-hidden="true">close</span>{{ translate('Unmatch') }}</button>
                 </form>
             @endif
             @if(is_super_admin())
@@ -236,7 +243,11 @@
                         title="{{ translate('Delete') }}"
                         aria-label="{{ translate('Delete') }}">
                     <span class="material-icons" aria-hidden="true">delete</span>
+                    <span class="calls-card-only">{{ translate('Delete') }}</span>
                 </button>
+            @endif
+            @if(!$canWrapCall && !$call->lead && !$call->booking && !is_super_admin() && !$needsCallback)
+                <span class="text-muted calls-desktop-only">—</span>
             @endif
             </div>
             @endif

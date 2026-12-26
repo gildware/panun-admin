@@ -47,9 +47,11 @@
                 {{ translate('Call_Logs') }} <span class="count">{{ $callCount }}</span>
             </button>
         </div>
-        <a href="{{ admin_booking_details_url($booking, 'followups') }}" class="btn btn-demo-outline btn-sm">
-            <span class="material-icons">event</span>{{ translate('Add_Follow_up') }}
-        </a>
+        @if(! $booking->isCustomerNonResponsive())
+            <a href="{{ admin_booking_details_url($booking, 'followups') }}" class="btn btn-demo-outline btn-sm">
+                <span class="material-icons">event</span>{{ translate('Add_Follow_up') }}
+            </a>
+        @endif
     </div>
 
     <div class="activity-view {{ $activityTab === 'comment' ? 'is-visible' : '' }}" data-activity-view="comment">

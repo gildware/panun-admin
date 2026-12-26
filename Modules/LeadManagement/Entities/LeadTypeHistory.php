@@ -22,5 +22,24 @@ class LeadTypeHistory extends Model
     {
         return $this->belongsTo(Lead::class);
     }
+
+    /**
+     * Current snapshot for a lead. Status changes update a row in place, so the
+     * row touched last is the later status. Id breaks ties when two rows share
+     * the same updated_at, including duplicate rows saved in the same second.
+     */
+    public function scopeCurrentFirst($query)
+    {
+        return $query->orderByDesc('updated_at')->orderByDesc('id');
+    }
+
+    public static function currentFor(int $leadId, string $type): ?self
+    {
+        return static::query()
+            ->where('lead_id', $leadId)
+            ->where('type', $type)
+            ->currentFirst()
+            ->first();
+    }
 }
 

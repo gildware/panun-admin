@@ -4,7 +4,7 @@
  * Upload navy-blue category icons to R2 (dev prefix) and update category.image in DB.
  *
  * Run on dev DB:
- *   DB_HOST=82.25.121.201 DB_DATABASE=u397782854_dev_pk_dec \
+ *   DB_HOST=<db-host> DB_DATABASE=u397782854_dev_pk_dec \
  *   DB_USERNAME=u397782854_dev_pk_dec_usr DB_PASSWORD='...' \
  *   php artisan tinker scripts/upload-category-icons-dev.php
  *

@@ -124,10 +124,12 @@ class OTPVerificationController extends Controller
             if (isset($paymentPublishedStatus[0]['is_published'])) {
                 $publishedStatus = $paymentPublishedStatus[0]['is_published'];
             }
+            // The account may be stored as "XXXXXXXXXX" or "91XXXXXXXXXX"; always text the +91 form.
+            $smsTarget = \App\Support\ProviderPhone::canonical($identity) ?? $identity;
             if($publishedStatus == 1){
-                $response = SmsGateway::send($identity, $otp);
+                $response = SmsGateway::send($smsTarget, $otp);
             }else{
-                $response = SMS_gateway::send($identity, $otp);
+                $response = SMS_gateway::send($smsTarget, $otp);
             }
 
         } else if ($identityType == 'email') {

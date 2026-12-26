@@ -17,6 +17,8 @@ use Modules\LeadManagement\Entities\LeadChangeLog;
 use Modules\LeadManagement\Entities\LeadComment;
 use Modules\LeadManagement\Entities\LeadTypeHistory;
 use Modules\LeadManagement\Entities\ProviderLeadStatus;
+use Modules\LeadManagement\Entities\SuperfoneCall;
+use Modules\LeadManagement\Services\CallWrapupService;
 use Modules\LeadManagement\Services\LeadOpenStatusService;
 use Modules\TaskBoardModule\Entities\TaskColumn;
 use Modules\TaskBoardModule\Entities\TaskTicket;
@@ -25,9 +27,10 @@ use Modules\UserManagement\Entities\User;
 
 class OpenWorkService
 {
-    private const PER_SOURCE_LIMIT = 60;
+    /** Per-source fetch cap. Kept high so Owner filters are not starved by a global top-N. */
+    private const PER_SOURCE_LIMIT = 400;
 
-    private const MAX_ITEMS = 150;
+    private const MAX_ITEMS = 500;
 
     public function __construct(
         private readonly LeadOpenStatusService $leadOpenStatus,
@@ -57,19 +60,31 @@ class OpenWorkService
         $this->mergeLeadFollowups($byKey, $today, $now, $namesById);
         $this->mergeHuntingLeads($byKey, $today, $now, $namesById);
         $this->mergeUnassignedLeads($byKey, $today, $now, $namesById);
+        // All human-assigned open leads (not only those with a follow-up due).
+        // Without this, Owner filters miss open leads that Progress still counts.
+        $this->mergeAssignedOpenLeads($byKey, $today, $now, $namesById);
         $this->mergeActiveBookings($byKey, $today, $now, $namesById);
+        $this->mergePendingTasks($byKey, $today, $now, $namesById);
+        $this->mergeCallWrapups($byKey, $now, $namesById);
 
         $items = array_values($byKey);
 
         usort($items, static fn (array $a, array $b): int => ($b['score'] ?? 0) <=> ($a['score'] ?? 0));
         $items = array_slice($items, 0, self::MAX_ITEMS);
         $this->hydrateWorkDetails($items);
+        // Authoritative open/closed check (PHP meta). Drop closed / non-responsive
+        // leads that hunting or the SQL open filter may have let through.
+        $items = array_values(array_filter(
+            $items,
+            static fn (array $item): bool => ($item['type'] ?? '') === 'booking'
+                || ! empty($item['is_open'])
+        ));
         $this->hydrateLastComments($items);
         $this->hydrateLastHandled($items, $namesById);
 
         foreach ($items as $i => &$item) {
             $item['rank'] = $i + 1;
-            unset($item['owner_ids']);
+            unset($item['owner_ids'], $item['is_open']);
         }
         unset($item);
 
@@ -143,8 +158,10 @@ class OpenWorkService
             return;
         }
 
-        $leads = Lead::query()
-            ->where('hunting_status', Lead::HUNTING_PUBLISHED)
+        $base = Lead::query()->where('hunting_status', Lead::HUNTING_PUBLISHED);
+        $this->leadOpenStatus->restrictQueryToOpenLeads($base);
+
+        $leads = (clone $base)
             ->with('latestFollowup')
             ->orderByDesc('hunting_started_at')
             ->take(self::PER_SOURCE_LIMIT)
@@ -175,6 +192,38 @@ class OpenWorkService
             ->get();
 
         foreach ($leads as $lead) {
+            $this->putLeadItem($byKey, $lead, $today, $now, $namesById, preferHunt: false);
+        }
+    }
+
+    /**
+     * Open leads assigned to a human owner — same universe Progress uses for
+     * active open-lead counts. Deduped with due-followup / hunting / unassigned rows.
+     *
+     * @param  array<string, array<string, mixed>>  $byKey
+     * @param  array<string, string>  $namesById
+     */
+    private function mergeAssignedOpenLeads(array &$byKey, Carbon $today, Carbon $now, array $namesById): void
+    {
+        $base = Lead::query()
+            ->whereNotNull('handled_by')
+            ->where('handled_by', '!=', '')
+            ->where('handled_by', '!=', Lead::HANDLED_BY_AI)
+            ->where('handled_by', '!=', '0');
+        $this->leadOpenStatus->restrictQueryToOpenLeads($base);
+
+        $leads = (clone $base)
+            ->with('latestFollowup')
+            ->orderByRaw('CASE WHEN next_followup_at IS NULL THEN 1 ELSE 0 END')
+            ->orderBy('next_followup_at')
+            ->orderByDesc('date_time_of_lead_received')
+            ->take(self::PER_SOURCE_LIMIT)
+            ->get();
+
+        foreach ($leads as $lead) {
+            if (! Lead::assigneeIsHuman($lead->handled_by)) {
+                continue;
+            }
             $this->putLeadItem($byKey, $lead, $today, $now, $namesById, preferHunt: false);
         }
     }
@@ -293,7 +342,8 @@ class OpenWorkService
             $key = 'booking:'.$booking->id;
             $openedAt = $booking->created_at ?? $now;
             $ageHours = max(0, (int) $openedAt->diffInHours($now));
-            $followup = $booking->followups->first();
+            $nonResponsive = $booking->isCustomerNonResponsive();
+            $followup = $nonResponsive ? null : $booking->followups->first();
             $dueAt = $followup?->date;
             $isOverdue = $dueAt !== null && Carbon::parse($dueAt)->lt($today->copy()->startOfDay());
 
@@ -314,7 +364,9 @@ class OpenWorkService
                     ? BookingFollowup::URGENCY_HIGH
                     : ($ageHours >= 48 ? BookingFollowup::URGENCY_HIGH : BookingFollowup::URGENCY_MEDIUM));
 
-            [$nextStep, $nextHint] = $this->bookingNextFollowupDetail($followup, $dueAt, $isOverdue);
+            [$nextStep, $nextHint] = $nonResponsive
+                ? [translate('Non_Responsive'), translate('Booking_non_responsive_has_no_followups')]
+                : $this->bookingNextFollowupDetail($followup, $dueAt, $isOverdue);
 
             $bookingStatusKey = strtolower((string) ($booking->booking_status ?? 'pending'));
             $bookingStatus = match ($bookingStatusKey) {
@@ -357,14 +409,74 @@ class OpenWorkService
                 'age_hours' => $ageHours,
                 'followup_at' => $this->followupTimestamp($dueAt),
                 'urgency' => $urgency,
-                'is_overdue' => $isOverdue || ($ownerId === 'unassigned' && $ageHours >= 24),
+                'is_overdue' => ! $nonResponsive && ($isOverdue || ($ownerId === 'unassigned' && $ageHours >= 24)),
                 'url' => route('admin.booking.details', [$booking->id, 'web_page' => 'followups']),
                 'score' => $this->score(
-                    $isOverdue || ($ownerId === 'unassigned' && $ageHours >= 24),
+                    ! $nonResponsive && ($isOverdue || ($ownerId === 'unassigned' && $ageHours >= 24)),
                     $ownerId === 'unassigned',
                     (string) $urgency,
                     $ageHours,
                 ),
+            ];
+        }
+    }
+
+    /**
+     * @param  array<string, array<string, mixed>>  $byKey
+     * @param  array<string, string>  $namesById
+     */
+    private function mergeCallWrapups(array &$byKey, Carbon $now, array $namesById): void
+    {
+        if (! Schema::hasTable('superfone_calls') || ! Schema::hasColumn('superfone_calls', 'wrapup_required_at')) {
+            return;
+        }
+
+        $wrapup = app(CallWrapupService::class);
+        $wrapup->remapUnmappedEmployeesCached();
+        foreach ($wrapup->pendingQueue() as $call) {
+            if (! $call instanceof SuperfoneCall) {
+                continue;
+            }
+
+            $ownerId = $call->employee_user_id ? (string) $call->employee_user_id : 'unassigned';
+            $ownerLabel = $ownerId === 'unassigned'
+                ? translate('Unassigned')
+                : ($namesById[$ownerId] ?? ($call->staff_name ?: translate('Unassigned')));
+            $openedRaw = $call->ended_at ?? $call->started_at;
+            $openedAt = $openedRaw
+                ? Carbon::parse($openedRaw->format('Y-m-d H:i:s'), 'Asia/Kolkata')
+                : $now->copy()->timezone('Asia/Kolkata');
+            $ageHours = max(0, (int) $openedAt->diffInHours(now('Asia/Kolkata')));
+            $requirements = $wrapup->requirements($call);
+            $missing = $wrapup->missingMessage($requirements['missing']);
+
+            $byKey['call:'.$call->id] = [
+                'key' => 'call:'.$call->id,
+                'type' => 'call',
+                'lead_type' => $call->lead?->lead_type,
+                'booking_status' => null,
+                'ref' => 'C-'.$call->id,
+                'name' => (string) ($call->customer_phone ?: translate('Call')),
+                'owner_id' => $ownerId,
+                'owner_label' => $ownerLabel,
+                'status' => translate('Finish_this_call'),
+                'status_tone' => 'warning',
+                'status_color' => null,
+                'details' => [
+                    $this->detailChip($call->outcomeLabel(), 'call'),
+                ],
+                'next_step' => translate('Finish_this_call'),
+                'next_hint' => $missing !== '' ? $missing : translate('This_call_is_not_finished_until_it_is_linked_and_updated'),
+                'last_comment' => '',
+                'last_handled_by' => '',
+                'last_handled_at' => null,
+                'age_hours' => $ageHours,
+                'followup_at' => $this->followupTimestamp($call->wrapup_required_at ?? $call->ended_at ?? $call->started_at),
+                'urgency' => $ageHours >= 2 ? 'high' : 'medium',
+                'is_overdue' => $ageHours >= 1,
+                'is_open' => true,
+                'url' => route('admin.dashboard'),
+                'score' => $this->score($ageHours >= 1, $ownerId === 'unassigned', $ageHours >= 2 ? 'high' : 'medium', $ageHours),
             ];
         }
     }
@@ -466,6 +578,11 @@ class OpenWorkService
         }
         $leadIds = array_values(array_unique(array_filter($leadIds)));
         if ($leadIds === []) {
+            foreach ($items as &$item) {
+                $item['is_open'] = true;
+            }
+            unset($item);
+
             return;
         }
 
@@ -474,8 +591,8 @@ class OpenWorkService
 
         $histories = LeadTypeHistory::query()
             ->whereIn('lead_id', $leadIds)
-            ->orderByDesc('created_at')
-            ->get(['lead_id', 'type', 'data', 'created_at']);
+            ->currentFirst()
+            ->get(['lead_id', 'type', 'data', 'created_at', 'updated_at']);
 
         /** @var array<int, LeadTypeHistory> $latestHistory */
         $latestHistory = [];
@@ -517,9 +634,11 @@ class OpenWorkService
         foreach ($items as &$item) {
             $key = (string) ($item['key'] ?? '');
             if (! str_starts_with($key, 'lead:')) {
+                $item['is_open'] = true;
                 continue;
             }
             $leadId = (int) substr($key, 5);
+            $item['is_open'] = (bool) ($openMeta[$leadId]['is_open'] ?? false);
             $details = is_array($item['details'] ?? null) ? $item['details'] : [];
 
             $statusChips = [];

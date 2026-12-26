@@ -52,10 +52,50 @@ class AdminMiddleware
                 }
             }
 
+            $wrapupResponse = $this->redirectIfCallWrapupPending($request, $user);
+            if ($wrapupResponse) {
+                return $wrapupResponse;
+            }
+
             return $next($request);
         }
 
         return $this->deny($request, ACCESS_DENIED['message'] ?? 'Unauthorized', 'info');
+    }
+
+    private function redirectIfCallWrapupPending(Request $request, $user)
+    {
+        if (! $user instanceof \Modules\UserManagement\Entities\User) {
+            return null;
+        }
+
+        if (! \Illuminate\Support\Facades\Schema::hasTable('superfone_calls')
+            || ! \Illuminate\Support\Facades\Schema::hasColumn('superfone_calls', 'wrapup_required_at')) {
+            return null;
+        }
+
+        $wrapup = app(\Modules\LeadManagement\Services\CallWrapupService::class);
+        $pending = $wrapup->pendingLockFor($user);
+        if (! $pending || $wrapup->requestAllowedDuringWrapup($request, $pending)) {
+            return null;
+        }
+
+        if ($request->isMethod('GET') || $request->isMethod('HEAD')) {
+            return null;
+        }
+
+        $url = route('admin.dashboard');
+        if ($request->expectsJson() || $request->ajax()) {
+            return response()->json([
+                'success' => false,
+                'message' => translate('Finish_this_call_before_continuing'),
+                'wrapup_url' => $url,
+            ], 423);
+        }
+
+        Toastr::error(translate('Finish_this_call_before_continuing'));
+
+        return redirect()->back();
     }
 
     private function deny(Request $request, string $message, string $toastLevel)

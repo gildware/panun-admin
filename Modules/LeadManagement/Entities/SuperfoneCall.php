@@ -46,6 +46,11 @@ class SuperfoneCall extends Model
         'booking_id',
         'booking_followup_id',
         'manual_unmatched',
+        'wrapup_required_at',
+        'wrapup_completed_at',
+        'wrapup_completed_by',
+        'wrapup_remarks',
+        'wrapup_skip_reason',
         'called_party_type',
         'recording_url',
         'recording_url_expires_at',
@@ -74,6 +79,8 @@ class SuperfoneCall extends Model
         'summary_insights' => 'array',
         'payloads' => 'array',
         'manual_unmatched' => 'boolean',
+        'wrapup_required_at' => 'datetime',
+        'wrapup_completed_at' => 'datetime',
     ];
 
     public function lead(): BelongsTo
@@ -109,6 +116,25 @@ class SuperfoneCall extends Model
     public function booking(): BelongsTo
     {
         return $this->belongsTo(Booking::class);
+    }
+
+    public function wrapupCompletedByUser(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'wrapup_completed_by', 'id')->withTrashed();
+    }
+
+    public function isWrappedUp(): bool
+    {
+        return $this->wrapup_completed_at !== null;
+    }
+
+    public function wrapupStatus(): string
+    {
+        if ($this->wrapup_completed_at === null) {
+            return 'pending';
+        }
+
+        return filled($this->wrapup_skip_reason) ? 'not_relevant' : 'wrapped';
     }
 
     public function needsLeadLink(): bool

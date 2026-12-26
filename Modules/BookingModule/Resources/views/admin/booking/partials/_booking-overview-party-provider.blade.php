@@ -1,6 +1,9 @@
 @php
     $partyMeta = $followupDetailMeta['provider'] ?? null;
     $bookingOpen = ($booking ?? null)?->requiresMandatoryNextFollowup() ?? false;
+    $bookingNonResponsive = is_object($booking ?? null)
+        && method_exists($booking, 'isCustomerNonResponsive')
+        && $booking->isCustomerNonResponsive();
     $partyCardToneClass = '';
 
     if ($bookingOpen && ! empty($partyMeta['has_pending'])) {
@@ -62,19 +65,23 @@
                 @if(!empty($booking->provider->company_address))
                     <div class="party-line"><span class="material-icons">location_on</span> <span>{{ Str::limit($booking->provider->company_address, 120) }}</span></div>
                 @endif
-                @include('bookingmodule::admin.booking.partials._booking-overview-party-followup', [
-                    'followup' => $nextFollowupProvider ?? null,
-                    'partyMeta' => $partyMeta,
-                ])
+                @if(! $bookingNonResponsive)
+                    @include('bookingmodule::admin.booking.partials._booking-overview-party-followup', [
+                        'followup' => $nextFollowupProvider ?? null,
+                        'partyMeta' => $partyMeta,
+                    ])
+                @endif
             </div>
         @else
             <div class="party-avatar" aria-hidden="true"><span class="material-icons">store</span></div>
             <div class="party-info">
                 <div class="party-name text-muted">{{ translate('No Provider Information') }}</div>
-                @include('bookingmodule::admin.booking.partials._booking-overview-party-followup', [
-                    'followup' => $nextFollowupProvider ?? null,
-                    'partyMeta' => $partyMeta,
-                ])
+                @if(! $bookingNonResponsive)
+                    @include('bookingmodule::admin.booking.partials._booking-overview-party-followup', [
+                        'followup' => $nextFollowupProvider ?? null,
+                        'partyMeta' => $partyMeta,
+                    ])
+                @endif
                 @if(booking_admin_can_reassign_provider($booking) && ($booking->is_verified != 2 || $booking->isProviderWithdrawnAwaitingAdmin()))
                     @if($booking->isProviderWithdrawnAwaitingAdmin())
                         <p class="text-warning fz-11 mb-2 mt-1">{{ translate('Provider_rejected_request_hint') }}</p>

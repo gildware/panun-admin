@@ -1,5 +1,5 @@
 <div class="modal fade" id="adminNotificationDetailModal" tabindex="-1" aria-labelledby="adminNotificationDetailModalLabel" aria-hidden="true">
-    <div class="modal-dialog modal-dialog-centered modal-lg">
+    <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable modal-lg">
         <div class="modal-content">
             <div class="modal-header border-0 pb-0">
                 <h5 class="modal-title" id="adminNotificationDetailModalLabel">{{ translate('Notification_Details') }}</h5>

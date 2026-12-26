@@ -13,7 +13,7 @@ class BookingFollowupService
 
     public const BOOKING_CLOSED_NOTE = 'Booking closed — follow-up cancelled';
 
-    public const CUSTOMER_NON_RESPONSIVE_NOTE = 'Customer marked non-responsive';
+    public const CUSTOMER_NON_RESPONSIVE_NOTE = 'Booking marked non-responsive';
 
     /** Show “Follow-up due” when scheduled time is within this many hours (and still in the future). */
     public const FOLLOWUP_DUE_HOURS = 2;
@@ -142,7 +142,7 @@ class BookingFollowupService
         mixed $newAssigneeId,
         ?Carbon $assignedAt = null
     ): int {
-        if (! $booking->id) {
+        if (! $booking->id || $booking->isCustomerNonResponsive()) {
             return 0;
         }
 
@@ -220,11 +220,11 @@ class BookingFollowupService
     }
 
     /**
-     * Close the customer follow-up without changing the booking status.
+     * Close booking follow-ups without changing the booking status.
      */
     public function markCustomerNonResponsive(Booking $booking, ?string $remarks, ?string $by = null): void
     {
-        if (! $booking->requiresMandatoryNextFollowup() || $booking->isCustomerNonResponsive()) {
+        if (! $booking->isOpenBookingStatus() || $booking->isCustomerNonResponsive()) {
             return;
         }
 
@@ -234,15 +234,15 @@ class BookingFollowupService
         $booking->customer_non_responsive_remarks = $remarks !== '' ? $remarks : null;
         $booking->save();
 
-        $this->cancelScheduledForParty($booking, 'customer', self::CUSTOMER_NON_RESPONSIVE_NOTE);
+        $this->cancelAllScheduled($booking, self::CUSTOMER_NON_RESPONSIVE_NOTE);
     }
 
     /**
-     * Put the customer follow-up back on an open booking.
+     * Put follow-ups back on an open booking after a non-responsive close.
      */
     public function reopenCustomerNonResponsive(Booking $booking, ?string $createdBy = null): void
     {
-        if (! $booking->isCustomerNonResponsive() || ! $booking->requiresMandatoryNextFollowup()) {
+        if (! $booking->isCustomerNonResponsive() || ! $booking->isOpenBookingStatus()) {
             return;
         }
 
@@ -256,13 +256,9 @@ class BookingFollowupService
             ? $this->suggestedFollowupAtForStaffCreate(Carbon::parse($booking->service_schedule), $now)
             : $now->copy()->addDay()->setTime(10, 0, 0);
 
-        $this->schedule(
-            $booking,
-            $followUpAt,
-            'customer',
-            translate('Reopened_after_customer_non_responsive'),
-            $createdBy
-        );
+        $reason = translate('Reopened_after_customer_non_responsive');
+        $this->schedule($booking, $followUpAt, 'customer', $reason, $createdBy);
+        $this->schedule($booking, $followUpAt, 'provider', $reason, $createdBy);
     }
 
     public function schedule(
@@ -273,11 +269,8 @@ class BookingFollowupService
         ?string $createdBy = null,
         ?string $urgency = null
     ): BookingFollowup {
-        if ($for === 'customer' && $booking->isCustomerNonResponsive()) {
-            $booking->customer_non_responsive_at = null;
-            $booking->customer_non_responsive_by = null;
-            $booking->customer_non_responsive_remarks = null;
-            $booking->save();
+        if ($booking->isCustomerNonResponsive()) {
+            throw new \InvalidArgumentException('Non-responsive bookings cannot have follow-ups.');
         }
 
         $this->cancelScheduledForParty($booking, $for);
@@ -456,6 +449,13 @@ class BookingFollowupService
      */
     public function nextScheduledFollowups(Booking $booking, bool $persistDedupe = false): array
     {
+        if ($booking->isCustomerNonResponsive()) {
+            return [
+                'customer' => null,
+                'provider' => null,
+            ];
+        }
+
         if ($persistDedupe) {
             $this->dedupeAllScheduledParties($booking);
         }
@@ -530,7 +530,7 @@ class BookingFollowupService
             $bookingMeta = [];
 
             foreach (['customer', 'provider'] as $party) {
-                if ($party === 'customer' && $booking->isCustomerNonResponsive()) {
+                if ($booking->isCustomerNonResponsive()) {
                     $bookingMeta[$party] = [
                         'status' => 'non_responsive',
                         'label' => 'Non_Responsive',
@@ -569,7 +569,7 @@ class BookingFollowupService
         ?BookingFollowup $nextProvider = null
     ): array {
         $open = $booking->requiresMandatoryNextFollowup();
-        $customerClosed = $booking->isCustomerNonResponsive();
+        $followupsClosed = $booking->isCustomerNonResponsive();
 
         if ($nextCustomer === null || $nextProvider === null) {
             $next = $this->nextScheduledFollowups($booking);
@@ -577,8 +577,9 @@ class BookingFollowupService
             $nextProvider = $nextProvider ?? $next['provider'];
         }
 
-        if ($customerClosed) {
+        if ($followupsClosed) {
             $nextCustomer = null;
+            $nextProvider = null;
         }
 
         $partyMeta = function (?BookingFollowup $followup) use ($open): array {

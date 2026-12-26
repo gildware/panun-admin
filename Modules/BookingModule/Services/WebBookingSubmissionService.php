@@ -141,10 +141,7 @@ class WebBookingSubmissionService
         $lead->remarks = $this->buildRemarks($payload);
         $lead->save();
 
-        $history = LeadTypeHistory::where('lead_id', $lead->id)
-            ->where('type', Lead::TYPE_CUSTOMER)
-            ->latest()
-            ->first();
+        $history = LeadTypeHistory::currentFor((int) $lead->id, Lead::TYPE_CUSTOMER);
 
         $existing = ($history && is_array($history->data)) ? $history->data : [];
         // Intake fields update; lead pipeline status stays owned by the lead (never reset here).

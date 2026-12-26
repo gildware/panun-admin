@@ -64,11 +64,14 @@ Route::group(['prefix' => 'admin', 'as' => 'admin.', 'namespace' => 'Web\Admin',
         Route::post('store', [ProviderController::class, 'store'])->name('store');
         Route::get('edit/{id}', [ProviderController::class, 'edit'])->name('edit');
         Route::put('update/{id}', [ProviderController::class, 'update'])->name('update');
+        Route::post('details/{id}/other-phone', [ProviderController::class, 'storeOtherPhone'])->name('other-phone.store');
+        Route::post('details/{id}/other-phone/remove', [ProviderController::class, 'destroyOtherPhone'])->name('other-phone.destroy');
         Route::delete('delete/{id}', [ProviderController::class, 'destroy'])->name('delete');
         Route::any('details/{id}', [ProviderController::class, 'details'])->name('details');
         Route::post('details/{id}/questionnaire', [ProviderController::class, 'updateQuestionnaire'])->name('details.questionnaire.update');
         Route::post('details/{id}/expertise', [ProviderController::class, 'updateExpertise'])->name('details.expertise.update');
         Route::post('details/{id}/add-payment', [ProviderController::class, 'addPaymentToProvider'])->name('details.add_payment');
+        Route::get('details/{id}/payment-balance-entries', [ProviderController::class, 'paymentBalanceEntries'])->name('details.payment_balance_entries');
         Route::post('details/{id}/collect-amount', [ProviderController::class, 'collectAmountFromProvider'])->name('details.collect_amount');
         Route::post('details/{id}/revert-settlement-payment', [ProviderController::class, 'revertProviderSettlementPayment'])->name('details.revert_settlement_payment');
         Route::post('details/{id}/whatsapp/provider-payment-reminder/preview', [ProviderController::class, 'whatsappProviderPaymentReminderPreview'])->name('details.whatsapp.provider_payment_reminder.preview');

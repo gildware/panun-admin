@@ -12,7 +12,7 @@
                 <li><a href="{{ $whatsappChatUrl }}" target="_blank" rel="noopener noreferrer"><span class="material-icons">chat</span> {{ translate('View_AI_chat') }}</a></li>
             @endif
             @if($lead->lead_type === \Modules\LeadManagement\Entities\Lead::TYPE_CUSTOMER && !empty($isPendingCustomerStatus) && empty($linkedWhatsAppBooking))
-                <li><a href="{{ route('admin.booking.create-from-lead', ['lead' => $lead->id, 'context' => !empty($inModal) ? 'lead_modal' : 'lead']) }}" class="workflow-gated-link" data-workflow-action="{{ \Modules\AdminModule\Support\WorkflowStepDefinitions::ACTION_LEAD_CREATE_BOOKING }}" @if(!empty($inModal)) target="_top" rel="noopener" @endif><span class="material-icons">add_circle</span> {{ translate('Create_Booking_for_this_Lead') }}</a></li>
+                <li><a href="{{ route('admin.booking.create-from-lead', ['lead' => $lead->id, 'context' => !empty($inModal) ? 'lead_modal' : 'lead']) }}" class="workflow-gated-link" data-workflow-action="{{ \Modules\AdminModule\Support\WorkflowStepDefinitions::ACTION_LEAD_CREATE_BOOKING }}" data-ai-focus="create_booking" @if(!empty($inModal)) target="_top" rel="noopener" @endif><span class="material-icons">add_circle</span> {{ translate('Create_Booking_for_this_Lead') }}</a></li>
             @endif
             @if($lead->lead_type === \Modules\LeadManagement\Entities\Lead::TYPE_FUTURE_CUSTOMER)
                 @can('lead_outbound_enquiry_add')
@@ -42,7 +42,8 @@
                             class="quick-link-btn"
                             data-bs-toggle="modal"
                             data-bs-target="#addFollowupModal"
-                            data-followup-mode="add">
+                            data-followup-mode="add"
+                            data-ai-focus="add_followup">
                         <span class="material-icons">event</span> {{ translate('Add_Follow_up') }}
                     </button>
                 </li>
@@ -226,7 +227,7 @@
                         @method('PUT')
                         @if(!empty($inModal))<input type="hidden" name="in_modal" value="1">@endif
                         <label class="form-label small text-muted mb-1" for="lead-assignee-select">{{ translate('Handled_By') }}</label>
-                        <select name="handled_by" id="lead-assignee-select" class="form-select form-select-sm js-select mb-2">
+                        <select name="handled_by" id="lead-assignee-select" class="form-select form-select-sm js-select mb-2" data-ai-focus="handled_by">
                             <option value="">{{ translate('Select_employee') }}</option>
                             @foreach($employees as $employee)
                                 @php
@@ -452,6 +453,7 @@
                         <label class="form-label small mb-1">{{ translate('Followup_On') }}</label>
                         <input type="datetime-local"
                                name="next_followup_at"
+                               data-ai-focus="next_followup_at"
                                class="form-control form-control-sm js-followup-future-only"
                                min="{{ $followupScheduleMinAt ?? now()->format('Y-m-d\TH:i') }}"
                                value="{{ old('next_followup_at', $lead->next_followup_at?->format('Y-m-d\TH:i')) }}"

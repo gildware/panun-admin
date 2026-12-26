@@ -52,7 +52,12 @@ class EmployeeSearchAccessFilterTest extends TestCase
         $this->assertTrue($filter->isAllowed('admin/provider/onboarding-request?status=onboarding'));
         $this->assertTrue($filter->isAllowed('admin/provider/showcase-approval?status=pending'));
         $this->assertTrue($filter->isAllowed('admin/provider/profile-change-request?status=pending'));
+        $this->assertTrue($filter->isAllowed('admin/people?section=timesheet'));
+        $this->assertTrue($filter->isAllowed('admin/training'));
+        $this->assertTrue($filter->isAllowed('admin/training/calls'));
+        $this->assertTrue($filter->isAllowed('admin/dashboard/people'));
 
+        $this->assertFalse($filter->isAllowed('admin/training/manage'));
         $this->assertFalse($filter->isAllowed('admin/business-settings/get-business-information'));
         $this->assertFalse($filter->isAllowed('admin/employee/list'));
         $this->assertFalse($filter->isAllowed('admin/transaction/list?trx_type=all'));

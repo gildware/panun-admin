@@ -58,9 +58,11 @@
                     <div class="card booking-subpage-panel">
                         <div class="card-header d-flex justify-content-between align-items-center flex-wrap gap-2">
                             <h4 class="mb-0">{{ translate('Follow_up_History') }}</h4>
-                            <button type="button" class="btn btn--primary" data-bs-toggle="modal" data-bs-target="#addFollowupModal">
-                                <span class="material-icons">add</span>{{ translate('Add_Follow_up') }}
-                            </button>
+                            @if(! $booking->isCustomerNonResponsive())
+                                <button type="button" class="btn btn--primary" data-bs-toggle="modal" data-bs-target="#addFollowupModal">
+                                    <span class="material-icons">add</span>{{ translate('Add_Follow_up') }}
+                                </button>
+                            @endif
                         </div>
                         <div class="card-body p-0">
                             @include('bookingmodule::admin.booking.partials._booking-followup-history-table', [

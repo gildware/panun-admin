@@ -44,6 +44,7 @@ use Modules\LeadManagement\Services\LeadInitialCallRecordingTranscriptionService
 use Modules\LeadManagement\Services\LeadFollowupService;
 use Modules\LeadManagement\Services\LeadHuntingBoardService;
 use Modules\LeadManagement\Services\LeadOpenStatusService;
+use Modules\LeadManagement\Services\ProviderLeadChecklistService;
 use Modules\LeadManagement\Services\ProviderLeadPanelMatchService;
 use Modules\ZoneManagement\Entities\Zone;
 use Modules\UserManagement\Entities\User;
@@ -308,7 +309,7 @@ class LeadController extends Controller
             $leadIds = $leads->pluck('id')->all();
             $histories = LeadTypeHistory::whereIn('lead_id', $leadIds)
                 ->where('type', 'provider')
-                ->orderByDesc('created_at')
+                ->currentFirst()
                 ->get();
             $latestByLead = $histories->groupBy('lead_id')->map(fn ($group) => $group->first());
 
@@ -388,7 +389,7 @@ class LeadController extends Controller
             $leadIds = $leads->pluck('id')->all();
             $histories = LeadTypeHistory::whereIn('lead_id', $leadIds)
                 ->where('type', 'customer')
-                ->orderByDesc('created_at')
+                ->currentFirst()
                 ->get();
             $latestByLead = $histories->groupBy('lead_id')->map(fn ($group) => $group->first());
 
@@ -474,7 +475,7 @@ class LeadController extends Controller
             $leadIds = $leads->pluck('id')->all();
             $histories = LeadTypeHistory::whereIn('lead_id', $leadIds)
                 ->where('type', $tab)
-                ->orderByDesc('created_at')
+                ->currentFirst()
                 ->get();
             $latestByLead = $histories->groupBy('lead_id')->map(fn ($group) => $group->first());
             if ($tab === 'invalid') {
@@ -720,7 +721,7 @@ class LeadController extends Controller
             if ($providerLeadIds !== []) {
                 $histories = LeadTypeHistory::whereIn('lead_id', $providerLeadIds)
                     ->where('type', 'provider')
-                    ->orderByDesc('created_at')
+                    ->currentFirst()
                     ->get();
                 $latestByLead = $histories->groupBy('lead_id')->map(fn ($group) => $group->first());
                 $matchingLeadIds = $latestByLead->filter(function ($h) use ($filterStatusIds, $filterDistrictIds, $filterZoneIds, $filterCategoryIds) {
@@ -752,7 +753,7 @@ class LeadController extends Controller
             if ($customerLeadIds !== []) {
                 $histories = LeadTypeHistory::whereIn('lead_id', $customerLeadIds)
                     ->where('type', 'customer')
-                    ->orderByDesc('created_at')
+                    ->currentFirst()
                     ->get();
                 $latestByLead = $histories->groupBy('lead_id')->map(fn ($group) => $group->first());
                 $leadIdsWithBookingRow = Booking::whereIn('lead_id', $customerLeadIds)
@@ -837,27 +838,7 @@ class LeadController extends Controller
 
     protected function applyLeadOpenClosedFilterToQuery(Builder $query, string $leadStatusFilter): void
     {
-        if ($leadStatusFilter === 'all') {
-            return;
-        }
-
-        $candidateLeads = (clone $query)->get(['id', 'lead_type']);
-        $candidateStatusMeta = $this->buildLeadStatusMeta($candidateLeads);
-        $targetOpenFlag = $leadStatusFilter === 'open';
-        $matchingLeadIds = $candidateLeads
-            ->filter(function ($lead) use ($candidateStatusMeta, $targetOpenFlag) {
-                $meta = $candidateStatusMeta[$lead->id] ?? null;
-
-                return (bool) ($meta['is_open'] ?? false) === $targetOpenFlag;
-            })
-            ->pluck('id')
-            ->all();
-
-        if ($matchingLeadIds === []) {
-            $query->whereRaw('1 = 0');
-        } else {
-            $query->whereIn('id', $matchingLeadIds);
-        }
+        app(LeadOpenStatusService::class)->applyOpenClosedFilter($query, $leadStatusFilter);
     }
 
     /**
@@ -895,6 +876,61 @@ class LeadController extends Controller
         ?string $leadTemperatureScope = null
     ): array {
         $tabs = ['all', 'unknown', 'customer', 'future_customer', 'future_provider', 'provider', 'invalid'];
+        $sharedFiltersOnly = $leadStatusFilter === 'all'
+            && ! $hasProviderFilters
+            && ! $hasCustomerFilters
+            && $outboundEnquiryFilter === 'all'
+            && $leadTemperatures === []
+            && ! $followupFrom
+            && ! $followupTo;
+
+        if ($sharedFiltersOnly) {
+            $byType = $this->adminLeadListFilteredBaseQuery(
+                'all',
+                $search,
+                $sourceIds,
+                $adSourceIds,
+                $filterHandledUnassigned,
+                $handledByFilterIds,
+                $dateFrom,
+                $dateTo,
+                false,
+                false,
+                $filterStatusIds,
+                $filterDistrictIds,
+                $filterZoneIds,
+                $filterCategoryIds,
+                $filterCustomerStatusIds,
+                $filterCustomerZoneIds,
+                $filterCustomerCategoryIds,
+                $filterCustomerSubCategoryIds,
+                $estimatedDateFrom,
+                $estimatedDateTo,
+                $customerHasBooking,
+                'all',
+                null,
+                null,
+                null,
+                [],
+                null
+            )
+                ->select('lead_type')
+                ->selectRaw('COUNT(*) as aggregate')
+                ->groupBy('lead_type')
+                ->pluck('aggregate', 'lead_type');
+
+            $out = [];
+            foreach ($tabs as $scopeTab) {
+                if ($scopeTab === 'all') {
+                    continue;
+                }
+                $out[$scopeTab] = (int) ($byType[$scopeTab] ?? 0);
+            }
+            $out['all'] = (int) $byType->sum();
+
+            return $out;
+        }
+
         $out = [];
         foreach ($tabs as $scopeTab) {
             $q = $this->adminLeadListFilteredBaseQuery(
@@ -1290,6 +1326,7 @@ class LeadController extends Controller
             return redirect($url);
         }
 
+        $appliedAssignGrace = false;
         if (array_key_exists('handled_by', $validated) && ! array_key_exists('next_followup_at', $validated)) {
             $graceLead = clone $lead;
             if (app(LeadFollowupService::class)->applyFirstHumanAssignFollowupGrace(
@@ -1298,11 +1335,21 @@ class LeadController extends Controller
                 $validated['handled_by'] ?? null
             )) {
                 $validated['next_followup_at'] = $graceLead->next_followup_at;
+                $appliedAssignGrace = true;
             }
         }
 
         $keys = array_keys($validated);
         $oldValues = $lead->only($keys);
+
+        // Moving an overdue pending due (without take/reschedule UI) must keep the late mark.
+        if (! $appliedAssignGrace && array_key_exists('next_followup_at', $validated)) {
+            $this->recordLeadPendingDueMoveAsLateRescheduleIfMissed(
+                $lead,
+                $oldValues['next_followup_at'] ?? $lead->next_followup_at,
+                $validated['next_followup_at'] ?? null
+            );
+        }
 
         $lead->update($validated);
 
@@ -1713,12 +1760,12 @@ class LeadController extends Controller
                 ? round((float) $data['estimated_service_value'], 2)
                 : null;
 
-            $isUpdateCustomer = $request->boolean('update_customer') && $lead->lead_type === Lead::TYPE_CUSTOMER;
+            // A second Mark as Customer submit can arrive after the lead is already
+            // a customer, without the edit flag. Update the current row instead of
+            // inserting another history row with the same timestamp.
+            $isUpdateCustomer = $lead->lead_type === Lead::TYPE_CUSTOMER;
 
-            $prevCustomerHistory = LeadTypeHistory::where('lead_id', $lead->id)
-                ->where('type', Lead::TYPE_CUSTOMER)
-                ->latest()
-                ->first();
+            $prevCustomerHistory = LeadTypeHistory::currentFor((int) $lead->id, Lead::TYPE_CUSTOMER);
             $existingCustomerData = ($prevCustomerHistory && is_array($prevCustomerHistory->data))
                 ? $prevCustomerHistory->data
                 : [];
@@ -1857,12 +1904,9 @@ class LeadController extends Controller
             $data['zone_ids'] = $zoneIds;
             $data['zone_id'] = $zoneIds[0] ?? null;
 
-            $isUpdateProvider = $request->boolean('update_provider') && $lead->lead_type === Lead::TYPE_PROVIDER;
+            $isUpdateProvider = $lead->lead_type === Lead::TYPE_PROVIDER;
 
-            $prevProviderHistory = LeadTypeHistory::where('lead_id', $lead->id)
-                ->where('type', Lead::TYPE_PROVIDER)
-                ->latest()
-                ->first();
+            $prevProviderHistory = LeadTypeHistory::currentFor((int) $lead->id, Lead::TYPE_PROVIDER);
             $existingProviderData = ($prevProviderHistory && is_array($prevProviderHistory->data))
                 ? $prevProviderHistory->data
                 : [];
@@ -2045,10 +2089,7 @@ class LeadController extends Controller
         }
 
         if (in_array($lead->lead_type, [Lead::TYPE_CUSTOMER, Lead::TYPE_PROVIDER], true) && ! $lead->isNonResponsive()) {
-            $typeHistory = LeadTypeHistory::where('lead_id', $lead->id)
-                ->where('type', $lead->lead_type)
-                ->latest()
-                ->first();
+            $typeHistory = LeadTypeHistory::currentFor((int) $lead->id, (string) $lead->lead_type);
             if (! $this->isLeadOpenByTypeHistory($lead, $typeHistory)) {
                 abort(400, 'Only open customer and provider leads can be marked non-responsive');
             }
@@ -2230,10 +2271,7 @@ class LeadController extends Controller
             $addedByName = $fullName ?: $creator->email;
         }
 
-        $typeHistory = LeadTypeHistory::where('lead_id', $lead->id)
-            ->where('type', $lead->lead_type)
-            ->latest()
-            ->first();
+        $typeHistory = LeadTypeHistory::currentFor((int) $lead->id, (string) $lead->lead_type);
 
         // Prefill mark-as forms after revert-to-unknown from the latest saved type details.
         $customerTypeEditData = $this->latestTypeHistoryData($lead->id, Lead::TYPE_CUSTOMER);
@@ -2296,12 +2334,28 @@ class LeadController extends Controller
 
         $providerChecklistItems = collect();
         $providerChecklistDoneMap = [];
+        $providerChecklistProofMap = [];
         if ($lead->lead_type === Lead::TYPE_PROVIDER) {
-            $providerChecklistItems = ProviderChecklistItem::active()->orderBy('name')->get();
-            $providerChecklistDoneMap = LeadProviderChecklist::where('lead_id', $lead->id)
+            $providerChecklistItems = app(ProviderLeadChecklistService::class)->orderedActiveItems();
+            $checklistRows = LeadProviderChecklist::where('lead_id', $lead->id)
+                ->with('provider:id,company_name,contact_person_name')
                 ->get()
-                ->keyBy('provider_checklist_item_id')
+                ->keyBy('provider_checklist_item_id');
+            $providerChecklistDoneMap = $checklistRows
                 ->map(fn ($row) => $row->is_done)
+                ->all();
+            $providerChecklistProofMap = $checklistRows
+                ->filter(fn ($row) => $row->is_done && ! empty($row->provider_id))
+                ->map(function ($row) {
+                    $provider = $row->provider;
+                    $name = trim((string) ($provider?->company_name ?: $provider?->contact_person_name ?: ''));
+
+                    return [
+                        'id' => (string) $row->provider_id,
+                        'name' => $name !== '' ? $name : translate('Provider'),
+                        'url' => route('admin.provider.details', [$row->provider_id, 'web_page' => 'overview']),
+                    ];
+                })
                 ->all();
         }
 
@@ -2317,12 +2371,15 @@ class LeadController extends Controller
         );
 
         $panelProviderMatch = null;
+        $matchedChecklistProvider = null;
         if ($lead->lead_type === Lead::TYPE_PROVIDER) {
             try {
                 $panelProviderMatch = app(ProviderLeadPanelMatchService::class)->matchForLead($lead);
+                $matchedChecklistProvider = app(ProviderLeadChecklistService::class)->matchedProviderForLead($lead);
             } catch (\Throwable $e) {
                 report($e);
                 $panelProviderMatch = null;
+                $matchedChecklistProvider = null;
             }
         }
 
@@ -2421,12 +2478,14 @@ class LeadController extends Controller
             'sources',
             'providerChecklistItems',
             'providerChecklistDoneMap',
+            'providerChecklistProofMap',
             'adSources',
             'employees',
             'changeLogs',
             'outboundEnquiryStatuses',
             'leadCtwaDisplay',
             'panelProviderMatch',
+            'matchedChecklistProvider',
             'hasPendingFollowup',
             'hasScheduledFollowup',
             'pendingFollowupIsOverdue',
@@ -2456,32 +2515,30 @@ class LeadController extends Controller
             return redirect()->route('admin.lead.show', $lead->id)->with('error', translate('Lead_is_not_a_provider'));
         }
 
-        ProviderChecklistItem::active()->findOrFail($checklistItem);
+        $item = ProviderChecklistItem::active()->findOrFail($checklistItem);
+        $existing = LeadProviderChecklist::where('lead_id', $lead->id)->get()->keyBy('provider_checklist_item_id');
+        $payload = app(ProviderLeadChecklistService::class)->orderedActiveItems()->map(function (ProviderChecklistItem $activeItem) use ($existing, $item, $checklistItem, $request) {
+            $current = $existing->get($activeItem->id);
+            $isTarget = (int) $activeItem->id === (int) $checklistItem;
 
-        $entry = LeadProviderChecklist::firstOrCreate(
-            [
-                'lead_id' => $lead->id,
-                'provider_checklist_item_id' => $checklistItem,
-            ],
-            ['is_done' => false]
-        );
-        $wasDone = $entry->is_done;
-        $entry->is_done = $request->boolean('is_done');
-        $entry->save();
+            return [
+                'provider_checklist_item_id' => (int) $activeItem->id,
+                'is_done' => $isTarget ? $request->boolean('is_done') : (bool) ($current?->is_done),
+                'provider_id' => $isTarget ? $request->input('provider_id') : ($current?->provider_id),
+            ];
+        })->all();
 
-        if ($wasDone !== $entry->is_done) {
-            $itemName = ProviderChecklistItem::find($checklistItem)?->name ?? (string) $checklistItem;
-            app(LeadChangeLogService::class)->record($lead->id, [
-                'provider_checklist_' . $checklistItem => [
-                    'label' => $itemName,
-                    'old' => $wasDone ? translate('Done') : translate('Pending'),
-                    'new' => $entry->is_done ? translate('Done') : translate('Pending'),
-                ],
-            ]);
+        $changes = app(ProviderLeadChecklistService::class)->apply($lead, $payload);
+        if (! empty($changes)) {
+            app(LeadChangeLogService::class)->record($lead->id, $changes);
         }
 
+        $entry = LeadProviderChecklist::where('lead_id', $lead->id)
+            ->where('provider_checklist_item_id', $item->id)
+            ->first();
+
         if ($request->expectsJson()) {
-            return response()->json(['success' => true, 'is_done' => $entry->is_done]);
+            return response()->json(['success' => true, 'is_done' => (bool) ($entry?->is_done)]);
         }
         return back()->with('success', translate('Checklist_updated_successfully'));
     }
@@ -2500,43 +2557,10 @@ class LeadController extends Controller
             'items' => 'required|array',
             'items.*.provider_checklist_item_id' => 'required|exists:provider_checklist_items,id',
             'items.*.is_done' => 'required',
+            'items.*.provider_id' => 'nullable|uuid|exists:providers,id',
         ]);
 
-        $itemIds = array_column($validated['items'], 'provider_checklist_item_id');
-        $itemsById = ProviderChecklistItem::whereIn('id', $itemIds)->get()->keyBy('id');
-
-        $oldEntries = LeadProviderChecklist::where('lead_id', $lead->id)
-            ->whereIn('provider_checklist_item_id', $itemIds)
-            ->get()
-            ->keyBy('provider_checklist_item_id');
-
-        $changes = [];
-        foreach ($validated['items'] as $row) {
-            $itemId = (int) $row['provider_checklist_item_id'];
-            $wasDone = $oldEntries->get($itemId)?->is_done ?? false;
-            $isDone = filter_var($row['is_done'], FILTER_VALIDATE_BOOLEAN);
-            if ($wasDone === $isDone) {
-                continue;
-            }
-            $name = $itemsById->get($itemId)?->name ?? (string) $itemId;
-            $changes['provider_checklist_' . $itemId] = [
-                'label' => $name,
-                'old' => $wasDone ? translate('Done') : translate('Pending'),
-                'new' => $isDone ? translate('Done') : translate('Pending'),
-            ];
-        }
-
-        foreach ($validated['items'] as $row) {
-            $isDone = filter_var($row['is_done'], FILTER_VALIDATE_BOOLEAN);
-            LeadProviderChecklist::updateOrCreate(
-                [
-                    'lead_id' => $lead->id,
-                    'provider_checklist_item_id' => $row['provider_checklist_item_id'],
-                ],
-                ['is_done' => $isDone]
-            );
-        }
-
+        $changes = app(ProviderLeadChecklistService::class)->apply($lead, $validated['items']);
         if (!empty($changes)) {
             app(LeadChangeLogService::class)->record($lead->id, $changes);
         }
@@ -2563,10 +2587,7 @@ class LeadController extends Controller
         ]);
         $statusId = $validated['provider_lead_status_id'] ?? null;
 
-        $history = LeadTypeHistory::where('lead_id', $lead->id)
-            ->where('type', 'provider')
-            ->latest()
-            ->first();
+        $history = LeadTypeHistory::currentFor((int) $lead->id, Lead::TYPE_PROVIDER);
 
         if (($statusId === null || $statusId === '') && !$history) {
             $statusId = ProviderLeadStatus::defaultPendingStatusId();
@@ -2649,10 +2670,7 @@ class LeadController extends Controller
             'lead_temperature' => 'required|in:'.implode(',', Lead::TEMPERATURES),
         ]);
 
-        $history = LeadTypeHistory::where('lead_id', $lead->id)
-            ->where('type', $lead->lead_type)
-            ->latest()
-            ->first();
+        $history = LeadTypeHistory::currentFor((int) $lead->id, (string) $lead->lead_type);
         $oldData = $history && is_array($history->data) ? $history->data : [];
         $data = $oldData;
         $data['lead_temperature'] = $validated['lead_temperature'];
@@ -2699,10 +2717,7 @@ class LeadController extends Controller
         ]);
         $statusId = $validated['customer_lead_status_id'] ?? null;
 
-        $history = LeadTypeHistory::where('lead_id', $lead->id)
-            ->where('type', 'customer')
-            ->latest()
-            ->first();
+        $history = LeadTypeHistory::currentFor((int) $lead->id, Lead::TYPE_CUSTOMER);
 
         if (($statusId === null || $statusId === '') && !$history) {
             $statusId = CustomerLeadStatus::defaultPendingStatusId();
@@ -2731,6 +2746,13 @@ class LeadController extends Controller
         $data = $history && is_array($history->data) ? $history->data : [];
         $oldData = $data;
         $data['customer_lead_status_id'] = $statusId;
+        if (in_array($baseType, ['booked', 'completed'], true) && empty($data['booking_id'])) {
+            $linkedBooking = app(\Modules\AdminModule\Services\WorkflowNextStepService::class)
+                ->resolveLeadBooking($lead, $data);
+            if (! empty($linkedBooking['id'])) {
+                $data['booking_id'] = $linkedBooking['id'];
+            }
+        }
         if ($baseType === 'cancel') {
             $data['cancellation_reason_id'] = $request->input('cancellation_reason_id');
             $data['cancellation_remarks'] = $request->input('cancellation_remarks');
@@ -2873,10 +2895,7 @@ class LeadController extends Controller
      */
     protected function latestTypeHistoryData(int $leadId, string $type): array
     {
-        $history = LeadTypeHistory::where('lead_id', $leadId)
-            ->where('type', $type)
-            ->latest()
-            ->first();
+        $history = LeadTypeHistory::currentFor($leadId, $type);
 
         return ($history && is_array($history->data)) ? $history->data : [];
     }
@@ -3161,10 +3180,7 @@ class LeadController extends Controller
 
     protected function leadRequiresMandatoryFollowup(Lead $lead): bool
     {
-        $typeHistory = LeadTypeHistory::where('lead_id', $lead->id)
-            ->where('type', $lead->lead_type)
-            ->latest()
-            ->first();
+        $typeHistory = LeadTypeHistory::currentFor((int) $lead->id, (string) $lead->lead_type);
 
         return $this->isLeadOpenByTypeHistory($lead, $typeHistory);
     }
@@ -3384,8 +3400,23 @@ class LeadController extends Controller
         $previousTaken = $followup->followup_at;
         $previousNext = $followup->next_followup_at;
 
+        if (! $followup->isRescheduled() && ! empty($validated['followup_at'])) {
+            $newTakenAt = \Carbon\Carbon::parse($validated['followup_at']);
+            if ($error = $this->leadFollowupTakenAtCannotReduceLatenessError(
+                $previousDue,
+                $previousTaken,
+                $newTakenAt
+            )) {
+                return redirect()
+                    ->back()
+                    ->withInput()
+                    ->withErrors(['followup_at' => $error]);
+            }
+        }
+
         $payload = [
-            'due_followup_at' => $validated['date'],
+            // Keep original due on history rows so late marks cannot be edited away.
+            'due_followup_at' => $previousDue ?? $validated['date'],
             'remarks' => $validated['remarks'] ?? null,
             'urgency' => $validated['urgency'] ?? $followup->urgency ?? LeadFollowup::URGENCY_MEDIUM,
         ];
@@ -3456,6 +3487,76 @@ class LeadController extends Controller
     protected function followupTimesDiffer(mixed $left, mixed $right): bool
     {
         return $this->normalizeDateTimeForCompare($left) !== $this->normalizeDateTimeForCompare($right);
+    }
+
+    /**
+     * When staff moves an overdue pending lead due forward on the lead form, keep a late-reschedule history row.
+     */
+    protected function recordLeadPendingDueMoveAsLateRescheduleIfMissed(
+        Lead $lead,
+        mixed $previousNext,
+        mixed $newNext
+    ): void {
+        if ($previousNext === null || $previousNext === '' || $newNext === null || $newNext === '') {
+            return;
+        }
+
+        if (! $this->followupTimesDiffer($previousNext, $newNext)) {
+            return;
+        }
+
+        $oldDue = $previousNext instanceof \Carbon\Carbon
+            ? $previousNext->copy()
+            : \Carbon\Carbon::parse($previousNext);
+        $actedAt = now();
+        if (! $oldDue->lt($actedAt)) {
+            return;
+        }
+
+        if (! app(LeadOpenStatusService::class)->isLeadOpen($lead)) {
+            return;
+        }
+
+        $nextReason = trim((string) ($lead->next_followup_reason ?? ''));
+        $nextReason = $nextReason !== '' ? $nextReason : null;
+
+        LeadFollowup::create([
+            'lead_id' => $lead->id,
+            'followup_at' => null,
+            'due_followup_at' => $oldDue,
+            'remarks' => null,
+            'followup_status' => LeadFollowup::STATUS_RESCHEDULE,
+            'urgency' => LeadFollowup::URGENCY_MEDIUM,
+            'next_followup_at' => $newNext,
+            'next_followup_reason' => $nextReason,
+            'created_by' => Auth::id(),
+        ]);
+
+        $changeLogs = app(LeadChangeLogService::class);
+        $changeLogs->recordFollowupMissedIfPast((int) $lead->id, $oldDue, $actedAt);
+        $changeLogs->recordFollowupRescheduled((int) $lead->id, $oldDue, $newNext, $nextReason);
+    }
+
+    protected function leadFollowupTakenAtCannotReduceLatenessError(
+        mixed $dueAt,
+        mixed $previousTakenAt,
+        \Carbon\Carbon $newTakenAt
+    ): ?string {
+        if ($dueAt === null || $dueAt === '' || $previousTakenAt === null || $previousTakenAt === '') {
+            return null;
+        }
+
+        $due = $dueAt instanceof \Carbon\Carbon ? $dueAt : \Carbon\Carbon::parse($dueAt);
+        $previousTaken = $previousTakenAt instanceof \Carbon\Carbon
+            ? $previousTakenAt
+            : \Carbon\Carbon::parse($previousTakenAt);
+
+        if ($previousTaken->gt($due) && $newTakenAt->lt($previousTaken)) {
+            return translate('Follow_up_taken_at_cannot_reduce_recorded_lateness')
+                ?? 'This follow-up was already taken late. Taken on cannot be moved earlier than the recorded time.';
+        }
+
+        return null;
     }
 
     protected function leadFollowupFutureDateRule(): \Closure
@@ -4040,10 +4141,7 @@ class LeadController extends Controller
             'temporary_provider_id' => 'nullable|uuid|exists:providers,id',
         ]);
 
-        $customerHistory = LeadTypeHistory::where('lead_id', $lead->id)
-            ->where('type', Lead::TYPE_CUSTOMER)
-            ->latest()
-            ->first();
+        $customerHistory = LeadTypeHistory::currentFor((int) $lead->id, Lead::TYPE_CUSTOMER);
 
         if (!$customerHistory || !is_array($customerHistory->data)) {
             toastr()->error(translate('Add_customer_lead_information_before_assigning_a_provider'));

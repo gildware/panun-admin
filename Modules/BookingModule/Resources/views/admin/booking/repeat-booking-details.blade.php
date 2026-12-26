@@ -45,6 +45,7 @@
             <div class="row">
                 <div class="col-12 booking-detail-v2 booking-detail-v2--{{ $repeatChromeStatusClass }}">
                     <div class="booking-detail-v2__wrap">
+                        @include('adminmodule::admin.ai-manager._record-banner')
                         @include('bookingmodule::admin.booking.partials._repeat-detail-compact-topbar')
                         @include('bookingmodule::admin.booking.partials._repeat-detail-compact-header')
 

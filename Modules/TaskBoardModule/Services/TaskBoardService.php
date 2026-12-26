@@ -758,7 +758,11 @@ class TaskBoardService
 
     private function storeCommentFile(string $directory, string $format, UploadedFile $file): ?string
     {
-        $stored = file_uploader($directory, $format, $file);
+        try {
+            $stored = file_uploader($directory, $format, $file);
+        } catch (\Throwable) {
+            $stored = null;
+        }
 
         if ($stored && $stored !== 'def.png') {
             return $stored;

@@ -627,7 +627,7 @@ class LeadReportController extends Controller
         if ($providerLeadIds !== []) {
             $providerHistories = LeadTypeHistory::whereIn('lead_id', $providerLeadIds)
                 ->where('type', 'provider')
-                ->orderByDesc('created_at')
+                ->currentFirst()
                 ->get()
                 ->groupBy('lead_id')
                 ->map(fn ($group) => $group->first());
@@ -668,7 +668,7 @@ class LeadReportController extends Controller
         if ($customerLeadIds !== []) {
             $customerHistories = LeadTypeHistory::whereIn('lead_id', $customerLeadIds)
                 ->where('type', 'customer')
-                ->orderByDesc('created_at')
+                ->currentFirst()
                 ->get()
                 ->groupBy('lead_id')
                 ->map(fn ($group) => $group->first());
@@ -1055,7 +1055,7 @@ class LeadReportController extends Controller
 
         $histories = LeadTypeHistory::whereIn('lead_id', $leadIds)
             ->where('type', 'customer')
-            ->orderByDesc('created_at')
+            ->currentFirst()
             ->get()
             ->groupBy('lead_id')
             ->map(fn ($group) => $group->first());
@@ -1114,7 +1114,7 @@ class LeadReportController extends Controller
 
         $histories = LeadTypeHistory::whereIn('lead_id', $leadIds)
             ->where('type', 'provider')
-            ->orderByDesc('created_at')
+            ->currentFirst()
             ->get()
             ->groupBy('lead_id')
             ->map(fn ($group) => $group->first());
@@ -1179,7 +1179,7 @@ class LeadReportController extends Controller
 
         $histories = LeadTypeHistory::whereIn('lead_id', $leadIds)
             ->where('type', $type)
-            ->orderByDesc('created_at')
+            ->currentFirst()
             ->get()
             ->groupBy('lead_id')
             ->map(fn ($group) => $group->first());
@@ -1267,7 +1267,7 @@ class LeadReportController extends Controller
         // Customer statuses per lead
         $customerHistories = LeadTypeHistory::whereIn('lead_id', $leadIds)
             ->where('type', 'customer')
-            ->orderByDesc('created_at')
+            ->currentFirst()
             ->get()
             ->groupBy('lead_id')
             ->map(fn ($group) => $group->first());
@@ -1291,7 +1291,7 @@ class LeadReportController extends Controller
         // Provider statuses per lead
         $providerHistories = LeadTypeHistory::whereIn('lead_id', $leadIds)
             ->where('type', 'provider')
-            ->orderByDesc('created_at')
+            ->currentFirst()
             ->get()
             ->groupBy('lead_id')
             ->map(fn ($group) => $group->first());
@@ -1315,7 +1315,7 @@ class LeadReportController extends Controller
         // Invalid reasons per lead
         $invalidHistories = LeadTypeHistory::whereIn('lead_id', $leadIds)
             ->where('type', 'invalid')
-            ->orderByDesc('created_at')
+            ->currentFirst()
             ->get()
             ->groupBy('lead_id')
             ->map(fn ($group) => $group->first());
@@ -1339,7 +1339,7 @@ class LeadReportController extends Controller
         // Future customer reasons per lead
         $futureHistories = LeadTypeHistory::whereIn('lead_id', $leadIds)
             ->where('type', 'future_customer')
-            ->orderByDesc('created_at')
+            ->currentFirst()
             ->get()
             ->groupBy('lead_id')
             ->map(fn ($group) => $group->first());

@@ -328,7 +328,7 @@ class AdminBusinessAiBookingInsightService
             ->where('status', 'scheduled')
             ->whereDate('date', '<=', Carbon::today())
             ->whereHas('booking', function ($bq) {
-                $bq->whereIn('booking_status', Booking::STATUSES_FOR_SCHEDULED_FOLLOWUP_LISTS);
+                $bq->eligibleForScheduledFollowups();
             })
             ->count();
 
@@ -496,7 +496,7 @@ class AdminBusinessAiBookingInsightService
 
     private function bookingHasOverdueFollowup(Booking $booking): bool
     {
-        if (! in_array($booking->booking_status, Booking::STATUSES_FOR_SCHEDULED_FOLLOWUP_LISTS, true)) {
+        if (! $booking->requiresMandatoryNextFollowup()) {
             return false;
         }
 

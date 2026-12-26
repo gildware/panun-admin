@@ -47,6 +47,15 @@ class AdminBusinessAiToolExecutor
      */
     public function execute(string $name, array|\stdClass $args): array
     {
+        if (! \Modules\AdminModule\Services\Assistant\AdminAssistantAccess::executorCallAllowed($name)) {
+            return [
+                'ok' => false,
+                'error' => 'not_allowed',
+                'tool' => $name,
+                'message' => 'This tool is not available for your role.',
+            ];
+        }
+
         try {
             return $this->dispatch($name, $this->normalizeArgs($args));
         } catch (\Throwable $e) {
@@ -1009,7 +1018,7 @@ class AdminBusinessAiToolExecutor
         if (! empty($args['overdue_followup'])) {
             $q->whereHas('followups', function ($fq) {
                 $fq->where('status', 'scheduled')->whereDate('date', '<=', Carbon::today());
-            })->whereIn('booking_status', Booking::STATUSES_FOR_SCHEDULED_FOLLOWUP_LISTS);
+            })->eligibleForScheduledFollowups();
         }
     }
 

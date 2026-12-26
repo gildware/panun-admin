@@ -90,8 +90,6 @@ class EmployeeSearchAccessFilter
                     'admin/hr*',
                     'admin/people/holidays*',
                     'admin/people/records*',
-                    'admin/dashboard/people',
-                    'admin/dashboard/hr',
                 ],
                 'gates' => ['people_hr'],
             ],
@@ -101,7 +99,28 @@ class EmployeeSearchAccessFilter
             ],
             [
                 'patterns' => ['admin/accounts/payroll*'],
-                'gates' => ['ledger_view'],
+                'gates' => ['ledger_view', 'people_hr'],
+            ],
+            [
+                'patterns' => ['admin/accounts/salary*'],
+                'gates' => ['people_hr'],
+            ],
+            [
+                'patterns' => ['admin/settings/timesheet*'],
+                'gates' => [],
+            ],
+            [
+                'patterns' => [
+                    'admin/training/manage*',
+                    'admin/training/assign*',
+                    'admin/training/live*',
+                    'admin/training/calls/manage*',
+                ],
+                'deny' => true,
+            ],
+            [
+                'patterns' => ['admin/training', 'admin/training/*'],
+                'gates' => [],
             ],
             [
                 'patterns' => [
@@ -129,6 +148,9 @@ class EmployeeSearchAccessFilter
                     'admin/my-progress*',
                     'admin/process-guides*',
                     'admin/task-board*',
+                    'admin/ai-manager*',
+                    'admin/assistant*',
+                    'admin/open-work*',
                 ],
                 'gates' => [],
             ],

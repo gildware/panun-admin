@@ -37,7 +37,7 @@ LIVE_DB_PASSWORD="${LIVE_DB_PASSWORD}" php artisan tinker --execute="
 \$manifest = json_decode(file_get_contents(base_path('scripts/data/missing-catalog-manifest.json')), true);
 \$conn = 'live_verify';
 config(['database.connections.'.\$conn => [
-  'driver'=>'mysql','host'=>'82.25.121.201','port'=>'3306',
+  'driver'=>'mysql','host'=>getenv('LIVE_DB_HOST'),'port'=>'3306',
   'database'=>'u397782854_live_pk_dec','username'=>'u397782854_live_pk_usr',
   'password'=>env('LIVE_DB_PASSWORD'),'charset'=>'utf8mb4','collation'=>'utf8mb4_unicode_ci','prefix'=>'','strict'=>true,
 ]]);

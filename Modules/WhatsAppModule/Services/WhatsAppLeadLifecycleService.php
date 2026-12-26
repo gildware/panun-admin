@@ -527,7 +527,7 @@ class WhatsAppLeadLifecycleService
         $history = LeadTypeHistory::query()
             ->where('lead_id', $lead->id)
             ->where('type', Lead::TYPE_CUSTOMER)
-            ->latest()
+            ->currentFirst()
             ->first();
 
         $oldData = ($history && is_array($history->data)) ? $history->data : [];
@@ -682,7 +682,7 @@ class WhatsAppLeadLifecycleService
 
             $history = LeadTypeHistory::where('lead_id', $lead->id)
                 ->where('type', Lead::TYPE_CUSTOMER)
-                ->latest()
+                ->currentFirst()
                 ->first();
             $data = ($history && is_array($history->data)) ? $history->data : [];
             $statusId = $data['customer_lead_status_id'] ?? null;
@@ -702,7 +702,7 @@ class WhatsAppLeadLifecycleService
 
             $history = LeadTypeHistory::where('lead_id', $lead->id)
                 ->where('type', Lead::TYPE_PROVIDER)
-                ->latest()
+                ->currentFirst()
                 ->first();
             $data = ($history && is_array($history->data)) ? $history->data : [];
             $statusId = $data['provider_lead_status_id'] ?? null;

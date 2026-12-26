@@ -91,7 +91,7 @@ StoragePathPrefix::resetCache();
 $liveConnection = 'live_painting';
 config(['database.connections.'.$liveConnection => [
     'driver' => 'mysql',
-    'host' => '82.25.121.201',
+    'host' => env('LIVE_DB_HOST'),
     'port' => '3306',
     'database' => 'u397782854_live_pk_dec',
     'username' => 'u397782854_live_pk_usr',

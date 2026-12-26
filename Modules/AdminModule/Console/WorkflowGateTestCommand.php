@@ -82,6 +82,7 @@ class WorkflowGateTestCommand extends Command
             'customer_path_b_includes_discussion_step' => fn () => $this->testCustomerPathBIncludesDiscussionStep(),
             'customer_status_booked_blocked_without_booking' => fn () => $this->testCustomerStatusBookedBlockedWithoutBooking(),
             'customer_status_booked_allowed_with_booking' => fn () => $this->testCustomerStatusBookedAllowedWithBooking(),
+            'customer_status_booked_allowed_with_lead_id_booking' => fn () => $this->testCustomerStatusBookedAllowedWithLeadIdBooking(),
             'provider_onboarding_scenario_resolves' => fn () => $this->testProviderOnboardingScenarioResolves(),
             'customer_booked_scenario_resolves' => fn () => $this->testCustomerBookedScenarioResolves(),
             'booking_completed_blocked_without_due_zero' => fn () => $this->testBookingCompletedBlockedWithoutDueZero(),
@@ -463,6 +464,55 @@ class WorkflowGateTestCommand extends Command
         $this->assertAllowed($confirmed, 'status booked with confirmed after booking linked');
 
         return "lead #{$lead->id}, booking_id set";
+    }
+
+    private function testCustomerStatusBookedAllowedWithLeadIdBooking(): string
+    {
+        $lead = $this->createCustomerLead();
+        $other = $this->createCustomerLead(['phone_number' => $lead->phone_number]);
+
+        $booking = Booking::create([
+            'readable_id' => 'PKWF'.strtoupper(Str::random(6)),
+            'lead_id' => $lead->id,
+            'booking_status' => 'completed',
+            'payment_method' => 'cash',
+        ]);
+
+        Booking::create([
+            'readable_id' => 'PKWF'.strtoupper(Str::random(6)),
+            'lead_id' => $other->id,
+            'booking_status' => 'completed',
+            'payment_method' => 'cash',
+        ]);
+
+        $history = LeadTypeHistory::where('lead_id', $lead->id)->latest()->first();
+        $historyData = is_array($history?->data) ? $history->data : [];
+        if (! empty($historyData['booking_id'])) {
+            throw new \RuntimeException('Fixture history must not store booking_id.');
+        }
+
+        $lead = $lead->fresh(['followups']);
+        $gate = $this->gate->checkLeadAction($lead, WorkflowStepDefinitions::ACTION_LEAD_STATUS_BOOKED);
+
+        if (! empty($gate['hard_pending'])) {
+            throw new \RuntimeException('Hard steps should pass when a booking is linked by lead_id.');
+        }
+
+        $ctx = $this->workflow->forLead($lead);
+        if (($ctx['scenario'] ?? null) !== 'lead.customer.booked') {
+            throw new \RuntimeException('Expected lead.customer.booked from lead_id booking, got '.($ctx['scenario'] ?? 'null'));
+        }
+
+        $resolved = $this->workflow->resolveLeadBooking($lead);
+        if (($resolved['id'] ?? null) !== (string) $booking->id) {
+            throw new \RuntimeException('Resolver should return the booking linked by lead_id.');
+        }
+
+        $phoneOnly = $this->createCustomerLead(['phone_number' => $lead->phone_number]);
+        $phoneGate = $this->gate->checkLeadAction($phoneOnly, WorkflowStepDefinitions::ACTION_LEAD_STATUS_BOOKED);
+        $this->assertHasHardPending($phoneGate, 'lead.customer.create_booking');
+
+        return "lead #{$lead->id}, booking {$booking->readable_id} via lead_id";
     }
 
     private function testProviderOnboardingScenarioResolves(): string

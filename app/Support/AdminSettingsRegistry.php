@@ -81,6 +81,7 @@ final class AdminSettingsRegistry
                 self::item(translate('Firebase'), route('admin.configuration.third-party', 'firebase-configuration'), ['admin/configuration/third-party/firebase-*'], [], 'firebase_view'),
                 self::item(translate('Payment Methods'), route('admin.configuration.third-party', ['webPage' => 'payment_config', 'type' => 'digital_payment']), ['admin/configuration/third-party/payment_config*', 'admin/configuration/offline*'], [], 'payment_method_view'),
                 self::item(translate('AI_Configuration'), route('admin.configuration.ai-configuration'), ['admin/configuration/ai-configuration'], [], 'ai_configuration_view'),
+                self::item('AI Manager & Assistant', route('admin.ai-manager.settings'), ['admin/ai-manager/settings'], ['admin.ai-manager.settings'], 'ai_manager_settings_update'),
                 self::item(translate('Other Configuration'), route('admin.configuration.third-party', 'map-api'), [
                     'admin/configuration/third-party/map-api*',
                     'admin/configuration/third-party/sms-module*',

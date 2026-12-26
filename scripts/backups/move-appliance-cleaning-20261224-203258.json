@@ -1,0 +1,213 @@
+{
+    "created_at": "2026-12-24 20:32:58",
+    "database": "panun_live_pk_jul",
+    "old_sub_category": {
+        "id": "f432c2eb-7523-43ce-8069-b3644717ebda",
+        "parent_id": "8158d8a3-c76d-4736-8954-56cc64c76b1e",
+        "name": "Appliance & Utility Cleaning",
+        "slug": "appliance-utility-cleaning",
+        "image": "subcategory\/appliance-utility-cleaning\/2026-07-24-6a63388829dc8.webp",
+        "image_dark": "subcategory\/appliance-utility-cleaning\/2026-07-24-6a63388a200c9.webp",
+        "position": 2,
+        "sort_order": 3,
+        "description": "Fan, fridge, oven, chimney, and water tank cleaning by trained professionals.",
+        "is_active": 1,
+        "is_visible_in_customer_app": 1,
+        "is_featured": 0,
+        "created_at": "2026-07-23 03:34:21",
+        "updated_at": "2026-07-24 21:03:55",
+        "commission_custom": 0,
+        "commission_tier_setup": null,
+        "additional_charge_overrides": null,
+        "tax_percentage": null,
+        "tax_label": null
+    },
+    "old_translations": [
+        {
+            "id": 9453,
+            "translationable_type": "Modules\\CategoryManagement\\Entities\\Category",
+            "translationable_id": "f432c2eb-7523-43ce-8069-b3644717ebda",
+            "locale": "en",
+            "key": "name",
+            "value": "Appliance & Utility Cleaning"
+        },
+        {
+            "id": 9454,
+            "translationable_type": "Modules\\CategoryManagement\\Entities\\Category",
+            "translationable_id": "f432c2eb-7523-43ce-8069-b3644717ebda",
+            "locale": "en",
+            "key": "description",
+            "value": "Fan, fridge, oven, chimney, and water tank cleaning by trained professionals."
+        }
+    ],
+    "services": [
+        {
+            "id": "003aecb7-237d-4233-8994-db5c0ff5cae4",
+            "slug": "oven-microwave-cleaning",
+            "category_id": "8158d8a3-c76d-4736-8954-56cc64c76b1e",
+            "sub_category_id": "f432c2eb-7523-43ce-8069-b3644717ebda",
+            "sort_order": 13
+        },
+        {
+            "id": "33decf93-b974-41dc-8492-ebacf13df2c6",
+            "slug": "fridge-cleaning",
+            "category_id": "8158d8a3-c76d-4736-8954-56cc64c76b1e",
+            "sub_category_id": "f432c2eb-7523-43ce-8069-b3644717ebda",
+            "sort_order": 12
+        },
+        {
+            "id": "6fcf99be-074c-42f6-b94a-06ff92ac7288",
+            "slug": "fan-cleaning",
+            "category_id": "8158d8a3-c76d-4736-8954-56cc64c76b1e",
+            "sub_category_id": "f432c2eb-7523-43ce-8069-b3644717ebda",
+            "sort_order": 11
+        },
+        {
+            "id": "722428cc-a36d-4ad2-966d-8e3c8803a89d",
+            "slug": "chimney-cleaning",
+            "category_id": "8158d8a3-c76d-4736-8954-56cc64c76b1e",
+            "sub_category_id": "f432c2eb-7523-43ce-8069-b3644717ebda",
+            "sort_order": 14
+        }
+    ],
+    "carts": [],
+    "posts": [],
+    "recent_views": [
+        {
+            "id": "288d9f57-774b-4027-bc85-111ffd59f773",
+            "service_id": "003aecb7-237d-4233-8994-db5c0ff5cae4",
+            "category_id": null,
+            "sub_category_id": null
+        },
+        {
+            "id": "29251300-1c4f-4e66-ab2a-dc10a9f71c99",
+            "service_id": "722428cc-a36d-4ad2-966d-8e3c8803a89d",
+            "category_id": null,
+            "sub_category_id": null
+        },
+        {
+            "id": "968fd7b4-b0b5-4a36-99b2-ae506b340995",
+            "service_id": "003aecb7-237d-4233-8994-db5c0ff5cae4",
+            "category_id": null,
+            "sub_category_id": null
+        },
+        {
+            "id": "b9a3c2cd-614a-4e00-bca8-2af32d9f556f",
+            "service_id": "33decf93-b974-41dc-8492-ebacf13df2c6",
+            "category_id": null,
+            "sub_category_id": null
+        },
+        {
+            "id": "cb71f2fd-e2b6-4048-a835-fff2ec1db74e",
+            "service_id": "33decf93-b974-41dc-8492-ebacf13df2c6",
+            "category_id": null,
+            "sub_category_id": null
+        },
+        {
+            "id": "cd9784a8-8e03-44ed-9204-6ee23cb83e72",
+            "service_id": "6fcf99be-074c-42f6-b94a-06ff92ac7288",
+            "category_id": null,
+            "sub_category_id": null
+        },
+        {
+            "id": "ceaee7d2-d8c8-4a36-a155-235cb09afe32",
+            "service_id": "6fcf99be-074c-42f6-b94a-06ff92ac7288",
+            "category_id": null,
+            "sub_category_id": null
+        },
+        {
+            "id": "fcbdfef5-04a7-473e-b357-01d72dc1164e",
+            "service_id": "6fcf99be-074c-42f6-b94a-06ff92ac7288",
+            "category_id": null,
+            "sub_category_id": null
+        }
+    ],
+    "provider_expertise": [],
+    "subscribed_services_updated": [
+        {
+            "id": "20225360-1029-4a00-81c3-e4f97d9bb712",
+            "provider_id": "c20481a6-4cb1-4951-b1fa-5b17461c9be7",
+            "sub_category_id": "9cbf740c-ca23-4d5d-8ec0-09e4187f1aab",
+            "is_subscribed": 0
+        },
+        {
+            "id": "2b497c06-3142-4519-a0ee-3c0d183fa5a7",
+            "provider_id": "414f660b-2797-44db-985d-2d59ead0607a",
+            "sub_category_id": "9cbf740c-ca23-4d5d-8ec0-09e4187f1aab",
+            "is_subscribed": 0
+        },
+        {
+            "id": "5d2ef7e6-47bc-4a08-adeb-1e17b0c6a6b1",
+            "provider_id": "dac1af9b-4ad3-4bf7-a811-6c5940679000",
+            "sub_category_id": "9cbf740c-ca23-4d5d-8ec0-09e4187f1aab",
+            "is_subscribed": 0
+        },
+        {
+            "id": "6ae1e4d0-3d2f-4c41-b035-ba72de6ced0a",
+            "provider_id": "b4a13cf1-fa4e-433e-9b4b-65b9259f8f21",
+            "sub_category_id": "9cbf740c-ca23-4d5d-8ec0-09e4187f1aab",
+            "is_subscribed": 0
+        },
+        {
+            "id": "bf1f1696-1a35-441b-bf72-910ee4e283f6",
+            "provider_id": "93b330bc-9b7f-4d93-a94d-163e7db75aab",
+            "sub_category_id": "9cbf740c-ca23-4d5d-8ec0-09e4187f1aab",
+            "is_subscribed": 0
+        },
+        {
+            "id": "de73cf19-e475-4417-aecf-3fa03245c459",
+            "provider_id": "14a586c5-6dbf-4f17-8b98-5e23c476feb2",
+            "sub_category_id": "9cbf740c-ca23-4d5d-8ec0-09e4187f1aab",
+            "is_subscribed": 0
+        },
+        {
+            "id": "f0c4a864-0c0c-41c3-b53c-a93e4c122c88",
+            "provider_id": "79897a3e-e75b-48a2-bf65-9663975e5289",
+            "sub_category_id": "9cbf740c-ca23-4d5d-8ec0-09e4187f1aab",
+            "is_subscribed": 0
+        },
+        {
+            "id": "38efc66c-07f4-49ba-8c42-239b870663a6",
+            "provider_id": "93b330bc-9b7f-4d93-a94d-163e7db75aab",
+            "sub_category_id": "4ddf2ca9-46f1-4bb5-845d-a35a4584b921",
+            "is_subscribed": 0
+        },
+        {
+            "id": "672f743d-3022-4f12-acd6-91c7800f3a53",
+            "provider_id": "79897a3e-e75b-48a2-bf65-9663975e5289",
+            "sub_category_id": "4ddf2ca9-46f1-4bb5-845d-a35a4584b921",
+            "is_subscribed": 0
+        },
+        {
+            "id": "6b6b859b-0560-4bdf-b45f-e2c46f1aad63",
+            "provider_id": "414f660b-2797-44db-985d-2d59ead0607a",
+            "sub_category_id": "4ddf2ca9-46f1-4bb5-845d-a35a4584b921",
+            "is_subscribed": 0
+        },
+        {
+            "id": "74d3da6e-95b9-4003-a675-ba760809df28",
+            "provider_id": "c20481a6-4cb1-4951-b1fa-5b17461c9be7",
+            "sub_category_id": "4ddf2ca9-46f1-4bb5-845d-a35a4584b921",
+            "is_subscribed": 0
+        },
+        {
+            "id": "a34e4554-3ea2-43a8-971a-1ef05ec19023",
+            "provider_id": "dac1af9b-4ad3-4bf7-a811-6c5940679000",
+            "sub_category_id": "4ddf2ca9-46f1-4bb5-845d-a35a4584b921",
+            "is_subscribed": 0
+        },
+        {
+            "id": "bdb7acf4-44f0-4e86-9403-b6ef9e2a75f0",
+            "provider_id": "14a586c5-6dbf-4f17-8b98-5e23c476feb2",
+            "sub_category_id": "4ddf2ca9-46f1-4bb5-845d-a35a4584b921",
+            "is_subscribed": 0
+        },
+        {
+            "id": "dfca5916-b9da-4d82-a9b7-cb2ae3d824bf",
+            "provider_id": "b4a13cf1-fa4e-433e-9b4b-65b9259f8f21",
+            "sub_category_id": "4ddf2ca9-46f1-4bb5-845d-a35a4584b921",
+            "is_subscribed": 0
+        }
+    ],
+    "subscribed_services_inserted": []
+}

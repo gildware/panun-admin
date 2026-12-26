@@ -35,6 +35,7 @@ use Modules\AdminModule\Services\AdminDashboardCache;
 use Modules\AdminModule\Services\EmployeeDashboardService;
 use Modules\AdminModule\Services\OperationsDashboardService;
 use Modules\AdminModule\Services\PeopleWorkspace;
+use Modules\AdminModule\Services\QuickPhoneLookupService;
 use Modules\AdminModule\Services\AdvanceSearch;
 use Modules\ServiceManagement\Entities\Service;
 use Modules\TransactionModule\Entities\Account;
@@ -142,6 +143,46 @@ class AdminController extends Controller
             'scope' => $scope,
             'dashboardEmployees' => $service->dashboardEmployeeOptions(),
             'hidden' => false,
+        ]);
+    }
+
+    public function quickPhoneLookup(Request $request, QuickPhoneLookupService $lookup): JsonResponse
+    {
+        $actor = auth()->user();
+        if (! $actor instanceof User) {
+            return response()->json(['message' => translate('Unauthorized')], 401);
+        }
+
+        $phone = trim((string) $request->query('phone', ''));
+        if ($phone === '') {
+            return response()->json([
+                'message' => translate('Enter_a_phone_number_to_search'),
+            ], 422);
+        }
+
+        try {
+            $data = $lookup->lookup($phone, $actor);
+
+            return response()->json(['data' => $data]);
+        } catch (\InvalidArgumentException $exception) {
+            return response()->json(['message' => $exception->getMessage()], 422);
+        }
+    }
+
+    public function quickPhoneSuggest(Request $request, QuickPhoneLookupService $lookup): JsonResponse
+    {
+        $actor = auth()->user();
+        if (! $actor instanceof User) {
+            return response()->json(['message' => translate('Unauthorized')], 401);
+        }
+
+        $q = trim((string) $request->query('q', ''));
+        if ($q === '') {
+            return response()->json(['data' => []]);
+        }
+
+        return response()->json([
+            'data' => $lookup->suggest($q, $actor, 8),
         ]);
     }
 
@@ -583,16 +624,30 @@ class AdminController extends Controller
             )
             ->latest()
             ->take(5)
-            ->get(['id', 'type', 'title', 'body', 'action_url'])
-            ->map(fn ($n) => [
-                'id' => $n->id,
-                'type' => $n->type,
-                'category' => $n->category,
-                'title' => $n->title,
-                'body' => $n->body,
-                'action_url' => $n->action_url,
-                'action_label' => $n->actionButtonLabel(),
-            ])
+            ->get(['id', 'type', 'title', 'body', 'action_url', 'reference_type', 'reference_id', 'category'])
+            ->map(function ($n) {
+                $digest = app(\Modules\AdminModule\Services\AiManager\AiManagerDigestService::class)
+                    ->fromNotification($n->reference_type, $n->reference_id);
+                $html = $digest
+                    ? '<div class="ai-digest-swal">'.view('adminmodule::admin.ai-manager._digest-points', [
+                        'payload' => $digest->payload ?? [],
+                        'kind' => $digest->kind,
+                        'compact' => true,
+                        'showFix' => false,
+                    ])->render().'</div>'
+                    : null;
+
+                return [
+                    'id' => $n->id,
+                    'type' => $n->type,
+                    'category' => $n->category,
+                    'title' => $n->title,
+                    'body' => $n->body,
+                    'html' => $html,
+                    'action_url' => $n->action_url,
+                    'action_label' => $n->actionButtonLabel(),
+                ];
+            })
             ->values()
             ->all();
 
@@ -619,8 +674,18 @@ class AdminController extends Controller
                 'notification_workspace' => $workspace,
                 'presence_status' => $presenceStatus,
                 'presence_label' => $presenceLabel,
+                'ai_manager_open_count' => $this->aiManagerOpenCount($user),
             ]),
         ]);
+    }
+
+    private function aiManagerOpenCount(User $user): int
+    {
+        if (! \Illuminate\Support\Facades\Schema::hasTable('ai_manager_findings')) {
+            return 0;
+        }
+
+        return app(\Modules\AdminModule\Services\AiManager\AiManagerFindingService::class)->openCount($user);
     }
 
     public function markNotificationRead(Request $request, string $id, AdminInboxNotificationService $inboxNotificationService): JsonResponse

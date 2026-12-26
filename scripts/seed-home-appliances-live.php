@@ -149,7 +149,7 @@ if ($prefixSetting) {
 $liveConnection = 'live_home_appliances';
 config(['database.connections.'.$liveConnection => [
     'driver' => 'mysql',
-    'host' => env('IMPORT_DB_HOST', env('TARGET_DB_HOST', '82.25.121.201')),
+    'host' => env('IMPORT_DB_HOST', env('TARGET_DB_HOST')),
     'port' => env('IMPORT_DB_PORT', env('TARGET_DB_PORT', '3306')),
     'database' => env('IMPORT_DB_DATABASE', env('TARGET_DB_DATABASE', 'u397782854_live_pk_dec')),
     'username' => env('IMPORT_DB_USERNAME', env('TARGET_DB_USERNAME', 'u397782854_live_pk_usr')),
@@ -554,6 +554,12 @@ if ($onlySlugs === []) {
     if (! in_array('stabilizer-repair', $protectedSlugs, true)) {
         $protectedSlugs[] = 'stabilizer-repair';
     }
+    // Services moved into Home Appliances by scripts/move-appliance-cleaning-to-home-appliances-live.php.
+    // They keep their cleaning-catalog content, so protect them from the obsolete-service deactivation.
+    $protectedSlugs = array_values(array_unique(array_merge(
+        $protectedSlugs,
+        $catalog['moved_service_slugs'] ?? []
+    )));
 
     $oldServices = Service::on($liveConnection)->withoutGlobalScopes()
         ->where('category_id', $mainCategory->id)

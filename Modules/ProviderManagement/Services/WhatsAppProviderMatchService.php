@@ -577,6 +577,18 @@ class WhatsAppProviderMatchService
                 }
             });
 
+        if (Schema::hasTable('party_alternate_phones')) {
+            PartyAlternatePhone::query()
+                ->where('owner_type', PartyAlternatePhone::OWNER_PROVIDER)
+                ->whereIn('phone_digits', $phones)
+                ->pluck('owner_id')
+                ->each(function ($ownerId) use (&$ids) {
+                    if ($ownerId) {
+                        $ids[(string) $ownerId] = true;
+                    }
+                });
+        }
+
         return array_keys($ids);
     }
 

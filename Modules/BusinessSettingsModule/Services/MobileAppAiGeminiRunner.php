@@ -129,16 +129,7 @@ class MobileAppAiGeminiRunner
                 break;
             }
 
-            $modelParts = [];
-            foreach ($turn['calls'] as $c) {
-                $modelParts[] = [
-                    'functionCall' => [
-                        'name' => $c['name'],
-                        'args' => (object) ($c['args'] ?? []),
-                    ],
-                ];
-            }
-            $contents[] = ['role' => 'model', 'parts' => $modelParts];
+            $contents[] = ['role' => 'model', 'parts' => $this->gemini->modelPartsFromTurn($turn)];
 
             $userParts = [];
             $bookingReply = null;
@@ -211,12 +202,7 @@ class MobileAppAiGeminiRunner
                     }
                 }
 
-                $userParts[] = [
-                    'functionResponse' => [
-                        'name' => $c['name'],
-                        'response' => $result,
-                    ],
-                ];
+                $userParts[] = $this->gemini->functionResponsePart($c, is_array($result) ? $result : ['result' => $result]);
             }
 
             if ($bookingReply !== null && count($turn['calls']) === 1) {

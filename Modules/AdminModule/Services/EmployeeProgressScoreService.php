@@ -9,6 +9,7 @@ use Illuminate\Support\Facades\Schema;
 use Modules\BookingModule\Entities\Booking;
 use Modules\BookingModule\Entities\BookingFollowup;
 use Modules\BookingModule\Entities\BookingStatusHistory;
+use Modules\BookingModule\Services\BookingFollowupService;
 use Modules\LeadManagement\Entities\Lead;
 use Modules\LeadManagement\Entities\LeadChangeLog;
 use Modules\LeadManagement\Entities\LeadFollowup;
@@ -41,6 +42,10 @@ class EmployeeProgressScoreService
 
     public const POINTS_HELPED_LEAD_UPDATE = 1;
 
+    public const POINTS_FINDINGS_RESOLVED_SLA = 2;
+
+    public const POINTS_OPEN_CRITICAL = 3;
+
     /** @var list<array{key: string, max_minutes: int|null, points: int, label: string}> */
     public const LATE_PENALTY_BUCKETS = [
         ['key' => 'late_1h', 'max_minutes' => 60, 'points' => 1, 'label' => 'Follow up late by ≤1 hour'],
@@ -52,6 +57,7 @@ class EmployeeProgressScoreService
 
     public function __construct(
         private readonly LeadFollowupService $leadFollowupService,
+        private readonly BookingFollowupService $bookingFollowupService,
         private readonly LeadDataQualityScoreService $leadDataQuality,
         private readonly LeadOpenStatusService $leadOpenStatus,
     ) {}
@@ -94,6 +100,8 @@ class EmployeeProgressScoreService
         $legend[] = ['key' => 'helped_booking_followups', 'label' => translate('Progress_helped_booking_followups') ?? 'Booking follow-ups for others', 'points' => self::POINTS_HELPED_BOOKING_FOLLOWUP, 'sign' => '+'];
         $legend[] = ['key' => 'helped_booking_updates', 'label' => translate('Progress_helped_booking_updates') ?? 'Booking updates for others', 'points' => self::POINTS_HELPED_BOOKING_UPDATE, 'sign' => '+'];
         $legend[] = ['key' => 'helped_lead_updates', 'label' => translate('Progress_helped_lead_updates') ?? 'Lead updates for others', 'points' => self::POINTS_HELPED_LEAD_UPDATE, 'sign' => '+'];
+        $legend[] = ['key' => 'findings_resolved_sla', 'label' => 'AI Manager findings resolved within SLA', 'points' => self::POINTS_FINDINGS_RESOLVED_SLA, 'sign' => '+'];
+        $legend[] = ['key' => 'open_critical_findings', 'label' => 'Open critical AI Manager findings', 'points' => self::POINTS_OPEN_CRITICAL, 'sign' => '−'];
 
         return $legend;
     }
@@ -138,6 +146,7 @@ class EmployeeProgressScoreService
         $qualityByEmployee = $this->leadDataQuality->summarizeForEmployees($employeeIds, $periodStart, $periodEnd);
         $helpedByEmployee = $this->helpedOthersByEmployee($employeeIds, $periodStart, $periodEnd);
         $activeByEmployee = $this->activeAssignmentsByEmployee($employeeIds);
+        $complianceByEmployee = $this->aiManagerComplianceByEmployee($employeeIds, $periodStart, $periodEnd);
         $ranked = [];
 
         foreach ($employeeTotals as $employeeRow) {
@@ -157,6 +166,7 @@ class EmployeeProgressScoreService
                 $helpedByEmployee[$employeeId] ?? $this->emptyHelpedOthers(),
                 $activeByEmployee[$employeeId] ?? $this->emptyActiveAssignments(),
                 (int) ($outboundByEmployee[$employeeId] ?? 0),
+                $complianceByEmployee[$employeeId] ?? $this->emptyCompliance(),
             );
         }
 
@@ -203,6 +213,7 @@ class EmployeeProgressScoreService
         array $helpedOthers = [],
         array $activeAssignments = [],
         ?int $outboundEnquiriesOverride = null,
+        array $compliance = [],
     ): array {
         $bookingsCreated = $bookingsCreatedOverride ?? (int) ($employeeRow['bookings_created'] ?? 0);
         $bookingsCompleted = $bookingsCompletedOverride ?? (int) ($employeeRow['bookings_completed'] ?? 0);
@@ -324,6 +335,31 @@ class EmployeeProgressScoreService
         }
         foreach ($helpedMarks as $mark) {
             $helpedScore += (int) ($mark['points'] ?? 0);
+        }
+        $compliance = $compliance === [] ? $this->emptyCompliance() : $compliance;
+        $complianceMarks = [
+            $this->markLine(
+                'findings_resolved_sla',
+                'AI Manager findings resolved within SLA',
+                (int) ($compliance['resolved_sla'] ?? 0),
+                self::POINTS_FINDINGS_RESOLVED_SLA,
+                true,
+            ),
+            $this->markLine(
+                'open_critical_findings',
+                'Open critical AI Manager findings',
+                (int) ($compliance['open_critical'] ?? 0),
+                self::POINTS_OPEN_CRITICAL,
+                false,
+            ),
+        ];
+        foreach ($complianceMarks as $mark) {
+            if (! empty($mark['positive'])) {
+                $helpedScore += (int) ($mark['points'] ?? 0);
+            } else {
+                $penaltyScore += (int) ($mark['points'] ?? 0);
+            }
+            $marks[] = $mark;
         }
         $score = $quantityScore + $helpedScore + $penaltyScore;
 
@@ -490,7 +526,7 @@ class EmployeeProgressScoreService
         if (Schema::hasTable($historyTable)) {
             $bookingUpdateRows = DB::table($historyTable.' as h')
                 ->join('bookings as b', 'b.id', '=', 'h.booking_id')
-                ->selectRaw('h.changed_by as user_id, COUNT(*) as total')
+                ->selectRaw('h.changed_by as user_id, COUNT(DISTINCT h.booking_id) as total')
                 ->whereIn('h.changed_by', $employeeIds)
                 ->whereBetween('h.created_at', [$rangeStart, $rangeEnd])
                 ->whereNotNull('h.changed_by')
@@ -752,9 +788,8 @@ class EmployeeProgressScoreService
         $histories = LeadTypeHistory::query()
             ->whereIn('lead_id', $leads->pluck('id')->all())
             ->where('type', Lead::TYPE_PROVIDER)
-            ->orderByDesc('created_at')
-            ->orderByDesc('id')
-            ->get(['id', 'lead_id', 'data', 'created_at'])
+            ->currentFirst()
+            ->get(['id', 'lead_id', 'data', 'created_at', 'updated_at'])
             ->groupBy(fn ($history) => (int) $history->lead_id)
             ->map(fn ($group) => $group->first());
 
@@ -909,15 +944,22 @@ class EmployeeProgressScoreService
         $rangeEnd = $periodEnd->copy()->endOfDay();
 
         $periodLeadFollowups = LeadFollowup::query()
-            ->whereNotNull('followup_at')
-            ->whereBetween('followup_at', [$rangeStart, $rangeEnd])
+            ->where(function ($query) use ($rangeStart, $rangeEnd) {
+                $query->where(function ($taken) use ($rangeStart, $rangeEnd) {
+                    $taken->whereNotNull('followup_at')
+                        ->whereBetween('followup_at', [$rangeStart, $rangeEnd]);
+                })->orWhere(function ($reschedule) use ($rangeStart, $rangeEnd) {
+                    $reschedule->where('followup_status', LeadFollowup::STATUS_RESCHEDULE)
+                        ->whereBetween('created_at', [$rangeStart, $rangeEnd]);
+                });
+            })
             ->whereHas('lead', function ($query) use ($employeeIds) {
                 $query->whereIn('handled_by', $employeeIds)
                     ->whereNotNull('handled_by')
                     ->where('handled_by', '!=', Lead::HANDLED_BY_AI);
             })
             ->with(['lead:id,handled_by,date_time_of_lead_received,lead_type,non_responsive_at'])
-            ->get(['id', 'lead_id', 'followup_at', 'due_followup_at']);
+            ->get(['id', 'lead_id', 'followup_at', 'due_followup_at', 'followup_status', 'created_at', 'next_followup_at']);
 
         $leadIds = $periodLeadFollowups->pluck('lead_id')->map(fn ($id) => (string) $id)->filter()->unique()->values()->all();
         if ($leadIds !== []) {
@@ -930,19 +972,22 @@ class EmployeeProgressScoreService
 
             $historyByLead = LeadFollowup::query()
                 ->whereIn('lead_id', $leadIds)
-                ->whereNotNull('followup_at')
-                ->orderBy('followup_at')
-                ->get(['id', 'lead_id', 'followup_at', 'due_followup_at', 'next_followup_at'])
+                ->where(function ($query) {
+                    $query->whereNotNull('followup_at')
+                        ->orWhere('followup_status', LeadFollowup::STATUS_RESCHEDULE);
+                })
+                ->orderByRaw('COALESCE(followup_at, created_at)')
+                ->get(['id', 'lead_id', 'followup_at', 'due_followup_at', 'next_followup_at', 'followup_status', 'created_at'])
                 ->groupBy(fn (LeadFollowup $followup) => (string) $followup->lead_id);
 
-            $dueByFollowupId = [];
+            $delayByFollowupId = [];
             foreach ($historyByLead as $leadId => $history) {
                 $lead = $leads->get((string) $leadId);
                 if (! $lead) {
                     continue;
                 }
                 foreach ($this->leadFollowupService->buildFollowupDelayMeta($lead, $history) as $followupId => $meta) {
-                    $dueByFollowupId[(int) $followupId] = $meta['due_at'] ?? null;
+                    $delayByFollowupId[(int) $followupId] = $meta;
                 }
             }
 
@@ -951,11 +996,8 @@ class EmployeeProgressScoreService
                     continue;
                 }
 
-                $due = $dueByFollowupId[(int) $followup->id] ?? $followup->due_followup_at;
-                if (! $due instanceof Carbon) {
-                    $due = $due ? Carbon::parse($due) : null;
-                }
-                if (! $due || $followup->followup_at->lte($due)) {
+                $meta = $delayByFollowupId[(int) $followup->id] ?? null;
+                if (($meta['on_time'] ?? null) !== false) {
                     continue;
                 }
 
@@ -964,32 +1006,38 @@ class EmployeeProgressScoreService
                     continue;
                 }
 
-                $delayMinutes = (int) round($due->diffInMinutes($followup->followup_at));
-                $this->addLatePenalty($late[$employeeId], $delayMinutes);
+                $this->addLatePenalty($late[$employeeId], (int) ($meta['delay_minutes'] ?? 0));
             }
         }
 
         $bookingFollowups = BookingFollowup::query()
-            ->whereNotNull('followup_at')
             ->whereIn('status', ['completed', 'rescheduled'])
-            ->whereBetween('followup_at', [$rangeStart, $rangeEnd])
+            ->where(function ($query) use ($rangeStart, $rangeEnd) {
+                $query->whereBetween('followup_at', [$rangeStart, $rangeEnd])
+                    ->orWhereBetween('rescheduled_at', [$rangeStart, $rangeEnd])
+                    ->orWhere(function ($legacyReschedule) use ($rangeStart, $rangeEnd) {
+                        $legacyReschedule->where('status', 'rescheduled')
+                            ->whereNull('followup_at')
+                            ->whereNull('rescheduled_at')
+                            ->whereBetween('updated_at', [$rangeStart, $rangeEnd]);
+                    });
+            })
             ->whereHas('booking', function ($query) use ($employeeIds) {
                 $query->whereIn('assignee_id', $employeeIds)->whereNotNull('assignee_id');
             })
             ->with(['booking:id,assignee_id'])
-            ->get(['id', 'booking_id', 'followup_at', 'due_followup_at', 'date', 'status']);
+            ->get(['id', 'booking_id', 'followup_at', 'due_followup_at', 'date', 'status', 'rescheduled_at', 'updated_at']);
+
+        $bookingDelayMeta = $this->bookingFollowupService->buildFollowupDelayMeta($bookingFollowups);
 
         foreach ($bookingFollowups as $followup) {
-            if ($followup->isRescheduled()) {
+            $meta = $bookingDelayMeta[(int) $followup->id] ?? null;
+            if (! ($meta['was_missed'] ?? false)) {
                 continue;
             }
 
-            $dueRaw = $followup->due_followup_at ?? $followup->date;
-            if (! $dueRaw) {
-                continue;
-            }
-            $due = $dueRaw instanceof Carbon ? $dueRaw : Carbon::parse($dueRaw);
-            if ($followup->followup_at->lte($due)) {
+            $actedAt = $meta['acted_at'] ?? null;
+            if (! $actedAt instanceof Carbon || $actedAt->lt($rangeStart) || $actedAt->gt($rangeEnd)) {
                 continue;
             }
 
@@ -998,8 +1046,7 @@ class EmployeeProgressScoreService
                 continue;
             }
 
-            $delayMinutes = (int) round($due->diffInMinutes($followup->followup_at));
-            $this->addLatePenalty($late[$employeeId], $delayMinutes);
+            $this->addLatePenalty($late[$employeeId], (int) ($meta['delay_minutes'] ?? 0));
         }
 
         foreach ($this->openOverdueFollowups($employeeIds, $rangeStart, $rangeEnd) as $open) {
@@ -1059,7 +1106,7 @@ class EmployeeProgressScoreService
             ->whereHas('booking', function ($query) use ($employeeIds) {
                 $query->whereIn('assignee_id', $employeeIds)
                     ->whereNotNull('assignee_id')
-                    ->whereIn('booking_status', Booking::STATUSES_FOR_SCHEDULED_FOLLOWUP_LISTS);
+                    ->eligibleForScheduledFollowups();
             })
             ->with(['booking:id,readable_id,assignee_id'])
             ->get(['id', 'booking_id', 'date']);
@@ -1138,6 +1185,66 @@ class EmployeeProgressScoreService
     /**
      * @return array{key: string, label: string, count: int, unit_points: int, points: int, positive: bool}
      */
+    /**
+     * @return array{resolved_sla: int, open_critical: int}
+     */
+    private function emptyCompliance(): array
+    {
+        return ['resolved_sla' => 0, 'open_critical' => 0];
+    }
+
+    /**
+     * @param  list<string>  $employeeIds
+     * @return array<string, array{resolved_sla: int, open_critical: int}>
+     */
+    private function aiManagerComplianceByEmployee(array $employeeIds, Carbon $periodStart, Carbon $periodEnd): array
+    {
+        $counts = [];
+        foreach ($employeeIds as $employeeId) {
+            $counts[(string) $employeeId] = $this->emptyCompliance();
+        }
+        if ($employeeIds === [] || ! Schema::hasTable('ai_manager_findings')) {
+            return $counts;
+        }
+
+        $slaHours = max(1, (int) config('ai_manager.score.sla_hours', 24));
+        $resolved = DB::table('ai_manager_findings')
+            ->whereIn('owner_user_id', $employeeIds)
+            ->whereIn('status', ['resolved', 'auto_resolved'])
+            ->whereBetween('resolved_at', [$periodStart, $periodEnd])
+            ->whereNotNull('first_detected_at')
+            ->get(['owner_user_id', 'first_detected_at', 'resolved_at']);
+        foreach ($resolved as $row) {
+            $owner = (string) $row->owner_user_id;
+            if (! isset($counts[$owner])) {
+                continue;
+            }
+            if (Carbon::parse($row->resolved_at)->lte(Carbon::parse($row->first_detected_at)->addHours($slaHours))) {
+                $counts[$owner]['resolved_sla']++;
+            }
+        }
+
+        $openCritical = DB::table('ai_manager_findings')
+            ->whereIn('owner_user_id', $employeeIds)
+            ->where('severity', 'critical')
+            ->where(function ($q) {
+                $q->where('status', 'open')
+                    ->orWhere(function ($snoozed) {
+                        $snoozed->where('status', 'snoozed')->where('snoozed_until', '<=', now());
+                    });
+            })
+            ->select('owner_user_id', DB::raw('count(*) as total'))
+            ->groupBy('owner_user_id')
+            ->pluck('total', 'owner_user_id');
+        foreach ($openCritical as $owner => $total) {
+            if (isset($counts[(string) $owner])) {
+                $counts[(string) $owner]['open_critical'] = (int) $total;
+            }
+        }
+
+        return $counts;
+    }
+
     private function markLine(string $key, string $label, int $count, int $unitPoints, bool $positive): array
     {
         $points = $positive

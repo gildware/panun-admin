@@ -76,7 +76,7 @@
                 <thead>
                     <tr>
                         @foreach($columns as $column)
-                            <th>{{ $column['label'] ?? '' }}</th>
+                            <th class="col-{{ $column['key'] ?? '' }}">{{ $column['label'] ?? '' }}</th>
                         @endforeach
                     </tr>
                 </thead>

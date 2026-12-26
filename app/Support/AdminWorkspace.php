@@ -141,10 +141,14 @@ class AdminWorkspace
             'admin/lead*',
             'admin/booking*',
             'admin/task-board*',
+            'admin/open-work*',
+            'admin/ai-manager*',
+            'admin/assistant*',
             'admin/customer',
             'admin/customer/*',
             'admin/customer-cart*',
             'admin/provider*',
+            'admin/transaction/pending-provider-balances*',
             'admin/chat*',
             'admin/social-inbox*',
             'admin/reports*',
@@ -259,6 +263,10 @@ class AdminWorkspace
 
     private static function isAccountsPath(Request $request): bool
     {
+        if ($request->is('admin/transaction/pending-provider-balances*')) {
+            return false;
+        }
+
         return $request->is(
             'admin/dashboard/finance',
             'admin/accounts/payroll*',

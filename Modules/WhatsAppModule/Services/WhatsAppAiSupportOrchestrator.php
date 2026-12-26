@@ -283,12 +283,10 @@ class WhatsAppAiSupportOrchestrator
                     $pub = $this->toolExecutor->execute('get_public_business_info', [], $phone);
                     $contents[] = [
                         'role' => 'model',
-                        'parts' => [[
-                            'functionCall' => [
-                                'name' => 'get_public_business_info',
-                                'args' => (object) [],
-                            ],
-                        ]],
+                        'parts' => $this->gemini->syntheticModelFunctionCalls([[
+                            'name' => 'get_public_business_info',
+                            'args' => [],
+                        ]]),
                     ];
                     $contents[] = [
                         'role' => 'user',
@@ -326,12 +324,10 @@ class WhatsAppAiSupportOrchestrator
 
                         $contents[] = [
                             'role' => 'model',
-                            'parts' => [[
-                                'functionCall' => [
-                                    'name' => 'get_public_business_info',
-                                    'args' => (object) [],
-                                ],
-                            ]],
+                            'parts' => $this->gemini->syntheticModelFunctionCalls([[
+                                'name' => 'get_public_business_info',
+                                'args' => [],
+                            ]]),
                         ];
                         $contents[] = [
                             'role' => 'user',
@@ -386,12 +382,10 @@ class WhatsAppAiSupportOrchestrator
                     $pub = $this->toolExecutor->execute('get_public_business_info', [], $phone);
                     $contents[] = [
                         'role' => 'model',
-                        'parts' => [[
-                            'functionCall' => [
-                                'name' => 'get_public_business_info',
-                                'args' => (object) [],
-                            ],
-                        ]],
+                        'parts' => $this->gemini->syntheticModelFunctionCalls([[
+                            'name' => 'get_public_business_info',
+                            'args' => [],
+                        ]]),
                     ];
                     $contents[] = [
                         'role' => 'user',
@@ -429,12 +423,10 @@ class WhatsAppAiSupportOrchestrator
                     $pub = $this->toolExecutor->execute('get_public_business_info', [], $phone);
                     $contents[] = [
                         'role' => 'model',
-                        'parts' => [[
-                            'functionCall' => [
-                                'name' => 'get_public_business_info',
-                                'args' => (object) [],
-                            ],
-                        ]],
+                        'parts' => $this->gemini->syntheticModelFunctionCalls([[
+                            'name' => 'get_public_business_info',
+                            'args' => [],
+                        ]]),
                     ];
                     $contents[] = [
                         'role' => 'user',
@@ -469,16 +461,7 @@ class WhatsAppAiSupportOrchestrator
             }
 
             $calls = $turn['calls'];
-            $modelParts = [];
-            foreach ($calls as $c) {
-                $modelParts[] = [
-                    'functionCall' => [
-                        'name' => $c['name'],
-                        'args' => (object) $c['args'],
-                    ],
-                ];
-            }
-            $contents[] = ['role' => 'model', 'parts' => $modelParts];
+            $contents[] = ['role' => 'model', 'parts' => $this->gemini->modelPartsFromTurn($turn)];
 
             $userParts = [];
             $toolFinalizeUnclear = false;
@@ -520,12 +503,7 @@ class WhatsAppAiSupportOrchestrator
                         }
                     }
                 }
-                $userParts[] = [
-                    'functionResponse' => [
-                        'name' => $c['name'],
-                        'response' => $result,
-                    ],
-                ];
+                $userParts[] = $this->gemini->functionResponsePart($c, is_array($result) ? $result : ['result' => $result]);
             }
             $contents[] = ['role' => 'user', 'parts' => $userParts];
 

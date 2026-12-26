@@ -30,7 +30,7 @@ config(['database.connections.revert_source' => [
 
 config(['database.connections.revert_target' => [
     'driver' => 'mysql',
-    'host' => env('TARGET_DB_HOST', '82.25.121.201'),
+    'host' => env('TARGET_DB_HOST'),
     'port' => env('TARGET_DB_PORT', '3306'),
     'database' => env('TARGET_DB_DATABASE', 'u397782854_live_pk_dec'),
     'username' => env('TARGET_DB_USERNAME', 'u397782854_live_pk_usr'),

@@ -19,6 +19,7 @@ use Modules\BookingModule\Entities\Booking;
 use Modules\LeadManagement\Entities\Lead;
 use Modules\LeadManagement\Entities\SuperfoneCall;
 use Modules\LeadManagement\Entities\SuperfoneCallContact;
+use Modules\LeadManagement\Services\CallLinkGuardService;
 use Modules\LeadManagement\Services\LeadOpenStatusService;
 use Modules\LeadManagement\Services\SuperfoneCallExcelExport;
 use Modules\LeadManagement\Services\SuperfoneCallReport;
@@ -30,8 +31,10 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class SuperfoneCallController extends Controller
 {
-    public function __construct(private readonly SuperfoneCallService $calls)
-    {
+    public function __construct(
+        private readonly SuperfoneCallService $calls,
+        private readonly CallLinkGuardService $linkGuard,
+    ) {
     }
 
     public function index(Request $request, SuperfoneCallExcelExport $export): View|JsonResponse
@@ -221,9 +224,14 @@ class SuperfoneCallController extends Controller
             return response()->json(['leads' => []]);
         }
 
+        $includeClosed = $request->boolean('include_closed');
+        $call = $this->resolveCallForSearch($request);
+        $callerCtx = $call ? $this->linkGuard->resolveCallerContext($call) : null;
+
         $digits = SuperfoneCallService::lastTenDigits($term);
-        $leads = Lead::query()
+        $query = Lead::query()
             ->with('source:id,name')
+            ->where('lead_type', '!=', Lead::TYPE_INVALID)
             ->where(function ($query) use ($term, $digits) {
                 $query->where('name', 'like', '%'.$term.'%')
                     ->orWhere('phone_number', 'like', '%'.$term.'%');
@@ -236,21 +244,37 @@ class SuperfoneCallController extends Controller
                 }
             })
             ->orderByDesc('updated_at')
-            ->limit(12)
-            ->get([
-                'id',
-                'name',
-                'phone_number',
-                'lead_type',
-                'lead_temperature',
-                'source_id',
-                'date_time_of_lead_received',
-                'next_followup_at',
-                'remarks',
-            ]);
+            ->limit(15);
+
+        if (! $includeClosed) {
+            app(LeadOpenStatusService::class)->restrictQueryToOpenLeads($query);
+        }
+
+        $leads = $query->get([
+            'id',
+            'name',
+            'phone_number',
+            'lead_type',
+            'lead_temperature',
+            'source_id',
+            'non_responsive_at',
+            'date_time_of_lead_received',
+            'next_followup_at',
+            'remarks',
+        ]);
+
+        $options = $leads->map(function (Lead $lead) use ($call, $callerCtx) {
+            $guard = $call ? $this->linkGuard->evaluateLead($call, $lead, $callerCtx) : null;
+
+            return $this->leadLinkOption($lead, $guard);
+        })->values();
+
+        if ($call) {
+            $options = $this->sortOptionsByGuard($options);
+        }
 
         return response()->json([
-            'leads' => $leads->map(fn (Lead $lead) => $this->leadLinkOption($lead))->values(),
+            'leads' => $options->values(),
         ]);
     }
 
@@ -263,12 +287,18 @@ class SuperfoneCallController extends Controller
             return response()->json(['bookings' => []]);
         }
 
-        $bookings = Booking::query()
+        $includeClosed = $request->boolean('include_closed');
+        $call = $this->resolveCallForSearch($request);
+        $callerCtx = $call ? $this->linkGuard->resolveCallerContext($call) : null;
+
+        $query = Booking::query()
             ->with([
                 'customer:id,first_name,last_name,phone',
                 'provider:id,company_name,contact_person_name',
                 'category:id,name',
                 'subCategory:id,name',
+                'service_address:id,contact_person_number',
+                'lead:id,phone_number',
             ])
             ->where(function ($query) use ($term, $idTerm, $isId) {
                 $query->where('readable_id', 'like', '%'.$term.'%')
@@ -287,23 +317,40 @@ class SuperfoneCallController extends Controller
                 }
             })
             ->orderByDesc('created_at')
-            ->limit(12)
-            ->get([
-                'id',
-                'readable_id',
-                'booking_status',
-                'customer_id',
-                'provider_id',
-                'category_id',
-                'sub_category_id',
-                'service_schedule',
-                'total_booking_amount',
-                'is_paid',
-                'created_at',
-            ]);
+            ->limit(15);
+
+        if (! $includeClosed) {
+            $query->whereNotIn('booking_status', Booking::CLOSED_STATUSES_FOR_INBOUND_LEAD_MATCH);
+        }
+
+        $bookings = $query->get([
+            'id',
+            'readable_id',
+            'booking_status',
+            'customer_id',
+            'provider_id',
+            'service_address_id',
+            'lead_id',
+            'category_id',
+            'sub_category_id',
+            'service_schedule',
+            'total_booking_amount',
+            'is_paid',
+            'created_at',
+        ]);
+
+        $options = $bookings->map(function (Booking $booking) use ($call, $callerCtx) {
+            $guard = $call ? $this->linkGuard->evaluateBooking($call, $booking, $callerCtx) : null;
+
+            return $this->bookingLinkOption($booking, $guard);
+        })->values();
+
+        if ($call) {
+            $options = $this->sortOptionsByGuard($options);
+        }
 
         return response()->json([
-            'bookings' => $bookings->map(fn (Booking $booking) => $this->bookingLinkOption($booking))->values(),
+            'bookings' => $options->values(),
         ]);
     }
 
@@ -311,6 +358,7 @@ class SuperfoneCallController extends Controller
     {
         $call->loadMissing(['provider:id,company_name,contact_person_name', 'customer:id,first_name,last_name,phone', 'lead:id,name,lead_type']);
         $existing = $this->calls->existingLinks($call);
+        $callerCtx = $this->linkGuard->resolveCallerContext($call);
 
         if ($call->provider) {
             $party = 'provider';
@@ -326,13 +374,61 @@ class SuperfoneCallController extends Controller
             $partyName = '';
         }
 
+        $leadOptions = $this->sortOptionsByGuard(
+            $existing['leads']->map(fn (Lead $lead) => $this->leadLinkOption(
+                $lead,
+                $this->linkGuard->evaluateLead($call, $lead, $callerCtx)
+            ))
+        );
+        $bookingOptions = $this->sortOptionsByGuard(
+            $existing['bookings']->map(fn (Booking $booking) => $this->bookingLinkOption(
+                $booking,
+                $this->linkGuard->evaluateBooking($call, $booking, $callerCtx)
+            ))
+        );
+
         return response()->json([
             'party' => $party,
             'party_name' => $partyName,
+            'caller_kind' => $callerCtx['caller_kind'] ?? CallLinkGuardService::CALLER_UNKNOWN,
+            'caller_label' => $callerCtx['caller_label'] ?? '',
             'phone' => $call->customer_phone,
-            'leads' => $existing['leads']->map(fn (Lead $lead) => $this->leadLinkOption($lead))->values(),
-            'bookings' => $existing['bookings']->map(fn (Booking $booking) => $this->bookingLinkOption($booking))->values(),
+            'leads' => $leadOptions->values(),
+            'bookings' => $bookingOptions->values(),
         ]);
+    }
+
+    private function resolveCallForSearch(Request $request): ?SuperfoneCall
+    {
+        $callId = (int) $request->query('call_id', 0);
+        if ($callId < 1) {
+            return null;
+        }
+
+        return SuperfoneCall::query()
+            ->with(['provider:id,company_name,contact_person_name'])
+            ->find($callId);
+    }
+
+    /**
+     * @param  \Illuminate\Support\Collection<int, array<string, mixed>>  $options
+     * @return \Illuminate\Support\Collection<int, array<string, mixed>>
+     */
+    private function sortOptionsByGuard(\Illuminate\Support\Collection $options): \Illuminate\Support\Collection
+    {
+        return $options->sortBy(static function (array $item): int {
+            $guard = is_array($item['guard'] ?? null) ? $item['guard'] : null;
+            if (! $guard) {
+                return 2;
+            }
+
+            return match ($guard['status'] ?? '') {
+                CallLinkGuardService::STATUS_DIRECT => 0,
+                CallLinkGuardService::STATUS_CONFIRM => empty($guard['warnings']) ? 1 : 2,
+                CallLinkGuardService::STATUS_BLOCKED => 3,
+                default => 2,
+            };
+        })->values();
     }
 
     /**
@@ -349,9 +445,10 @@ class SuperfoneCallController extends Controller
     }
 
     /**
+     * @param  array<string, mixed>|null  $guard
      * @return array<string, mixed>
      */
-    private function leadLinkOption(Lead $lead): array
+    private function leadLinkOption(Lead $lead, ?array $guard = null): array
     {
         $type = (string) ($lead->lead_type ?: Lead::TYPE_UNKNOWN);
         $typeLabel = Lead::leadTypes()[$type] ?? ucfirst($type);
@@ -361,10 +458,12 @@ class SuperfoneCallController extends Controller
             $remarks = mb_substr($remarks, 0, 137).'…';
         }
 
+        $temperature = $lead->lead_temperature ? Lead::leadTemperatureShortLabel($lead->lead_temperature) : null;
+
         $details = array_values(array_filter([
             $this->linkDetail(translate('Type'), $typeLabel),
             $this->linkDetail(translate('Phone'), $lead->phone_number),
-            $this->linkDetail(translate('Temperature'), $lead->lead_temperature ? Lead::leadTemperatureShortLabel($lead->lead_temperature) : null),
+            $this->linkDetail(translate('Temperature'), $temperature),
             $this->linkDetail(translate('Source'), $lead->source?->name),
             $this->linkDetail(translate('Received'), $lead->date_time_of_lead_received?->format('d M Y, h:i A')),
             $this->linkDetail(translate('Next_followup'), $lead->next_followup_at?->format('d M Y, h:i A')),
@@ -377,15 +476,18 @@ class SuperfoneCallController extends Controller
             'phone_number' => $lead->phone_number,
             'lead_type' => $type,
             'lead_type_label' => $typeLabel,
+            'temperature' => $temperature,
             'title' => '#'.$lead->id.' '.($lead->name ?: translate('Unknown')),
             'details' => $details,
+            'guard' => $guard,
         ];
     }
 
     /**
+     * @param  array<string, mixed>|null  $guard
      * @return array<string, mixed>
      */
-    private function bookingLinkOption(Booking $booking): array
+    private function bookingLinkOption(Booking $booking, ?array $guard = null): array
     {
         $customer = $booking->customer;
         $customerName = trim((string) (($customer->first_name ?? '').' '.($customer->last_name ?? '')));
@@ -415,50 +517,95 @@ class SuperfoneCallController extends Controller
             'status' => $status,
             'title' => (string) ($booking->readable_id ?: $booking->id),
             'details' => $details,
+            'guard' => $guard,
         ];
     }
 
-    public function linkLead(Request $request, SuperfoneCall $call): RedirectResponse
+    public function linkLead(Request $request, SuperfoneCall $call): RedirectResponse|JsonResponse
     {
         $validated = $request->validate([
             'lead_id' => 'required|integer|exists:leads,id',
+            'confirmed' => 'nullable|boolean',
+            'link_reason' => 'nullable|string|in:'.implode(',', CallLinkGuardService::ALL_REASONS),
+            'save_alternate_phone' => 'nullable|boolean',
         ]);
 
         try {
-            $this->calls->linkToLead($call, Lead::query()->findOrFail($validated['lead_id']));
+            $this->calls->linkToLead($call, Lead::query()->findOrFail($validated['lead_id']), [
+                'confirmed' => $request->boolean('confirmed'),
+                'link_reason' => $validated['link_reason'] ?? null,
+                'save_alternate_phone' => $request->boolean('save_alternate_phone'),
+                'actor_user_id' => Auth::id() ? (string) Auth::id() : null,
+            ]);
         } catch (\InvalidArgumentException $e) {
+            if ($request->expectsJson()) {
+                return response()->json(['ok' => false, 'message' => $e->getMessage()], 422);
+            }
             toastr()->error($e->getMessage());
 
             return back();
         }
 
-        toastr()->success(translate('Call_linked_to_lead'));
+        $message = translate('Call_linked_to_lead');
+        if ($request->expectsJson()) {
+            return response()->json(['ok' => true, 'message' => $message]);
+        }
 
-        return back();
+        toastr()->success($message);
+
+        return $this->wrapupRedirect($call->fresh() ?? $call) ?? back();
     }
 
-    public function linkBooking(Request $request, SuperfoneCall $call): RedirectResponse
+    public function linkBooking(Request $request, SuperfoneCall $call): RedirectResponse|JsonResponse
     {
         $validated = $request->validate([
             'booking_id' => 'required|uuid|exists:bookings,id',
+            'confirmed' => 'nullable|boolean',
+            'link_reason' => 'nullable|string|in:'.implode(',', CallLinkGuardService::ALL_REASONS),
+            'save_alternate_phone' => 'nullable|boolean',
         ]);
 
         try {
-            $this->calls->linkToBooking($call, $validated['booking_id']);
+            $this->calls->linkToBooking($call, $validated['booking_id'], [
+                'confirmed' => $request->boolean('confirmed'),
+                'link_reason' => $validated['link_reason'] ?? null,
+                'save_alternate_phone' => $request->boolean('save_alternate_phone'),
+                'actor_user_id' => Auth::id() ? (string) Auth::id() : null,
+            ]);
         } catch (\InvalidArgumentException $e) {
+            if ($request->expectsJson()) {
+                return response()->json(['ok' => false, 'message' => $e->getMessage()], 422);
+            }
             toastr()->error($e->getMessage());
 
             return back();
         }
 
-        toastr()->success(translate('Call_linked_to_booking'));
+        $message = translate('Call_linked_to_booking');
+        if ($request->expectsJson()) {
+            return response()->json(['ok' => true, 'message' => $message]);
+        }
 
-        return back();
+        toastr()->success($message);
+
+        return $this->wrapupRedirect($call->fresh() ?? $call) ?? back();
     }
 
-    public function unmatch(SuperfoneCall $call): RedirectResponse
+    public function unmatch(Request $request, SuperfoneCall $call): RedirectResponse|JsonResponse
     {
+        $wasWrapped = $call->wrapup_completed_at !== null && blank($call->wrapup_skip_reason);
         $this->calls->unmatch($call);
+        if ($wasWrapped) {
+            $call->refresh();
+            $call->wrapup_completed_at = null;
+            $call->wrapup_completed_by = null;
+            $call->save();
+        }
+        $message = translate('Call_unlinked');
+        if ($request->expectsJson()) {
+            return response()->json(['ok' => true, 'message' => $message]);
+        }
+
         toastr()->success(translate('Call_unmatched'));
 
         return back();
@@ -467,11 +614,15 @@ class SuperfoneCallController extends Controller
     /**
      * Staff override: force a new Unknown lead for this call.
      */
-    public function createLead(SuperfoneCall $call): RedirectResponse
+    public function createLead(Request $request, SuperfoneCall $call): RedirectResponse|JsonResponse
     {
         $digits = (string) ($call->customer_phone_digits ?: '');
         if (strlen($digits) < 8) {
-            toastr()->error(translate('Phone_number_is_required'));
+            $msg = translate('Phone_number_is_required');
+            if ($request->expectsJson()) {
+                return response()->json(['ok' => false, 'message' => $msg], 422);
+            }
+            toastr()->error($msg);
 
             return back();
         }
@@ -480,24 +631,30 @@ class SuperfoneCallController extends Controller
             $fresh = $this->calls->createLeadFromCall($call);
         } catch (\Throwable $e) {
             report($e);
-            toastr()->error(translate('Something_went_wrong'));
+            $msg = translate('Something_went_wrong');
+            if ($request->expectsJson()) {
+                return response()->json(['ok' => false, 'message' => $msg], 500);
+            }
+            toastr()->error($msg);
 
             return back();
         }
 
-        toastr()->success(translate('New_lead_created_from_call'));
-
-        if ($fresh->lead_id) {
-            return redirect()->route('admin.lead.show', $fresh->lead_id);
+        $message = translate('New_lead_created_from_call');
+        if ($request->expectsJson()) {
+            return response()->json(['ok' => true, 'message' => $message, 'lead_id' => $fresh->lead_id]);
         }
 
-        return back();
+        toastr()->success($message);
+
+        return $this->wrapupRedirect($fresh)
+            ?? ($fresh->lead_id ? redirect()->route('admin.lead.show', $fresh->lead_id) : back());
     }
 
     /**
      * Staff override: reopen a non-responsive lead and attach this call.
      */
-    public function reopenAndLink(Request $request, SuperfoneCall $call): RedirectResponse
+    public function reopenAndLink(Request $request, SuperfoneCall $call): RedirectResponse|JsonResponse
     {
         $validated = $request->validate([
             'lead_id' => 'required|integer|exists:leads,id',
@@ -505,22 +662,39 @@ class SuperfoneCallController extends Controller
 
         $lead = Lead::query()->findOrFail($validated['lead_id']);
         if (! $lead->isNonResponsive()) {
-            toastr()->error(translate('This_lead_is_not_closed_as_non_responsive'));
+            $msg = translate('This_lead_is_not_closed_as_non_responsive');
+            if ($request->expectsJson()) {
+                return response()->json(['ok' => false, 'message' => $msg], 422);
+            }
+            toastr()->error($msg);
 
             return back();
         }
 
         try {
-            $this->calls->linkToLead($call, $lead);
+            $this->calls->linkToLead($call, $lead, [
+                'confirmed' => true,
+                'link_reason' => CallLinkGuardService::REASON_CLOSED_RECORD,
+                'actor_user_id' => Auth::id() ? (string) Auth::id() : null,
+            ]);
         } catch (\InvalidArgumentException $e) {
+            if ($request->expectsJson()) {
+                return response()->json(['ok' => false, 'message' => $e->getMessage()], 422);
+            }
             toastr()->error($e->getMessage());
 
             return back();
         }
 
-        toastr()->success(translate('Lead_reopened_and_call_linked'));
+        $message = translate('Lead_reopened_and_call_linked');
+        if ($request->expectsJson()) {
+            return response()->json(['ok' => true, 'message' => $message]);
+        }
 
-        return redirect()->route('admin.lead.show', $lead->id);
+        toastr()->success($message);
+
+        return $this->wrapupRedirect($call->fresh() ?? $call)
+            ?? redirect()->route('admin.lead.show', $lead->id);
     }
 
     public function destroy(SuperfoneCall $call): RedirectResponse
@@ -629,7 +803,7 @@ class SuperfoneCallController extends Controller
     public function show(int $call): View
     {
         $model = SuperfoneCall::withTrashed()->findOrFail($call);
-        $model->load(['lead', 'followup', 'employee', 'provider', 'booking', 'customer', 'deletedByUser']);
+        $model->load(['lead', 'followup', 'employee', 'provider', 'booking', 'customer', 'deletedByUser', 'wrapupCompletedByUser']);
         $bookingChoices = collect();
         if (! $model->trashed() && ! $model->booking_id && ! $model->needsLeadLink()) {
             $open = $this->calls->openBookings($model);
@@ -685,5 +859,29 @@ class SuperfoneCallController extends Controller
         }
 
         return redirect()->route('admin.calls.show', $model);
+    }
+
+    private function wrapupRedirect(SuperfoneCall $call): ?RedirectResponse
+    {
+        $user = Auth::user();
+        if (! $user) {
+            return null;
+        }
+
+        $wrapup = app(\Modules\LeadManagement\Services\CallWrapupService::class);
+        if (! $wrapup->tablesReady()) {
+            return null;
+        }
+
+        $call = $wrapup->refreshCompletion($call);
+        if ($call->wrapup_completed_at || ! $call->wrapup_required_at) {
+            return null;
+        }
+
+        if ((string) $call->employee_user_id !== (string) $user->id && ! is_super_admin()) {
+            return null;
+        }
+
+        return back();
     }
 }

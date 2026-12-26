@@ -4,7 +4,7 @@
 
 @push('css_or_js')
     <link rel="stylesheet" href="{{ asset('assets/admin-module/css/booking-status-colors.css') }}">
-    <link rel="stylesheet" href="{{ asset('assets/admin-module/css/open-work.css') }}?v=2026111427">
+    <link rel="stylesheet" href="{{ asset('assets/admin-module/css/open-work.css') }}?v=2026121819">
 @endpush
 
 @section('content')
@@ -63,6 +63,9 @@
                         </button>
                         <button type="button" class="ow-seg__btn" data-filter="booking">
                             {{ translate('Bookings') }} <span class="ow-seg__n" data-count="booking">0</span>
+                        </button>
+                        <button type="button" class="ow-seg__btn" data-filter="call">
+                            {{ translate('Calls') }} <span class="ow-seg__n" data-count="call">0</span>
                         </button>
                     </div>
                     <div class="ow-type-chips" id="ow-lead-type-chips" role="group" aria-label="{{ translate('Lead_type') }}" hidden></div>
@@ -133,13 +136,14 @@
         items = [];
     }
     items = items.filter(function (it) {
-        return it && (it.type === 'lead' || it.type === 'hunt' || it.type === 'booking');
+        return it && (it.type === 'lead' || it.type === 'hunt' || it.type === 'booking' || it.type === 'call');
     });
 
     var typeLabels = {
         lead: @json(translate('Lead')),
         booking: @json(translate('Booking')),
-        hunt: @json(translate('Hunt'))
+        hunt: @json(translate('Hunt')),
+        call: @json(translate('Call'))
     };
     var readMoreLabel = @json(translate('Read_more'));
     var showLessLabel = @json(translate('Show_less'));
@@ -184,7 +188,7 @@
     };
 
     function normalizeType(val) {
-        return (val === 'lead' || val === 'booking' || val === 'all') ? val : 'all';
+        return (val === 'lead' || val === 'booking' || val === 'call' || val === 'all') ? val : 'all';
     }
 
     function normalizeLeadType(val) {
@@ -474,6 +478,7 @@
         var customer = 0;
         var provider = 0;
         var bookings = 0;
+        var calls = 0;
         var other = 0;
 
         items.forEach(function (it) {
@@ -486,12 +491,14 @@
                 else if (lt === 'unknown') unknown++;
             } else if (it.type === 'booking') {
                 bookings++;
+            } else if (it.type === 'call') {
+                calls++;
             } else {
                 other++;
             }
         });
 
-        var all = leads + bookings + other;
+        var all = leads + bookings + calls + other;
         var setN = function (key, n) {
             root.querySelectorAll('.ow-seg__n[data-count="' + key + '"]').forEach(function (node) {
                 node.textContent = String(n);
@@ -500,6 +507,7 @@
         setN('all', all);
         setN('lead', leads);
         setN('booking', bookings);
+        setN('call', calls);
 
         var chips = document.getElementById('ow-lead-type-chips');
         if (chips) {

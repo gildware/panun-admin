@@ -34,3 +34,4 @@
     </div>
     <span class="badge {{ $customerStatusClass }}">{{ $customerStatusLabel }}</span>
 </div>
+@include('adminmodule::admin.ai-manager._record-banner')

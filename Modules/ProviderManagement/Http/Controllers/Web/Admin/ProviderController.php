@@ -55,6 +55,7 @@ use Modules\ProviderManagement\Entities\Provider;
 use Modules\ProviderManagement\Entities\ProviderChangeRequest;
 use Modules\ProviderManagement\Entities\ProviderSetting;
 use Modules\ProviderManagement\Entities\ProviderShowcaseItem;
+use Modules\ProviderManagement\Services\ProviderOtherPhoneService;
 use Modules\ProviderManagement\Services\ProviderProfileChangeDiffService;
 use Modules\ProviderManagement\Services\ProviderProfileChangeRequestService;
 use Modules\ProviderManagement\Entities\ProviderIncident;
@@ -1186,6 +1187,7 @@ class ProviderController extends Controller
                 ->where('is_approved', ProviderShowcaseItem::STATUS_PENDING)
                 ->orderByDesc('created_at')
                 ->get();
+            $providerOtherPhones = app(ProviderOtherPhoneService::class)->displayForProvider((string) $id);
 
             return view('providermanagement::admin.provider.detail.overview', compact(
                 'provider',
@@ -1202,6 +1204,7 @@ class ProviderController extends Controller
                 'additionalDocuments',
                 'additionalDocumentFiles',
                 'pendingShowcaseItems',
+                'providerOtherPhones',
             ));
 
         } //subscribed_services
@@ -1714,7 +1717,7 @@ class ProviderController extends Controller
             $specialRepeatIds = collect();
             if ($completedRepeatIds->isNotEmpty()) {
                 foreach (BookingRepeat::whereIn('id', $completedRepeatIds)->with('booking')->get() as $repeatRow) {
-                    if ($this->bookingHasSpecialFinancialSettlement($repeatRow->booking->settlement_outcome ?? null)) {
+                    if ($this->bookingHasSpecialFinancialSettlement($repeatRow->booking?->settlement_outcome ?? null)) {
                         $specialRepeatIds->push($repeatRow->id);
                     } else {
                         $normalRepeatIds->push($repeatRow->id);
@@ -1749,7 +1752,7 @@ class ProviderController extends Controller
                 foreach ($oneTimeBookings as $b) {
                     $totalAmount = (float) get_provider_payment_tab_revenue_amount_for_booking($b);
                     $partsCharges = (float) get_booking_revenue_reporting_spare_parts_amount($b);
-                    $extraServicesTotal = (float) ($b->extra_services->sum('total') ?? 0);
+                    $extraServicesTotal = (float) booking_extra_services_total($b);
                     $extraServiceCharges = (float) ($b->extra_fee ?? 0) + ($extraServicesTotal - $partsCharges);
                     $serviceCharges = (float) $b->total_booking_amount;
                     $pair = provider_payment_tab_earning_commission_pair($b);
@@ -1771,13 +1774,13 @@ class ProviderController extends Controller
                         'company_owes_provider' => $settlementCols['company_owes_provider'],
                     ]);
                 }
-                $repeats = BookingRepeat::whereIn('id', $repeatIds)->with(['details_amounts', 'booking.extra_services', 'booking.booking_partial_payments'])->get();
+                $repeats = BookingRepeat::whereIn('id', $repeatIds)->with(['details_amounts', 'extra_services', 'booking.booking_partial_payments'])->get();
                 foreach ($repeats as $r) {
                     $parentKey = (string) $r->booking_id;
                     $den = (float) ($repeatGrandSumsByParentForReports[$parentKey] ?? get_booking_total_amount($r));
                     $totalAmount = (float) get_provider_payment_tab_revenue_amount_for_repeat($r, $den);
                     $partsCharges = (float) get_booking_spare_parts_amount($r);
-                    $extraServicesTotal = (float) ($r->booking->extra_services->sum('total') ?? 0);
+                    $extraServicesTotal = (float) booking_extra_services_total($r);
                     $extraServiceCharges = (float) ($r->extra_fee ?? 0) + ($extraServicesTotal - $partsCharges);
                     $serviceCharges = (float) $r->total_booking_amount;
                     $pair = provider_payment_tab_earning_commission_pair($r);
@@ -2102,6 +2105,12 @@ class ProviderController extends Controller
                 (float) ($provider->owner->account->account_payable ?? 0),
             );
 
+            $commissionBreakdown = provider_payment_commission_breakdown(
+                (float) $totalCompanyCommission,
+                $bookingSettlementAggregate,
+                $ledgerManualTotals
+            );
+
             return view('providermanagement::admin.provider.detail.payment', compact(
                 'provider',
                 'webPage',
@@ -2130,7 +2139,8 @@ class ProviderController extends Controller
                 'disputedBookingsTotals',
                 'providerCompensatedToCustomersTotal',
                 'companyCompensatedToProviderTotal',
-                'paymentNetBalance'
+                'paymentNetBalance',
+                'commissionBreakdown'
             ));
         } elseif ($request->web_page == 'work_showcase') {
             $provider = $this->provider->with('owner')->find($id);
@@ -2275,6 +2285,85 @@ class ProviderController extends Controller
     /**
      * Collect amount from provider (provider owes company). Records ledger IN and updates accounts.
      */
+    /**
+     * Entries behind the "How the net balance is calculated" figures on the payment tab (View modal).
+     * Totals are rebuilt from the same sources as {@see provider_payment_commission_breakdown()}.
+     */
+    public function paymentBalanceEntries(string $id, Request $request): JsonResponse
+    {
+        $this->authorize('provider_view');
+
+        $type = (string) $request->query('type', '');
+        if (!in_array($type, ['direct', 'held', 'paid_by_provider', 'paid_to_provider'], true)) {
+            return response()->json(['ok' => false, 'error' => 'invalid_type'], 422);
+        }
+
+        $provider = $this->provider->find($id);
+        if (!$provider) {
+            return response()->json(['ok' => false, 'error' => 'not_found'], 404);
+        }
+        $providerId = (string) $provider->id;
+
+        if ($type === 'direct' || $type === 'held') {
+            $entries = [];
+            aggregate_provider_booking_settlement_net_for_provider_id($providerId, $entries);
+
+            $rows = collect($entries)
+                ->filter(fn (array $e) => $type === 'direct' ? $e['from_customer'] > 0.009 : $e['pay_to_provider'] > 0.009)
+                ->sortByDesc('date')
+                ->values();
+            $amountKey = $type === 'direct' ? 'from_customer' : 'pay_to_provider';
+
+            return response()->json([
+                'ok' => true,
+                'kind' => 'bookings',
+                'type' => $type,
+                'total' => with_currency_symbol((float) $rows->sum($amountKey)),
+                'rows' => $rows->map(fn (array $e) => [
+                    'date' => $e['date'] ? Carbon::parse($e['date'])->format('d M Y') : '—',
+                    'readable_id' => $e['readable_id'],
+                    'booking_url' => route('admin.booking.details', [$e['booking_id']]),
+                    'is_repeat' => $e['is_repeat'],
+                    'commission' => with_currency_symbol($e['commission']),
+                    'received' => with_currency_symbol($e['company_received']),
+                    'amount' => with_currency_symbol($e[$amountKey]),
+                ])->all(),
+            ]);
+        }
+
+        $query = LedgerTransaction::query()
+            ->with(['booking:id,readable_id', 'creator'])
+            ->where('provider_id', $providerId);
+
+        if ($type === 'paid_by_provider') {
+            $query->where('type', LedgerTransaction::TYPE_IN)
+                ->where(function ($c) {
+                    $c->where('payment_method', 'collect_from_provider')->orWhereNull('booking_id');
+                });
+        } else {
+            $query->where('type', LedgerTransaction::TYPE_OUT)
+                ->where('reason', LedgerTransaction::REASON_PROVIDER_PAYOUT);
+        }
+
+        $ledgerRows = $query->orderByDesc('created_at')->get();
+
+        return response()->json([
+            'ok' => true,
+            'kind' => 'ledger',
+            'type' => $type,
+            'total' => with_currency_symbol((float) $ledgerRows->sum('amount')),
+            'rows' => $ledgerRows->map(fn (LedgerTransaction $e) => [
+                'date' => $e->created_at ? $e->created_at->format('d M Y') : '—',
+                'date_full' => $e->created_at ? $e->created_at->format('d M Y, h:i A') : '',
+                'method' => $e->formatPaymentMethodForDisplay(),
+                'transaction_id' => (string) ($e->transaction_id ?? '') !== '' ? (string) $e->transaction_id : '—',
+                'reference' => trim((string) ($e->reference_note ?? '')) !== '' ? trim((string) $e->reference_note) : '—',
+                'entry_by' => $e->resolvedEntryByLabel(),
+                'amount' => with_currency_symbol((float) $e->amount),
+            ])->all(),
+        ]);
+    }
+
     public function collectAmountFromProvider(string $id, Request $request): RedirectResponse
     {
         $this->authorize('provider_update');
@@ -2574,6 +2663,7 @@ class ProviderController extends Controller
                 ->groupBy('document_id');
         }
         $customerLeadAreas = CustomerLeadArea::activeOrdered();
+        $providerOtherPhones = app(ProviderOtherPhoneService::class)->displayForProvider((string) $id);
 
         return view('providermanagement::admin.provider.edit', compact(
             'provider',
@@ -2588,8 +2678,74 @@ class ProviderController extends Controller
             'providerFormDraft',
             'existingAdditionalDocuments',
             'existingAdditionalDocumentFiles',
-            'customerLeadAreas'
+            'customerLeadAreas',
+            'providerOtherPhones'
         ));
+    }
+
+    public function storeOtherPhone(string $id, Request $request): RedirectResponse|JsonResponse
+    {
+        $this->authorize('provider_update');
+        $request->validate([
+            'phone' => 'required|string|max:32',
+        ]);
+
+        if (! $this->provider->where('id', $id)->exists()) {
+            if ($request->expectsJson() || $request->ajax()) {
+                return response()->json(['message' => translate('Provider_or_account_not_found')], 404);
+            }
+            Toastr::error(translate('Provider_or_account_not_found'));
+
+            return redirect()->route('admin.provider.list');
+        }
+
+        try {
+            app(ProviderOtherPhoneService::class)->add($id, (string) $request->input('phone'));
+        } catch (\InvalidArgumentException $e) {
+            if ($request->expectsJson() || $request->ajax()) {
+                return response()->json(['message' => $e->getMessage()], 422);
+            }
+            Toastr::error($e->getMessage());
+
+            return back()->withInput();
+        }
+
+        $message = translate('Other_phone_added_to_provider') ?: 'Other phone added.';
+        if ($request->expectsJson() || $request->ajax()) {
+            return response()->json(['message' => $message]);
+        }
+
+        Toastr::success($message);
+
+        return redirect()->route('admin.provider.details', [$id, 'web_page' => 'overview']);
+    }
+
+    public function destroyOtherPhone(string $id, Request $request): RedirectResponse|JsonResponse
+    {
+        $this->authorize('provider_update');
+        $request->validate([
+            'phone' => 'required|string|max:32',
+        ]);
+
+        try {
+            app(ProviderOtherPhoneService::class)->remove($id, (string) $request->input('phone'));
+        } catch (\InvalidArgumentException $e) {
+            if ($request->expectsJson() || $request->ajax()) {
+                return response()->json(['message' => $e->getMessage()], 422);
+            }
+            Toastr::error($e->getMessage());
+
+            return back();
+        }
+
+        $message = translate('Other_phone_removed') ?: 'Other phone removed.';
+        if ($request->expectsJson() || $request->ajax()) {
+            return response()->json(['message' => $message]);
+        }
+
+        Toastr::success($message);
+
+        return redirect()->route('admin.provider.details', [$id, 'web_page' => 'overview']);
     }
 
     /**
@@ -2644,7 +2800,7 @@ class ProviderController extends Controller
                 'nullable',
                 'email',
                 'max:191',
-                Rule::unique('users', 'email')->ignore($provider->user_id),
+                Rule::unique('users', 'email')->ignore($provider->user_id)->whereNull('deleted_at'),
             ],
 
             'company_name' => 'exclude_if:provider_type,individual|required_if:provider_type,company|string|max:191',
@@ -4669,13 +4825,18 @@ class ProviderController extends Controller
             })
             ->when($search !== '' && $search !== null, function ($query) use ($search) {
                 $keys = explode(' ', $search);
-                return $query->where(function ($query) use ($keys) {
+                $otherPhoneProviderIds = app(ProviderOtherPhoneService::class)->providerIdsMatchingSearch((string) $search);
+
+                return $query->where(function ($query) use ($keys, $otherPhoneProviderIds) {
                     foreach ($keys as $key) {
                         $query->orWhere('company_phone', 'LIKE', '%' . $key . '%')
                             ->orWhere('company_email', 'LIKE', '%' . $key . '%')
                             ->orWhere('company_name', 'LIKE', '%' . $key . '%')
                             ->orWhere('contact_person_phone', 'LIKE', '%' . $key . '%')
                             ->orWhere('contact_person_name', 'LIKE', '%' . $key . '%');
+                    }
+                    if ($otherPhoneProviderIds !== []) {
+                        $query->orWhereIn('id', $otherPhoneProviderIds);
                     }
                 });
             })

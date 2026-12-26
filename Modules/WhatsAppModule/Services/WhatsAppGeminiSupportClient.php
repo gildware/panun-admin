@@ -22,7 +22,7 @@ class WhatsAppGeminiSupportClient
      * @param  list<array<string, mixed>>  $contents
      * @param  list<array<string, mixed>>  $functionDeclarations
      * @param  array{toolCallingConfig?: array{mode?: string, allowedFunctionNames?: list<string>}, temperature?: float}|null  $generateOptions
-     * @return array{type: 'text', text: string}|array{type: 'function_calls', calls: list<array{name: string, args: array<string, mixed>}>}|array{type: 'blocked', reason: string}
+     * @return array{type: 'text', text: string}|array{type: 'function_calls', calls: list<array{name: string, args: array<string, mixed>, id?: string}>, parts: list<array<string, mixed>>}|array{type: 'blocked', reason: string}
      */
     public function generateTurn(
         string $systemText,
@@ -156,7 +156,7 @@ class WhatsAppGeminiSupportClient
      * @param  list<array<string, mixed>>  $contents
      * @param  list<array<string, mixed>>  $functionDeclarations
      * @param  array{toolCallingConfig?: array{mode?: string, allowedFunctionNames?: list<string>}, temperature?: float}|null  $generateOptions
-     * @return array{type: 'text', text: string}|array{type: 'function_calls', calls: list<array{name: string, args: array<string, mixed>}>}|array{type: 'blocked', reason: string}
+     * @return array{type: 'text', text: string}|array{type: 'function_calls', calls: list<array{name: string, args: array<string, mixed>, id?: string}>, parts: list<array<string, mixed>>}|array{type: 'blocked', reason: string}
      */
     private function generateTurnInternal(
         string $systemText,
@@ -184,7 +184,7 @@ class WhatsAppGeminiSupportClient
             'systemInstruction' => [
                 'parts' => [['text' => $systemText]],
             ],
-            'contents' => $contents,
+            'contents' => $this->normalizeContents($contents),
             'generationConfig' => $gen,
         ];
         if ($functionDeclarations !== []) {
@@ -341,8 +341,141 @@ class WhatsAppGeminiSupportClient
     }
 
     /**
+     * Replay the model parts exactly as Gemini returned them, including thought signatures.
+     *
+     * @param  array{calls?: list<array<string, mixed>>, parts?: list<array<string, mixed>>}  $turn
+     * @return list<array<string, mixed>>
+     */
+    public function modelPartsFromTurn(array $turn): array
+    {
+        if (isset($turn['parts']) && is_array($turn['parts']) && $turn['parts'] !== []) {
+            return $this->normalizeModelParts($turn['parts']);
+        }
+
+        $parts = [];
+        foreach ($turn['calls'] ?? [] as $call) {
+            if (! is_array($call)) {
+                continue;
+            }
+            $functionCall = [
+                'name' => (string) ($call['name'] ?? ''),
+                'args' => $this->jsonObject($call['args'] ?? []),
+            ];
+            if (! empty($call['id'])) {
+                $functionCall['id'] = (string) $call['id'];
+            }
+            $parts[] = ['functionCall' => $functionCall];
+        }
+
+        return $parts;
+    }
+
+    /**
+     * Function calls this app injects itself were not produced by Gemini, so they have no signature.
+     *
+     * @param  list<array{name: string, args?: array<string, mixed>}>  $calls
+     * @return list<array<string, mixed>>
+     */
+    public function syntheticModelFunctionCalls(array $calls): array
+    {
+        $parts = [];
+        foreach (array_values($calls) as $index => $call) {
+            $part = [
+                'functionCall' => [
+                    'name' => (string) ($call['name'] ?? ''),
+                    'args' => $this->jsonObject($call['args'] ?? []),
+                ],
+            ];
+            if ($index === 0) {
+                $part['thoughtSignature'] = 'skip_thought_signature_validator';
+            }
+            $parts[] = $part;
+        }
+
+        return $parts;
+    }
+
+    /**
+     * @param  array<string, mixed>  $call
+     * @param  array<string, mixed>  $result
+     * @return array{functionResponse: array<string, mixed>}
+     */
+    public function functionResponsePart(array $call, array $result): array
+    {
+        $response = [
+            'name' => (string) ($call['name'] ?? ''),
+            'response' => $result,
+        ];
+        if (! empty($call['id'])) {
+            $response['id'] = (string) $call['id'];
+        }
+
+        return ['functionResponse' => $response];
+    }
+
+    /**
+     * Gemini rejects functionCall.args when PHP encodes an empty object as [].
+     * Laravel decodes {} as [], so replayed tool turns must turn those back into objects.
+     *
+     * @param  list<array<string, mixed>>  $contents
+     * @return list<array<string, mixed>>
+     */
+    private function normalizeContents(array $contents): array
+    {
+        foreach ($contents as &$content) {
+            if (! is_array($content) || ! isset($content['parts']) || ! is_array($content['parts'])) {
+                continue;
+            }
+            $content['parts'] = $this->normalizeModelParts($content['parts']);
+        }
+        unset($content);
+
+        return array_values($contents);
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $parts
+     * @return list<array<string, mixed>>
+     */
+    private function normalizeModelParts(array $parts): array
+    {
+        $normalized = [];
+        foreach ($parts as $part) {
+            if (! is_array($part)) {
+                continue;
+            }
+            if (isset($part['functionCall']) && is_array($part['functionCall'])) {
+                $part['functionCall']['args'] = $this->jsonObject($part['functionCall']['args'] ?? []);
+            }
+            $normalized[] = $part;
+        }
+
+        return $normalized;
+    }
+
+    private function jsonObject(mixed $value): mixed
+    {
+        if ($value instanceof \stdClass) {
+            $value = (array) $value;
+        }
+        if (! is_array($value)) {
+            return $value;
+        }
+        if ($value === [] || ! array_is_list($value)) {
+            $object = new \stdClass();
+            foreach ($value as $key => $item) {
+                $object->{(string) $key} = $this->jsonObject($item);
+            }
+
+            return $object;
+        }
+
+        return array_map(fn ($item) => $this->jsonObject($item), $value);
+    }
+
+    /**
      * @param  array<string, mixed>|null  $json
-     * @return array{type: 'text', text: string}|array{type: 'function_calls', calls: list<array{name: string, args: array<string, mixed>}>}|array{type: 'blocked', reason: string}
+     * @return array{type: 'text', text: string}|array{type: 'function_calls', calls: list<array{name: string, args: array<string, mixed>, id?: string}>, parts: list<array<string, mixed>>}|array{type: 'blocked', reason: string}
      */
     private function parseGenerateContentSuccess(?array $json, string $modelUsed): array
     {
@@ -406,10 +539,12 @@ class WhatsAppGeminiSupportClient
 
         $calls = [];
         $texts = [];
+        $modelParts = [];
         foreach ($parts as $part) {
             if (!is_array($part)) {
                 continue;
             }
+            $modelParts[] = $part;
             if (isset($part['functionCall']['name'])) {
                 $fn = $part['functionCall'];
                 $rawArgs = $fn['args'] ?? null;
@@ -421,10 +556,14 @@ class WhatsAppGeminiSupportClient
                 } else {
                     $args = [];
                 }
-                $calls[] = [
+                $call = [
                     'name' => (string) $fn['name'],
                     'args' => $args,
                 ];
+                if (! empty($fn['id'])) {
+                    $call['id'] = (string) $fn['id'];
+                }
+                $calls[] = $call;
             }
             if (isset($part['text']) && is_string($part['text'])) {
                 $texts[] = $part['text'];
@@ -432,7 +571,7 @@ class WhatsAppGeminiSupportClient
         }
 
         if ($calls !== []) {
-            return ['type' => 'function_calls', 'calls' => $calls];
+            return ['type' => 'function_calls', 'calls' => $calls, 'parts' => $modelParts];
         }
 
         $merged = trim(implode("\n", $texts));

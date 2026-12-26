@@ -11,7 +11,7 @@
                 'href' => route('admin.provider.onboarding_request', ['status' => 'onboarding']),
                 'label' => translate('Onboarding_Request'),
                 'active' => request()->is('admin/provider/onboarding*'),
-                'count' => $pending_providers + $denied_providers,
+                'count' => $pending_providers,
             ])
             @include('adminmodule::layouts.partials.top-nav._link', [
                 'href' => route('admin.provider.showcase_approval', ['status' => 'pending']),
@@ -45,6 +45,11 @@
                     'href' => route('admin.provider.list', ['status' => 'all']),
                     'label' => translate('Provider_List'),
                     'active' => request()->is('admin/provider/list') || request()->is('admin/provider/details*') || request()->is('admin/provider/edit*') || request()->is('admin/provider/collect-cash*'),
+                ])
+                @include('adminmodule::layouts.partials.top-nav._link', [
+                    'href' => route('admin.transaction.pending_provider_balances.index'),
+                    'label' => translate('Pending_provider_balances'),
+                    'active' => request()->is('admin/transaction/pending-provider-balances*'),
                 ])
             @endcan
             @can('provider_add')

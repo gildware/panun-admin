@@ -321,7 +321,7 @@ class EmployeeFollowupProgressAnalyticsService
             ->where('date', '<', $asOf)
             ->whereHas('booking', function ($q) use ($employeeIds) {
                 $q->whereIn('assignee_id', $employeeIds)
-                    ->whereIn('booking_status', Booking::STATUSES_FOR_SCHEDULED_FOLLOWUP_LISTS);
+                    ->eligibleForScheduledFollowups();
             })
             ->get(['date']);
 
@@ -338,7 +338,7 @@ class EmployeeFollowupProgressAnalyticsService
             ->where('date', '>=', $asOf)
             ->whereHas('booking', function ($q) use ($employeeIds) {
                 $q->whereIn('assignee_id', $employeeIds)
-                    ->whereIn('booking_status', Booking::STATUSES_FOR_SCHEDULED_FOLLOWUP_LISTS);
+                    ->eligibleForScheduledFollowups();
             })
             ->count();
 
@@ -645,7 +645,7 @@ class EmployeeFollowupProgressAnalyticsService
             ->where('date', '<', $asOf)
             ->whereHas('booking', function ($q) use ($employeeIds) {
                 $q->whereIn('assignee_id', $employeeIds)
-                    ->whereIn('booking_status', Booking::STATUSES_FOR_SCHEDULED_FOLLOWUP_LISTS);
+                    ->eligibleForScheduledFollowups();
             })
             ->pluck('booking_id');
 
@@ -698,7 +698,7 @@ class EmployeeFollowupProgressAnalyticsService
 
         $historiesByLead = LeadTypeHistory::query()
             ->whereIn('lead_id', $leadIds)
-            ->orderByDesc('created_at')
+            ->currentFirst()
             ->get()
             ->groupBy('lead_id');
 

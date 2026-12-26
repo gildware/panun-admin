@@ -102,14 +102,9 @@
                                 <span class="chip chip--primary">{{ $followup->contactChannelLabel() }}</span>
                             @endif
                             @if($followup->hasRecording() && $followup->recording_url)
-                                <button type="button" class="ld-btn ld-btn-outline py-0 px-2 voice-call-details-toggle" style="font-size:.6875rem;" aria-expanded="false">{{ translate('View') }}</button>
+                                <span class="chip chip--primary">{{ translate('Recording') }}</span>
                             @endif
                         </div>
-                        @if($followup->hasRecording() && $followup->recording_url)
-                            <div class="voice-call-details-inline d-none mt-2">
-                                @include('leadmanagement::admin.leads.partials._followup_recording_details_panel', ['followup' => $followup, 'lead' => $lead])
-                            </div>
-                        @endif
                     </div>
                 </div>
             @endforeach

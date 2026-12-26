@@ -199,6 +199,7 @@ class CustomerController extends Controller
                 'required',
                 'regex:/^([0-9\s\-\+\(\)]*)$/',
                 'min:8',
+                User::customerPhoneFormatRule(),
                 User::uniquePhoneAmongUserTypesRule(null, CUSTOMER_USER_TYPES),
             ],
             'password' => 'required|min:6',
@@ -294,6 +295,7 @@ class CustomerController extends Controller
                 'required',
                 'regex:/^([0-9\s\-\+\(\)]*)$/',
                 'min:8',
+                User::customerPhoneFormatRule(),
                 User::uniquePhoneAmongUserTypesRule(null, CUSTOMER_USER_TYPES),
             ],
         ]);
@@ -575,6 +577,7 @@ class CustomerController extends Controller
                 'required',
                 'regex:/^([0-9\s\-\+\(\)]*)$/',
                 'min:10',
+                User::customerPhoneFormatRule((string) $customer->id),
                 User::uniquePhoneAmongUserTypesRule((string) $customer->id, $phoneScopedUserTypes),
             ],
             'confirm_password' => !is_null($request->password) ? 'required|same:password' : '',

@@ -16,7 +16,7 @@ use Illuminate\Support\Facades\Schema;
 $connection = 'live_admin_notifications_diag';
 config(['database.connections.'.$connection => [
     'driver' => 'mysql',
-    'host' => env('LIVE_DB_HOST', '82.25.121.201'),
+    'host' => env('LIVE_DB_HOST'),
     'port' => env('LIVE_DB_PORT', '3306'),
     'database' => env('LIVE_DB_DATABASE', 'u397782854_live_pk_dec'),
     'username' => env('LIVE_DB_USERNAME', 'u397782854_live_pk_usr'),

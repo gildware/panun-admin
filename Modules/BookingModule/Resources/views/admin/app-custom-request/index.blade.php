@@ -109,7 +109,7 @@
                                                 @endif
                                             </td>
                                             <td>{{ $customRequest->name }}</td>
-                                            <td class="text-nowrap">{{ $customRequest->phone }}</td>
+                                            <td class="text-nowrap">{{ $customRequest->phone }}@include('adminmodule::partials._copy-phone-btn', ['phone' => $customRequest->phone])</td>
                                             <td>{{ $customRequest->category_name ?: '—' }}</td>
                                             <td>
                                                 @php

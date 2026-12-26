@@ -5,6 +5,7 @@ namespace Modules\LeadManagement\Services;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Schema;
 use Modules\LeadManagement\Entities\SuperfoneCall;
 use Modules\LeadManagement\Entities\SuperfoneCallContact;
 
@@ -270,8 +271,30 @@ class SuperfoneCallExcelExport
             $query->whereDoesntHave('lead')->whereDoesntHave('booking');
         }
 
+        $wrapupFilter = (string) $request->input('wrapup', '');
+        if (in_array($wrapupFilter, ['pending', 'wrapped', 'not_relevant'], true)
+            && Schema::hasColumn('superfone_calls', 'wrapup_completed_at')) {
+            if ($wrapupFilter === 'pending') {
+                $query->whereNull('wrapup_completed_at');
+            } elseif ($wrapupFilter === 'wrapped') {
+                $query->whereNotNull('wrapup_completed_at')
+                    ->where(function ($inner) {
+                        $inner->whereNull('wrapup_skip_reason')
+                            ->orWhere('wrapup_skip_reason', '');
+                    });
+            } elseif ($wrapupFilter === 'not_relevant') {
+                $query->whereNotNull('wrapup_completed_at')
+                    ->whereNotNull('wrapup_skip_reason')
+                    ->where('wrapup_skip_reason', '!=', '');
+            }
+        }
+
         if ($request->filled('agent')) {
             $query->where('staff_name', $request->input('agent'));
+        }
+
+        if ($request->filled('employee')) {
+            $query->where('employee_user_id', (string) $request->input('employee'));
         }
 
         if ($request->filled('from')) {
@@ -316,7 +339,7 @@ class SuperfoneCallExcelExport
             'dir' => $direction,
         ];
 
-        foreach (['q', 'outcome', 'agent', 'matched', 'direction', 'from', 'to', 'status'] as $key) {
+        foreach (['q', 'outcome', 'agent', 'employee', 'matched', 'wrapup', 'direction', 'from', 'to', 'status'] as $key) {
             $value = $request->input($key);
             if ($value !== null && $value !== '') {
                 if ($key === 'status' && ! $this->showingDeleted($request)) {

@@ -2,6 +2,7 @@
 
 namespace Modules\ProviderManagement\Services;
 
+use App\Support\ProviderPhone;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -57,7 +58,8 @@ class ProviderContactUniquenessGuard
 
     private function lockName(string $phone, string $email): string
     {
-        $digits = User::normalizeContactPhoneDigits($phone);
+        // Last 10 digits, so "+91XXXXXXXXXX" and "XXXXXXXXXX" take the same lock.
+        $digits = ProviderPhone::last10($phone) ?? User::normalizeContactPhoneDigits($phone);
         if ($digits !== '') {
             // MySQL GET_LOCK name max length is 64.
             return 'prov_reg_ph_' . substr($digits, -48);

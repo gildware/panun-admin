@@ -66,7 +66,7 @@ class RegisterController extends Controller
             'first_name' => 'required',
             'last_name' => 'required',
             'email' => 'nullable|email',
-            'phone' => 'required|regex:/^([0-9\s\-\+\(\)]*)$/|min:10',
+            'phone' => ['required', 'regex:/^([0-9\s\-\+\(\)]*)$/', 'min:10', User::customerPhoneFormatRule()],
             'password' => 'required|min:8',
             'gender' => 'in:male,female,others',
             'confirm_password' => 'required|same:password',

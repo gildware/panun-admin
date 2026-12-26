@@ -259,7 +259,7 @@ class AdminBusinessAiEmployeeInsightService
             ->where('status', 'scheduled')
             ->whereHas('booking', function ($bq) use ($employeeIds) {
                 $bq->whereIn('assignee_id', $employeeIds)
-                    ->whereIn('booking_status', Booking::STATUSES_FOR_SCHEDULED_FOLLOWUP_LISTS);
+                    ->eligibleForScheduledFollowups();
             });
         foreach ($bfQ->get(['booking_id']) as $f) {
             $assignee = (string) Booking::query()->where('id', $f->booking_id)->value('assignee_id');

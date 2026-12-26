@@ -191,6 +191,7 @@
     @endphp
     <div class="main-content">
         <div class="container-fluid">
+            @include('adminmodule::admin.ai-manager._record-banner')
             <div class="ob-preview-header">
                 <div>
                     <h2 class="page-title mb-1">{{ translate('Provider_Preview') }}</h2>
@@ -229,6 +230,7 @@
                         @endif
                         @if($provider->is_approved == 0 || $provider->is_approved == 2)
                             <button type="button" class="btn btn--success btn-sm text-capitalize approval_provider"
+                                    data-ai-focus="provider_approve"
                                     data-approve="{{ $provider->id }}">{{ translate('Approve') }}</button>
                         @endif
                     @endcan
