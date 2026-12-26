@@ -272,10 +272,20 @@ class SuperfoneCallExcelExport
         }
 
         $wrapupFilter = (string) $request->input('wrapup', '');
-        if (in_array($wrapupFilter, ['pending', 'wrapped', 'not_relevant'], true)
+        if (in_array($wrapupFilter, ['pending', 'wrapped', 'not_relevant', 'not_required'], true)
             && Schema::hasColumn('superfone_calls', 'wrapup_completed_at')) {
             if ($wrapupFilter === 'pending') {
                 $query->whereNull('wrapup_completed_at');
+                if (Schema::hasColumn('superfone_calls', 'wrapup_required_at')) {
+                    $query->whereNotNull('wrapup_required_at');
+                }
+            } elseif ($wrapupFilter === 'not_required') {
+                $query->whereNull('wrapup_completed_at');
+                if (Schema::hasColumn('superfone_calls', 'wrapup_required_at')) {
+                    $query->whereNull('wrapup_required_at');
+                } else {
+                    $query->whereRaw('1 = 0');
+                }
             } elseif ($wrapupFilter === 'wrapped') {
                 $query->whereNotNull('wrapup_completed_at')
                     ->where(function ($inner) {

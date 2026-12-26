@@ -582,23 +582,13 @@ class CallWrapupService
             return null;
         }
 
-        $since = now('Asia/Kolkata')->subDays(max(1, $days))->format('Y-m-d H:i:s');
         $userIsActive = (string) ($user->staff_presence_status ?? StaffPresenceService::STATUS_ONLINE) !== StaffPresenceService::STATUS_ON_BREAK;
 
         $candidates = SuperfoneCall::query()
             ->with(['lead', 'booking'])
             ->whereNull('employee_user_id')
+            ->whereNotNull('wrapup_required_at')
             ->whereNull('wrapup_completed_at')
-            ->where(function (Builder $outer) use ($since) {
-                $outer->whereNotNull('wrapup_required_at')
-                    ->orWhere(function (Builder $recent) use ($since) {
-                        $recent->where('started_at', '>=', $since)
-                            ->where(function (Builder $finished) {
-                                $finished->whereNotNull('ended_at')
-                                    ->orWhereIn('outcome', ['answered', 'missed', 'unanswered', 'other']);
-                            });
-                    });
-            })
             ->orderByDesc('started_at')
             ->orderByDesc('id')
             ->limit(50)
@@ -768,23 +758,10 @@ class CallWrapupService
             return collect();
         }
 
-        $since = now('Asia/Kolkata')->subDays(max(1, $days))->format('Y-m-d H:i:s');
-
         $query = SuperfoneCall::query()
             ->with(['lead', 'booking', 'employee'])
-            ->where(function (Builder $outer) use ($since) {
-                $outer->where(function (Builder $locked) {
-                    $locked->whereNotNull('wrapup_required_at')
-                        ->whereNull('wrapup_completed_at');
-                })->orWhere(function (Builder $recent) use ($since) {
-                    $recent->whereNull('wrapup_completed_at')
-                        ->where('started_at', '>=', $since)
-                        ->where(function (Builder $finished) {
-                            $finished->whereNotNull('ended_at')
-                                ->orWhereIn('outcome', ['answered', 'missed', 'unanswered', 'other']);
-                        });
-                });
-            })
+            ->whereNotNull('wrapup_required_at')
+            ->whereNull('wrapup_completed_at')
             ->when($employeeUserId !== null, fn (Builder $q) => $q->where('employee_user_id', $employeeUserId))
             ->orderByDesc('started_at')
             ->orderByDesc('id')
@@ -1258,6 +1235,9 @@ class CallWrapupService
 
             $previousSkipReason = trim((string) ($locked->wrapup_skip_reason ?? ''));
 
+            if (! $locked->wrapup_required_at) {
+                $locked->wrapup_required_at = now();
+            }
             $locked->wrapup_completed_at = null;
             $locked->wrapup_completed_by = null;
             $locked->wrapup_skip_reason = null;

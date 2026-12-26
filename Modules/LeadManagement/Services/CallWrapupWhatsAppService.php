@@ -7,6 +7,7 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
+use Modules\AdminModule\Services\StaffActivityLogger;
 use Modules\CategoryManagement\Entities\Category;
 use Modules\LeadManagement\Entities\Lead;
 use Modules\LeadManagement\Entities\LeadFollowup;
@@ -15,10 +16,13 @@ use Modules\LeadManagement\Entities\SuperfoneCall;
 use Modules\ServiceManagement\Entities\Service;
 use Modules\UserManagement\Entities\User;
 use Modules\WhatsAppModule\Entities\WhatsAppMessage;
+use Modules\WhatsAppModule\Entities\WhatsAppUser;
+use Modules\WhatsAppModule\Services\LeadWhatsAppAssignmentSyncService;
 use Modules\WhatsAppModule\Services\WhatsAppCloudService;
 use Modules\WhatsAppModule\Services\WhatsAppGeminiSupportClient;
 use Modules\WhatsAppModule\Services\WhatsAppMessagePersistenceService;
 use Modules\WhatsAppModule\Support\SocialInboxChannel;
+use Modules\WhatsAppModule\Support\WhatsAppActiveChatsListCache;
 use Modules\WhatsAppModule\Support\WhatsAppThreadPhoneKeys;
 
 class CallWrapupWhatsAppService
@@ -437,14 +441,15 @@ class CallWrapupWhatsAppService
         }
 
         $staffName = trim(($user->first_name ?? '').' '.($user->last_name ?? '')) ?: 'Admin';
-        $threadPhone = $this->persistence->resolveAdminChatPhoneKey((string) ($plan['raw_phone'] ?? $plan['graph_to']))
-            ?: (string) $plan['graph_to'];
+        $rawPhone = (string) ($plan['raw_phone'] ?? '');
+        $graphTo = (string) ($plan['graph_to'] ?? '');
+        $threadPhone = $this->resolveThreadPhoneKey($rawPhone, $graphTo);
 
         if ($action === 'send_text') {
             $body = (string) ($plan['message'] ?? '');
             $err = null;
             $graphCtx = null;
-            $waId = $this->cloud->sendText((string) $plan['graph_to'], $body, $err, $graphCtx);
+            $waId = $this->cloud->sendText($graphTo, $body, $err, $graphCtx);
 
             if ($waId === null) {
                 $errMsg = WhatsAppCloudService::graphErrorMessageFromContext($graphCtx)
@@ -452,7 +457,7 @@ class CallWrapupWhatsAppService
                 $this->saveOutcome($call, self::STATUS_FAILED, body: $body, error: $errMsg);
                 Log::warning('Call wrap-up WhatsApp text send failed', [
                     'call_id' => $call->id,
-                    'phone' => $plan['graph_to'],
+                    'phone' => $graphTo,
                     'error' => $errMsg,
                 ]);
 
@@ -463,6 +468,7 @@ class CallWrapupWhatsAppService
             }
 
             $this->recordOutboundMessage($threadPhone, $body, 'TEXT', $waId, $user, $staffName);
+            $this->assignChatHandlerToEmployee($threadPhone, $rawPhone, $graphTo, $user, $call);
             $this->saveOutcome($call, self::STATUS_SENT, waMessageId: $waId, body: $body);
 
             return ['status' => self::STATUS_SENT, 'warning' => null];
@@ -472,7 +478,7 @@ class CallWrapupWhatsAppService
             $err = null;
             $graphCtx = null;
             $waId = $this->cloud->sendTemplateMessage(
-                (string) $plan['graph_to'],
+                $graphTo,
                 (string) $plan['template_name'],
                 (string) $plan['template_language'],
                 (array) ($plan['body_strings'] ?? []),
@@ -505,7 +511,7 @@ class CallWrapupWhatsAppService
                 Log::warning('Call wrap-up WhatsApp template send failed', [
                     'call_id' => $call->id,
                     'template' => $plan['template_name'],
-                    'phone' => $plan['graph_to'],
+                    'phone' => $graphTo,
                     'error' => $errMsg,
                 ]);
 
@@ -524,6 +530,7 @@ class CallWrapupWhatsAppService
                 : $rendered;
 
             $this->recordOutboundMessage($threadPhone, $storedText, 'TEMPLATE', $waId, $user, $staffName);
+            $this->assignChatHandlerToEmployee($threadPhone, $rawPhone, $graphTo, $user, $call);
             $this->saveOutcome($call, self::STATUS_SENT, waMessageId: $waId, body: $rendered);
 
             return ['status' => self::STATUS_SENT, 'warning' => null];
@@ -930,6 +937,159 @@ class CallWrapupWhatsAppService
             Log::warning('Failed to persist call wrap-up WhatsApp message in inbox', [
                 'phone' => $threadPhone,
                 'wa_message_id' => $waMessageId,
+                'error' => $e->getMessage(),
+            ]);
+        }
+    }
+
+    /**
+     * Resolve the exact `phone` thread key already used in whatsapp_messages / whatsapp_users
+     * so outbound call wrap-up messages and chat-handler overrides land on the same thread.
+     */
+    private function resolveThreadPhoneKey(string $rawPhone, string $graphTo): string
+    {
+        $raw = trim($rawPhone);
+        $normalized = trim($graphTo);
+        $candidates = WhatsAppThreadPhoneKeys::expand(array_filter([$raw, $normalized]));
+        $last10 = SuperfoneCallService::lastTenDigits($raw !== '' ? $raw : $normalized);
+
+        $messagesTable = config('whatsappmodule.tables.messages', 'whatsapp_messages');
+        if (Schema::hasTable($messagesTable)) {
+            $hasChannel = Schema::hasColumn($messagesTable, 'channel');
+            foreach ($candidates as $candidate) {
+                $q = DB::table($messagesTable)->where('phone', $candidate);
+                if ($hasChannel) {
+                    $q->where('channel', SocialInboxChannel::WHATSAPP);
+                }
+                if ($q->exists()) {
+                    return $candidate;
+                }
+            }
+
+            if ($last10 !== '') {
+                $q = DB::table($messagesTable)->where('phone', 'like', '%'.$last10);
+                if ($hasChannel) {
+                    $q->where('channel', SocialInboxChannel::WHATSAPP);
+                }
+                $hit = $q->orderByDesc('created_at')->value('phone');
+                if (is_string($hit) && $hit !== '') {
+                    return $hit;
+                }
+            }
+        }
+
+        $usersTable = (new WhatsAppUser)->getTable();
+        if (Schema::hasTable($usersTable)) {
+            $hasChannel = Schema::hasColumn($usersTable, 'channel');
+            foreach ($candidates as $candidate) {
+                $q = DB::table($usersTable)->where('phone', $candidate);
+                if ($hasChannel) {
+                    $q->where('channel', SocialInboxChannel::WHATSAPP);
+                }
+                if ($q->exists()) {
+                    return $candidate;
+                }
+            }
+
+            if ($last10 !== '') {
+                $q = DB::table($usersTable)->where('phone', 'like', '%'.$last10);
+                if ($hasChannel) {
+                    $q->where('channel', SocialInboxChannel::WHATSAPP);
+                }
+                $hit = $q->orderByDesc('updated_at')->value('phone');
+                if (is_string($hit) && $hit !== '') {
+                    return $hit;
+                }
+            }
+        }
+
+        return $this->persistence->resolveAdminChatPhoneKey($raw !== '' ? $raw : $normalized)
+            ?: ($normalized !== '' ? $normalized : $raw);
+    }
+
+    /**
+     * Override the WhatsApp thread (taking it off AI / previous handler) and assign it
+     * to the employee who sent the post-call WhatsApp update, syncing any open CRM lead.
+     */
+    private function assignChatHandlerToEmployee(
+        string $threadPhone,
+        string $rawPhone,
+        string $graphTo,
+        User $user,
+        SuperfoneCall $call,
+    ): void {
+        $newHandler = trim((string) ($user->id ?? ''));
+        if ($threadPhone === '' || ! Lead::assigneeIsHuman($newHandler)) {
+            return;
+        }
+
+        try {
+            $usersTable = (new WhatsAppUser)->getTable();
+            if (! Schema::hasTable($usersTable)) {
+                return;
+            }
+
+            SocialInboxChannel::using(SocialInboxChannel::WHATSAPP, function () use ($threadPhone, $rawPhone, $graphTo, $newHandler, $call, $usersTable): void {
+                $waUser = WhatsAppUser::firstOrNew([
+                    'phone' => $threadPhone,
+                    'channel' => SocialInboxChannel::WHATSAPP,
+                ]);
+                if (empty($waUser->channel)) {
+                    $waUser->channel = SocialInboxChannel::WHATSAPP;
+                }
+
+                $previousHandler = $waUser->exists ? ($waUser->handled_by ?? null) : null;
+                $handlerChanged = (string) ($previousHandler ?? '') !== $newHandler;
+
+                $waUser->handled_by = $newHandler;
+                if (Schema::hasColumn($usersTable, 'human_support_requested_at')) {
+                    $waUser->human_support_requested_at = null;
+                }
+                $waUser->save();
+
+                try {
+                    if ($handlerChanged) {
+                        app(StaffActivityLogger::class)->logWhatsAppAssigned(
+                            $newHandler,
+                            $threadPhone,
+                            $previousHandler !== null ? (string) $previousHandler : null,
+                            $newHandler,
+                            ['source' => 'call_wrapup_whatsapp', 'call_id' => $call->id]
+                        );
+                    }
+                } catch (\Throwable $e) {
+                    Log::warning('Failed to log WhatsApp assignment after call wrap-up send', [
+                        'call_id' => $call->id,
+                        'phone' => $threadPhone,
+                        'employee_id' => $newHandler,
+                        'error' => $e->getMessage(),
+                    ]);
+                }
+
+                try {
+                    app(LeadWhatsAppAssignmentSyncService::class)->onChatHandlerAssigned(
+                        $threadPhone,
+                        $newHandler
+                    );
+                } catch (\Throwable $e) {
+                    Log::warning('Failed to sync open lead handler after call wrap-up WhatsApp send', [
+                        'call_id' => $call->id,
+                        'phone' => $threadPhone,
+                        'employee_id' => $newHandler,
+                        'error' => $e->getMessage(),
+                    ]);
+                }
+
+                WhatsAppActiveChatsListCache::forgetAll();
+                foreach (array_unique(array_filter([$threadPhone, $rawPhone, $graphTo])) as $p) {
+                    WhatsAppActiveChatsListCache::forgetChatFull($p);
+                }
+            });
+        } catch (\Throwable $e) {
+            Log::warning('Failed to assign WhatsApp chat handler after call wrap-up send', [
+                'call_id' => $call->id,
+                'phone' => $threadPhone,
+                'employee_id' => $newHandler,
                 'error' => $e->getMessage(),
             ]);
         }

@@ -98,13 +98,14 @@
             }
         }
         .calls-actions-stack {
-            display: inline-flex;
+            display: flex;
             flex-direction: row;
             flex-wrap: nowrap;
             align-items: center;
-            justify-content: flex-start;
-            gap: 0.25rem;
-            width: max-content;
+            justify-content: space-between;
+            gap: 0.35rem;
+            width: 100%;
+            min-width: max-content;
             max-width: none;
         }
         .calls-actions-primary {
@@ -117,8 +118,21 @@
             width: max-content;
             max-width: none;
         }
+        .calls-actions-primary:empty { display: none; }
+        .calls-actions-icons {
+            display: inline-flex;
+            flex-direction: row;
+            flex-wrap: nowrap;
+            align-items: center;
+            justify-content: flex-end;
+            gap: 0.25rem;
+            margin-inline-start: auto;
+            width: max-content;
+            max-width: none;
+        }
         .calls-actions-stack > *,
-        .calls-actions-primary > * { flex: 0 0 auto; }
+        .calls-actions-primary > *,
+        .calls-actions-icons > * { flex: 0 0 auto; }
         .calls-actions-stack > form,
         .calls-actions-primary > form { display: inline-flex; margin: 0; flex: 0 0 auto; }
         .calls-list-table .calls-link-lead-btn,
@@ -140,6 +154,7 @@
             white-space: nowrap;
             box-sizing: border-box;
         }
+        .calls-list-table .calls-view-btn,
         .calls-list-table .calls-delete-btn {
             display: inline-flex;
             align-items: center;
@@ -151,6 +166,14 @@
             border-radius: 6px;
             flex: 0 0 26px;
         }
+        .calls-list-table .calls-view-btn .material-icons,
+        .calls-list-table .calls-delete-btn .material-icons {
+            margin: 0;
+        }
+        .calls-view-btn { border-color: #cbd5e1; color: #374151; background: #fff; }
+        .calls-view-btn:hover,
+        .calls-view-btn:focus { border-color: #94a3b8; color: #111827; background: #f1f5f9; }
+        .calls-view-btn .material-icons { font-size: 16px; line-height: 1; }
         .calls-contact-btn { border-radius: 8px; font-weight: 600; line-height: 1.2; white-space: nowrap; }
         #call-contact-modal .call-contact-channels { display: flex; flex-direction: column; gap: 0.45rem; }
         #call-contact-modal .form-check { margin-bottom: 0; }
@@ -158,7 +181,7 @@
         .calls-unmatch-btn { background-color: var(--bs-danger); color: #fff; border: 1px solid var(--bs-danger); border-radius: 8px; font-weight: 600; line-height: 1.2; }
         .calls-unmatch-btn:hover,
         .calls-unmatch-btn:focus { background-color: #bb2d3b; color: #fff; border-color: #bb2d3b; }
-        .calls-delete-btn .material-icons { font-size: 18px; line-height: 1; }
+        .calls-delete-btn .material-icons { font-size: 17px; line-height: 1; }
         .calls-new-lead-btn { border-color: #cbd5e1; color: #111827; background: #fff; }
         .calls-new-lead-btn:hover,
         .calls-new-lead-btn:focus { border-color: #94a3b8; color: #111827; background: #f8fafc; }
@@ -560,7 +583,8 @@
                 white-space: normal !important;
             }
             .calls-list-table .calls-actions-stack,
-            .calls-list-table .calls-actions-primary { display: contents; }
+            .calls-list-table .calls-actions-primary,
+            .calls-list-table .calls-actions-icons { display: contents; }
             .calls-list-table td.calls-actions-cell form { display: flex; margin: 0; min-width: 0; }
             .calls-list-table td.calls-actions-cell .btn {
                 display: inline-flex;
@@ -586,6 +610,15 @@
             .calls-list-table td.calls-actions-cell .btn--primary { color: #2563eb !important; border-color: #bfdbfe !important; background: #eff6ff !important; }
             .calls-list-table td.calls-actions-cell .calls-unmatch-btn { color: #dc2626 !important; border-color: #fecaca !important; background: #fff !important; }
             .calls-list-table td.calls-actions-cell .calls-revert-wrapup-btn { color: #92400e !important; border-color: #fcd34d !important; background: #fffbeb !important; }
+            .calls-list-table td.calls-actions-cell .calls-view-btn,
+            .calls-list-table td.calls-actions-cell .calls-delete-btn {
+                width: 100%;
+                min-width: 0;
+                height: auto;
+                flex: initial;
+                padding: 0.35rem 0.4rem;
+            }
+            .calls-list-table td.calls-actions-cell .calls-view-btn { color: #1f2937 !important; border-color: #cbd5e1 !important; background: #f8fafc !important; }
             .calls-list-table td.calls-actions-cell .calls-delete-btn { color: #dc2626 !important; border-color: #fecaca !important; background: #fef2f2 !important; }
             .calls-list-table .calls-result-pills { display: inline-flex; flex-direction: row; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 0.25rem; }
             .calls-list-table td[data-col="result"] .call-pill { padding: 0.12rem 0.45rem; border-radius: 999px; font-size: 0.68rem; font-weight: 700; }
@@ -695,6 +728,7 @@
                         <option value="pending" @selected(request('wrapup') === 'pending')>{{ translate('Pending') }}</option>
                         <option value="wrapped" @selected(request('wrapup') === 'wrapped')>{{ translate('Wrapped') }}</option>
                         <option value="not_relevant" @selected(request('wrapup') === 'not_relevant')>{{ translate('Not_relevant') }}</option>
+                        <option value="not_required" @selected(request('wrapup') === 'not_required')>{{ translate('Not_required') }}</option>
                     </select>
                 </div>
                 <div class="calls-filter-field calls-filter-field--direction">
@@ -1722,7 +1756,23 @@
                     var stack = cell.querySelector('.calls-actions-stack');
                     var style = window.getComputedStyle(cell);
                     var padX = (parseFloat(style.paddingLeft) || 0) + (parseFloat(style.paddingRight) || 0);
-                    var contentWidth = stack ? Math.ceil(stack.getBoundingClientRect().width) : Math.ceil(cell.scrollWidth - padX);
+                    var contentWidth = 0;
+                    if (stack) {
+                        var parts = Array.prototype.filter.call(stack.children, function (child) {
+                            return child && child.getBoundingClientRect().width > 0;
+                        });
+                        if (parts.length > 0) {
+                            var stackStyle = window.getComputedStyle(stack);
+                            var gap = parseFloat(stackStyle.columnGap || stackStyle.gap) || 0;
+                            contentWidth = Math.ceil(parts.reduce(function (sum, child) {
+                                return sum + child.getBoundingClientRect().width;
+                            }, 0) + gap * Math.max(0, parts.length - 1));
+                        } else {
+                            contentWidth = Math.ceil(stack.getBoundingClientRect().width);
+                        }
+                    } else {
+                        contentWidth = Math.ceil(cell.scrollWidth - padX);
+                    }
                     if (contentWidth > 0) {
                         max = Math.max(max, contentWidth + Math.ceil(padX) + 6);
                     }
@@ -1751,7 +1801,7 @@
 
             var maxFor = function (index) {
                 var key = colKey(index);
-                if (key === 'actions') return Math.max(560, actionsMinWidth);
+                if (key === 'actions') return Math.max(actionsMinWidth + 24, 160);
                 if (key === 'wrapup') return 150;
                 if (key === 'result' || key === 'party') return 320;
                 if (key === 'time' || key === 'phone' || key === 'employee') return 240;

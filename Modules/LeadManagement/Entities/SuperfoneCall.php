@@ -157,11 +157,11 @@ class SuperfoneCall extends Model
 
     public function wrapupStatus(): string
     {
-        if ($this->wrapup_completed_at === null) {
-            return 'pending';
+        if ($this->wrapup_completed_at !== null) {
+            return filled($this->wrapup_skip_reason) ? 'not_relevant' : 'wrapped';
         }
 
-        return filled($this->wrapup_skip_reason) ? 'not_relevant' : 'wrapped';
+        return $this->wrapup_required_at !== null ? 'pending' : 'not_required';
     }
 
     public function needsLeadLink(): bool

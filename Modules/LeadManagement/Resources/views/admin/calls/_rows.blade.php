@@ -7,16 +7,16 @@
         $needsCallback = ! $showingDeleted && isset($awaitingCallbackIds[$call->id]) && $contactMark === null;
         $deleteLabel = $call->customer_phone ?: ($call->cdr_uuid ?: ('#'.$call->id));
         $wrapupStatus = $call->wrapupStatus();
-        $isWrapped = $call->isWrappedUp();
         $currentUserId = auth()->id() ? (string) auth()->id() : '';
         $canWrapCall = ! $showingDeleted
-            && ! $isWrapped
+            && $wrapupStatus === 'pending'
             && (is_super_admin() || $call->employee_user_id === null || (string) $call->employee_user_id === $currentUserId);
         $canRevertNotRelevant = ! $showingDeleted && $wrapupStatus === 'not_relevant';
         $wrapupTooltip = match ($wrapupStatus) {
             'not_relevant' => trim((string) ($call->wrapup_skip_reason ?: translate('Not_relevant'))),
             'wrapped' => trim((string) ($call->wrapup_remarks ?: translate('Wrapped'))),
-            default => translate('This_call_is_not_finished_until_it_is_linked_and_updated'),
+            'pending' => translate('This_call_is_not_finished_until_it_is_linked_and_updated'),
+            default => translate('Wrap_up_not_required_for_this_call'),
         };
     @endphp
     <tr @class([
@@ -176,7 +176,7 @@
                 <span class="text-muted">—</span>
             @endif
         </td>
-        <td data-col="wrapup" data-label="{{ translate('Wrap_up') }}">
+        <td @class(['calls-mobile-empty' => $wrapupStatus === 'not_required']) data-col="wrapup" data-label="{{ translate('Wrap_up') }}">
             @if($wrapupStatus === 'wrapped')
                 <span class="call-pill call-pill--wrapup-wrapped" title="{{ $wrapupTooltip }}">
                     <span class="material-icons" aria-hidden="true">check_circle</span>
@@ -187,18 +187,19 @@
                     <span class="material-icons" aria-hidden="true">do_not_disturb_on</span>
                     {{ translate('Not_relevant') }}
                 </span>
-            @else
+            @elseif($wrapupStatus === 'pending')
                 <span class="call-pill call-pill--wrapup-pending" title="{{ $wrapupTooltip }}">
                     <span class="material-icons" aria-hidden="true">schedule</span>
                     {{ translate('Pending') }}
                 </span>
+            @else
+                <span class="text-muted" title="{{ $wrapupTooltip }}">—</span>
             @endif
         </td>
         <td class="calls-actions-cell" data-col="actions" data-label="{{ translate('Actions') }}">
             <div class="calls-actions-stack">
             @if($showingDeleted)
                 <div class="calls-actions-primary">
-                    <a href="{{ route('admin.calls.show', $call) }}" class="btn btn--primary calls-link-lead-btn" data-turbo="false">{{ translate('view') }}</a>
                     <button type="button"
                             class="btn btn-success calls-link-lead-btn"
                             data-bs-toggle="modal"
@@ -216,7 +217,21 @@
                         {{ translate('Delete_permanently') }}
                     </button>
                 </div>
+                <div class="calls-actions-icons">
+                    <a href="{{ route('admin.calls.show', $call) }}"
+                       class="btn btn-outline-secondary calls-view-btn"
+                       data-turbo="false"
+                       title="{{ translate('View') }}"
+                       aria-label="{{ translate('View') }}">
+                        <span class="material-icons" aria-hidden="true">visibility</span>
+                        <span class="calls-card-only">{{ translate('View') }}</span>
+                    </a>
+                </div>
             @else
+            @php
+                $hasPrimaryActions = $canWrapCall || $canRevertNotRelevant || $call->lead || $call->booking || $needsCallback;
+            @endphp
+            @if($hasPrimaryActions)
             <div class="calls-actions-primary">
             @if($canWrapCall)
                 <button type="button"
@@ -256,6 +271,17 @@
                     {{ translate('Mark_contacted') }}
                 </button>
             @endif
+            </div>
+            @endif
+            <div class="calls-actions-icons">
+            <a href="{{ route('admin.calls.show', $call) }}"
+               class="btn btn-outline-secondary calls-view-btn"
+               data-turbo="false"
+               title="{{ translate('View') }}"
+               aria-label="{{ translate('View') }}">
+                <span class="material-icons" aria-hidden="true">visibility</span>
+                <span class="calls-card-only">{{ translate('View') }}</span>
+            </a>
             @if(is_super_admin())
                 <button type="button"
                         class="btn btn-outline-danger calls-delete-btn"
@@ -268,9 +294,6 @@
                     <span class="material-icons" aria-hidden="true">delete</span>
                     <span class="calls-card-only">{{ translate('Delete') }}</span>
                 </button>
-            @endif
-            @if(!$canWrapCall && !$canRevertNotRelevant && !$call->lead && !$call->booking && !is_super_admin() && !$needsCallback)
-                <span class="text-muted calls-desktop-only">—</span>
             @endif
             </div>
             @endif

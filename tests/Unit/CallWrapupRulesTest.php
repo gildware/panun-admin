@@ -93,19 +93,138 @@ class CallWrapupRulesTest extends TestCase
         \Illuminate\Support\Facades\Cache::forget($service->snoozeKey($userA, 999991));
     }
 
-    public function test_wrapup_status_distinguishes_pending_wrapped_and_not_relevant(): void
+    public function test_wrapup_status_distinguishes_not_required_pending_wrapped_and_not_relevant(): void
     {
-        $pending = new SuperfoneCall(['wrapup_completed_at' => null, 'wrapup_skip_reason' => null]);
+        $notRequired = new SuperfoneCall(['wrapup_required_at' => null, 'wrapup_completed_at' => null, 'wrapup_skip_reason' => null]);
+        $this->assertSame('not_required', $notRequired->wrapupStatus());
+        $this->assertFalse($notRequired->isWrappedUp());
+
+        $pending = new SuperfoneCall(['wrapup_required_at' => now(), 'wrapup_completed_at' => null, 'wrapup_skip_reason' => null]);
         $this->assertSame('pending', $pending->wrapupStatus());
         $this->assertFalse($pending->isWrappedUp());
 
-        $wrapped = new SuperfoneCall(['wrapup_completed_at' => now(), 'wrapup_skip_reason' => null]);
+        $wrapped = new SuperfoneCall(['wrapup_required_at' => now(), 'wrapup_completed_at' => now(), 'wrapup_skip_reason' => null]);
         $this->assertSame('wrapped', $wrapped->wrapupStatus());
         $this->assertTrue($wrapped->isWrappedUp());
 
-        $notRelevant = new SuperfoneCall(['wrapup_completed_at' => now(), 'wrapup_skip_reason' => 'Wrong number — Caller dialed by mistake.']);
+        $notRelevant = new SuperfoneCall(['wrapup_required_at' => now(), 'wrapup_completed_at' => now(), 'wrapup_skip_reason' => 'Wrong number — Caller dialed by mistake.']);
         $this->assertSame('not_relevant', $notRelevant->wrapupStatus());
         $this->assertTrue($notRelevant->isWrappedUp());
+    }
+
+    public function test_pending_queue_and_alerts_exclude_pre_rollout_calls_without_wrapup_required_at(): void
+    {
+        \Illuminate\Support\Facades\Schema::dropIfExists('superfone_calls');
+        \Illuminate\Support\Facades\Schema::dropIfExists('leads');
+        \Illuminate\Support\Facades\Schema::dropIfExists('bookings');
+        \Illuminate\Support\Facades\Schema::dropIfExists('lead_followups');
+        \Illuminate\Support\Facades\Schema::dropIfExists('providers');
+        \Illuminate\Support\Facades\Schema::dropIfExists('users');
+
+        \Illuminate\Support\Facades\Schema::create('users', function (\Illuminate\Database\Schema\Blueprint $table) {
+            $table->string('id')->primary();
+            $table->string('first_name')->nullable();
+            $table->string('last_name')->nullable();
+            $table->string('phone')->nullable();
+            $table->timestamps();
+            $table->softDeletes();
+        });
+
+        \Illuminate\Support\Facades\Schema::create('providers', function (\Illuminate\Database\Schema\Blueprint $table) {
+            $table->string('id')->primary();
+            $table->string('company_name')->nullable();
+            $table->string('company_phone')->nullable();
+            $table->string('contact_person_name')->nullable();
+            $table->string('contact_person_phone')->nullable();
+            $table->timestamps();
+            $table->softDeletes();
+        });
+
+        \Illuminate\Support\Facades\Schema::create('leads', function (\Illuminate\Database\Schema\Blueprint $table) {
+            $table->id();
+            $table->string('name')->nullable();
+            $table->string('phone_number', 32)->nullable();
+            $table->string('handled_by', 64)->nullable();
+            $table->timestamps();
+            $table->softDeletes();
+        });
+
+        \Illuminate\Support\Facades\Schema::create('bookings', function (\Illuminate\Database\Schema\Blueprint $table) {
+            $table->string('id')->primary();
+            $table->string('readable_id')->nullable();
+            $table->string('booking_status')->nullable();
+            $table->string('assignee_id', 64)->nullable();
+            $table->timestamps();
+            $table->softDeletes();
+        });
+
+        \Illuminate\Support\Facades\Schema::create('lead_followups', function (\Illuminate\Database\Schema\Blueprint $table) {
+            $table->id();
+            $table->text('remarks')->nullable();
+            $table->timestamps();
+        });
+
+        \Illuminate\Support\Facades\Schema::create('superfone_calls', function (\Illuminate\Database\Schema\Blueprint $table) {
+            $table->id();
+            $table->string('customer_phone', 32)->nullable();
+            $table->string('customer_phone_digits', 20)->nullable();
+            $table->string('direction', 16)->nullable();
+            $table->string('disposition', 32)->nullable();
+            $table->string('outcome', 24)->nullable();
+            $table->dateTime('started_at')->nullable();
+            $table->dateTime('ended_at')->nullable();
+            $table->string('employee_user_id', 64)->nullable();
+            $table->unsignedBigInteger('lead_id')->nullable();
+            $table->unsignedBigInteger('lead_followup_id')->nullable();
+            $table->string('booking_id', 64)->nullable();
+            $table->unsignedBigInteger('booking_followup_id')->nullable();
+            $table->boolean('manual_unmatched')->default(false);
+            $table->dateTime('wrapup_required_at')->nullable();
+            $table->dateTime('wrapup_completed_at')->nullable();
+            $table->text('wrapup_remarks')->nullable();
+            $table->string('wrapup_skip_reason', 500)->nullable();
+            $table->text('summary_text')->nullable();
+            $table->json('payloads')->nullable();
+            $table->timestamps();
+            $table->softDeletes();
+        });
+
+        // Pre-rollout call from yesterday (no wrapup_required_at): must NOT enter queue or alerts.
+        SuperfoneCall::query()->create([
+            'customer_phone' => '9876500111',
+            'customer_phone_digits' => '9876500111',
+            'direction' => 'INBOUND',
+            'outcome' => 'answered',
+            'started_at' => now()->subDay(),
+            'ended_at' => now()->subDay()->addMinutes(2),
+            'employee_user_id' => null,
+            'wrapup_required_at' => null,
+            'wrapup_completed_at' => null,
+        ]);
+
+        // Post-rollout call (wrapup_required_at set): MUST enter queue and alerts.
+        $requiredCall = SuperfoneCall::query()->create([
+            'customer_phone' => '9876500222',
+            'customer_phone_digits' => '9876500222',
+            'direction' => 'INBOUND',
+            'outcome' => 'answered',
+            'started_at' => now()->subMinutes(10),
+            'ended_at' => now()->subMinutes(8),
+            'employee_user_id' => null,
+            'wrapup_required_at' => now()->subMinutes(8),
+            'wrapup_completed_at' => null,
+        ]);
+
+        $service = app(CallWrapupService::class);
+        $queue = $service->pendingQueue();
+        $this->assertSame([(int) $requiredCall->id], $queue->pluck('id')->map(fn ($id) => (int) $id)->all());
+
+        $user = new \Modules\UserManagement\Entities\User;
+        $user->id = 'emp-alert-test';
+        $alert = $service->pendingAlertFor($user);
+        $this->assertNotNull($alert);
+        $this->assertSame((int) $requiredCall->id, (int) $alert['call_id']);
+        $this->assertSame(1, (int) $alert['queue_count']);
     }
 
     public function test_snooze_many_snoozes_multiple_calls_for_one_user_only(): void
@@ -670,5 +789,243 @@ class CallWrapupRulesTest extends TestCase
         $legacyEntry = $history->first(fn ($e) => ($e['details']['contact_id'] ?? null) === $legacyContact->id);
         $this->assertNotNull($legacyEntry);
         $this->assertSame('Amina Khan', $legacyEntry['actor']);
+    }
+
+    public function test_finish_call_whatsapp_send_overrides_ai_chat_and_assigns_employee(): void
+    {
+        $messagesTable = config('whatsappmodule.tables.messages', 'whatsapp_messages');
+        $usersTable = config('whatsappmodule.tables.users', 'whatsapp_users');
+
+        \Illuminate\Support\Facades\Schema::dropIfExists($messagesTable);
+        \Illuminate\Support\Facades\Schema::dropIfExists($usersTable);
+        \Illuminate\Support\Facades\Schema::dropIfExists('superfone_calls');
+        \Illuminate\Support\Facades\Schema::dropIfExists('lead_type_histories');
+        \Illuminate\Support\Facades\Schema::dropIfExists('leads');
+        \Illuminate\Support\Facades\Schema::dropIfExists('lead_change_logs');
+        \Illuminate\Support\Facades\Schema::dropIfExists('staff_activity_events');
+        \Illuminate\Support\Facades\Schema::dropIfExists('users');
+
+        \Illuminate\Support\Facades\Schema::create('users', function (\Illuminate\Database\Schema\Blueprint $table) {
+            $table->string('id')->primary();
+            $table->string('first_name')->nullable();
+            $table->string('last_name')->nullable();
+            $table->string('email')->nullable();
+            $table->string('phone')->nullable();
+            $table->timestamps();
+            $table->softDeletes();
+        });
+
+        \Illuminate\Support\Facades\Schema::create('lead_type_histories', function (\Illuminate\Database\Schema\Blueprint $table) {
+            $table->id();
+            $table->unsignedBigInteger('lead_id');
+            $table->string('type', 32);
+            $table->json('data')->nullable();
+            $table->string('created_by', 64)->nullable();
+            $table->timestamps();
+        });
+
+        \Illuminate\Support\Facades\Schema::create($messagesTable, function (\Illuminate\Database\Schema\Blueprint $table) {
+            $table->id();
+            $table->string('channel', 32)->default('whatsapp');
+            $table->string('phone', 64);
+            $table->text('message_text')->nullable();
+            $table->string('direction', 8);
+            $table->string('message_type', 32)->default('TEXT');
+            $table->string('wa_message_id')->nullable();
+            $table->string('reply_to_wa_message_id')->nullable();
+            $table->string('sent_by_id', 64)->nullable();
+            $table->string('sent_by')->nullable();
+            $table->string('status', 32)->nullable();
+            $table->dateTime('status_updated_at')->nullable();
+            $table->dateTime('created_at')->nullable();
+        });
+
+        \Illuminate\Support\Facades\Schema::create($usersTable, function (\Illuminate\Database\Schema\Blueprint $table) {
+            $table->id();
+            $table->string('channel', 32)->default('whatsapp');
+            $table->string('phone', 64);
+            $table->string('name')->nullable();
+            $table->string('handled_by', 64)->nullable();
+            $table->dateTime('human_support_requested_at')->nullable();
+            $table->timestamps();
+        });
+
+        \Illuminate\Support\Facades\Schema::create('superfone_calls', function (\Illuminate\Database\Schema\Blueprint $table) {
+            $table->id();
+            $table->string('customer_phone', 32)->nullable();
+            $table->string('customer_phone_digits', 20)->nullable();
+            $table->string('wrapup_whatsapp_status', 24)->nullable();
+            $table->dateTime('wrapup_whatsapp_sent_at')->nullable();
+            $table->string('wrapup_whatsapp_message_id', 128)->nullable();
+            $table->text('wrapup_whatsapp_body')->nullable();
+            $table->string('wrapup_whatsapp_skip_reason', 500)->nullable();
+            $table->string('wrapup_whatsapp_error', 500)->nullable();
+            $table->timestamps();
+            $table->softDeletes();
+        });
+
+        \Illuminate\Support\Facades\Schema::create('leads', function (\Illuminate\Database\Schema\Blueprint $table) {
+            $table->id();
+            $table->string('name')->nullable();
+            $table->string('phone_number', 32);
+            $table->string('lead_type', 32)->default('customer');
+            $table->string('handled_by', 64)->nullable();
+            $table->dateTime('next_followup_at')->nullable();
+            $table->string('next_followup_reason')->nullable();
+            $table->dateTime('non_responsive_at')->nullable();
+            $table->timestamps();
+            $table->softDeletes();
+        });
+
+        \Illuminate\Support\Facades\Schema::create('lead_change_logs', function (\Illuminate\Database\Schema\Blueprint $table) {
+            $table->id();
+            $table->unsignedBigInteger('lead_id');
+            $table->string('changed_by', 64)->nullable();
+            $table->json('changes')->nullable();
+            $table->timestamps();
+        });
+
+        \Illuminate\Support\Facades\Schema::create('staff_activity_events', function (\Illuminate\Database\Schema\Blueprint $table) {
+            $table->id();
+            $table->string('employee_id', 64);
+            $table->string('actor_id', 64)->nullable();
+            $table->string('event_type', 64);
+            $table->string('subject_type', 64)->nullable();
+            $table->string('subject_id', 128)->nullable();
+            $table->json('meta')->nullable();
+            $table->timestamps();
+        });
+
+        // Existing inbound WhatsApp thread handled by AI (with +91 stored phone key).
+        \Illuminate\Support\Facades\DB::table($messagesTable)->insert([
+            'channel' => 'whatsapp',
+            'phone' => '+919876543210',
+            'message_text' => 'Hello I need AC repair',
+            'direction' => 'IN',
+            'message_type' => 'TEXT',
+            'created_at' => now()->subMinutes(10),
+        ]);
+        \Illuminate\Support\Facades\DB::table($usersTable)->insert([
+            'channel' => 'whatsapp',
+            'phone' => '+919876543210',
+            'name' => 'Bilal',
+            'handled_by' => 'AI',
+            'human_support_requested_at' => now()->subMinutes(5),
+            'created_at' => now()->subMinutes(10),
+            'updated_at' => now()->subMinutes(5),
+        ]);
+
+        $openLead = \Modules\LeadManagement\Entities\Lead::query()->create([
+            'name' => 'Bilal',
+            'phone_number' => '9876543210',
+            'lead_type' => \Modules\LeadManagement\Entities\Lead::TYPE_CUSTOMER,
+            'handled_by' => \Modules\LeadManagement\Entities\Lead::HANDLED_BY_AI,
+        ]);
+
+        $call = SuperfoneCall::query()->create([
+            'customer_phone' => '9876543210',
+            'customer_phone_digits' => '9876543210',
+        ]);
+
+        $employee = new \Modules\UserManagement\Entities\User();
+        $employee->id = 'emp-uuid-finish-1';
+        $employee->first_name = 'Amina';
+        $employee->last_name = 'Khan';
+
+        $cloudMock = \Mockery::mock(\Modules\WhatsAppModule\Services\WhatsAppCloudService::class)->makePartial();
+        $cloudMock->shouldReceive('sendText')
+            ->once()
+            ->andReturn('wamid.text.123');
+        $cloudMock->shouldReceive('sendTemplateMessage')
+            ->once()
+            ->andReturn('wamid.tpl.456');
+
+        $service = new \Modules\LeadManagement\Services\CallWrapupWhatsAppService(
+            $cloudMock,
+            app(\Modules\WhatsAppModule\Services\WhatsAppMessagePersistenceService::class),
+            app(\Modules\WhatsAppModule\Services\WhatsAppGeminiSupportClient::class),
+            app(\Modules\LeadManagement\Services\CallLinkGuardService::class),
+        );
+
+        // 1) Free-text send overrides AI, clears human_support_requested_at, and syncs open lead.
+        $textRes = $service->executePlan($call, $employee, [
+            'action' => 'send_text',
+            'raw_phone' => '9876543210',
+            'graph_to' => '919876543210',
+            'message' => 'Hi Bilal, thanks for speaking with us. Technician will visit tomorrow.',
+        ]);
+
+        $this->assertSame(\Modules\LeadManagement\Services\CallWrapupWhatsAppService::STATUS_SENT, $textRes['status']);
+
+        $waUser = \Illuminate\Support\Facades\DB::table($usersTable)->where('phone', '+919876543210')->first();
+        $this->assertNotNull($waUser);
+        $this->assertSame('emp-uuid-finish-1', $waUser->handled_by);
+        $this->assertNull($waUser->human_support_requested_at);
+        $this->assertSame('emp-uuid-finish-1', $openLead->fresh()->handled_by);
+
+        $event = \Illuminate\Support\Facades\DB::table('staff_activity_events')
+            ->where('employee_id', 'emp-uuid-finish-1')
+            ->where('subject_type', 'whatsapp_thread')
+            ->first();
+        $this->assertNotNull($event);
+        $this->assertSame(\Modules\AdminModule\Entities\StaffActivityEvent::TYPE_WHATSAPP_ASSIGNED_FROM_AI, $event->event_type);
+
+        // 2) Template send for a brand-new thread creates WhatsAppUser assigned to the finishing employee.
+        $call2 = SuperfoneCall::query()->create([
+            'customer_phone' => '9876500001',
+            'customer_phone_digits' => '9876500001',
+        ]);
+        $tplRes = $service->executePlan($call2, $employee, [
+            'action' => 'send_template',
+            'raw_phone' => '9876500001',
+            'graph_to' => '919876500001',
+            'template_name' => 'non_responsive_user',
+            'template_language' => 'en',
+            'template_row' => ['components' => []],
+            'body_plan' => ['positional_count' => 0],
+            'header_text_plan' => ['positional_count' => 0],
+            'body_strings' => [],
+            'header_text_strings' => [],
+            'header_media_url' => null,
+            'header_media_fmt' => null,
+        ]);
+
+        $this->assertSame(\Modules\LeadManagement\Services\CallWrapupWhatsAppService::STATUS_SENT, $tplRes['status']);
+        $waUser2 = \Illuminate\Support\Facades\DB::table($usersTable)->where('phone', '919876500001')->first();
+        $this->assertNotNull($waUser2);
+        $this->assertSame('emp-uuid-finish-1', $waUser2->handled_by);
+
+        // 3) Failed send must NOT override an AI-assigned chat.
+        \Illuminate\Support\Facades\DB::table($usersTable)->insert([
+            'channel' => 'whatsapp',
+            'phone' => '919876500002',
+            'name' => 'Tariq',
+            'handled_by' => 'AI',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        $call3 = SuperfoneCall::query()->create([
+            'customer_phone' => '9876500002',
+            'customer_phone_digits' => '9876500002',
+        ]);
+        $failingCloud = \Mockery::mock(\Modules\WhatsAppModule\Services\WhatsAppCloudService::class)->makePartial();
+        $failingCloud->shouldReceive('sendText')->once()->andReturn(null);
+
+        $failingService = new \Modules\LeadManagement\Services\CallWrapupWhatsAppService(
+            $failingCloud,
+            app(\Modules\WhatsAppModule\Services\WhatsAppMessagePersistenceService::class),
+            app(\Modules\WhatsAppModule\Services\WhatsAppGeminiSupportClient::class),
+            app(\Modules\LeadManagement\Services\CallLinkGuardService::class),
+        );
+        $failRes = $failingService->executePlan($call3, $employee, [
+            'action' => 'send_text',
+            'raw_phone' => '9876500002',
+            'graph_to' => '919876500002',
+            'message' => 'Hi Tariq, we tried calling you regarding your service.',
+        ]);
+
+        $this->assertSame(\Modules\LeadManagement\Services\CallWrapupWhatsAppService::STATUS_FAILED, $failRes['status']);
+        $waUser3 = \Illuminate\Support\Facades\DB::table($usersTable)->where('phone', '919876500002')->first();
+        $this->assertSame('AI', $waUser3->handled_by);
     }
 }
