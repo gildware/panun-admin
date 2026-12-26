@@ -200,22 +200,24 @@
             <div class="calls-actions-stack">
             @if($showingDeleted)
                 <div class="calls-actions-primary">
-                    <button type="button"
-                            class="btn btn-success calls-link-lead-btn"
-                            data-bs-toggle="modal"
-                            data-bs-target="#restoreCallModal"
-                            data-action="{{ route('admin.calls.deleted.restore', $call->id) }}"
-                            data-name="{{ $deleteLabel }}">
-                        {{ translate('Restore') }}
-                    </button>
-                    <button type="button"
-                            class="btn btn-outline-danger calls-link-lead-btn"
-                            data-bs-toggle="modal"
-                            data-bs-target="#forceDeleteCallModal"
-                            data-action="{{ route('admin.calls.deleted.force', $call->id) }}"
-                            data-name="{{ $deleteLabel }}">
-                        {{ translate('Delete_permanently') }}
-                    </button>
+                    <div class="calls-actions-primary-row">
+                        <button type="button"
+                                class="btn btn-success calls-link-lead-btn"
+                                data-bs-toggle="modal"
+                                data-bs-target="#restoreCallModal"
+                                data-action="{{ route('admin.calls.deleted.restore', $call->id) }}"
+                                data-name="{{ $deleteLabel }}">
+                            {{ translate('Restore') }}
+                        </button>
+                        <button type="button"
+                                class="btn btn-outline-danger calls-link-lead-btn"
+                                data-bs-toggle="modal"
+                                data-bs-target="#forceDeleteCallModal"
+                                data-action="{{ route('admin.calls.deleted.force', $call->id) }}"
+                                data-name="{{ $deleteLabel }}">
+                            {{ translate('Delete_permanently') }}
+                        </button>
+                    </div>
                 </div>
                 <div class="calls-actions-icons">
                     <a href="{{ route('admin.calls.show', $call) }}"
@@ -229,10 +231,13 @@
                 </div>
             @else
             @php
-                $hasPrimaryActions = $canWrapCall || $canRevertNotRelevant || $call->lead || $call->booking || $needsCallback;
+                $hasLeadActions = $canWrapCall || $canRevertNotRelevant || $call->lead || $call->booking;
+                $hasPrimaryActions = $hasLeadActions || $needsCallback;
             @endphp
             @if($hasPrimaryActions)
             <div class="calls-actions-primary">
+            @if($hasLeadActions)
+            <div class="calls-actions-primary-row">
             @if($canWrapCall)
                 <button type="button"
                         class="btn btn--primary calls-link-lead-btn calls-wrap-call-btn"
@@ -259,6 +264,8 @@
                     @csrf
                     <button type="submit" class="btn btn--danger calls-unmatch-btn"><span class="calls-card-only material-icons" aria-hidden="true">close</span>{{ translate('Unmatch') }}</button>
                 </form>
+            @endif
+            </div>
             @endif
             @if($needsCallback)
                 <button type="button"

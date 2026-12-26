@@ -110,6 +110,16 @@
         }
         .calls-actions-primary {
             display: inline-flex;
+            flex-direction: column;
+            align-items: flex-start;
+            justify-content: center;
+            gap: 0.2rem;
+            width: max-content;
+            max-width: none;
+        }
+        .calls-actions-primary:empty { display: none; }
+        .calls-actions-primary-row {
+            display: inline-flex;
             flex-direction: row;
             flex-wrap: nowrap;
             align-items: center;
@@ -118,7 +128,7 @@
             width: max-content;
             max-width: none;
         }
-        .calls-actions-primary:empty { display: none; }
+        .calls-actions-primary-row:empty { display: none; }
         .calls-actions-icons {
             display: inline-flex;
             flex-direction: row;
@@ -132,9 +142,11 @@
         }
         .calls-actions-stack > *,
         .calls-actions-primary > *,
+        .calls-actions-primary-row > *,
         .calls-actions-icons > * { flex: 0 0 auto; }
         .calls-actions-stack > form,
-        .calls-actions-primary > form { display: inline-flex; margin: 0; flex: 0 0 auto; }
+        .calls-actions-primary > form,
+        .calls-actions-primary-row > form { display: inline-flex; margin: 0; flex: 0 0 auto; }
         .calls-list-table .calls-link-lead-btn,
         .calls-list-table .calls-unmatch-btn,
         .calls-list-table .calls-new-lead-btn,
@@ -153,6 +165,10 @@
             border-radius: 6px;
             white-space: nowrap;
             box-sizing: border-box;
+        }
+        .calls-list-table .calls-contact-btn {
+            min-height: 22px;
+            padding: 0.1rem 0.35rem;
         }
         .calls-list-table .calls-view-btn,
         .calls-list-table .calls-delete-btn {
@@ -584,6 +600,7 @@
             }
             .calls-list-table .calls-actions-stack,
             .calls-list-table .calls-actions-primary,
+            .calls-list-table .calls-actions-primary-row,
             .calls-list-table .calls-actions-icons { display: contents; }
             .calls-list-table td.calls-actions-cell form { display: flex; margin: 0; min-width: 0; }
             .calls-list-table td.calls-actions-cell .btn {
