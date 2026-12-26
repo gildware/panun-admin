@@ -40,6 +40,7 @@ class AiManagerCatalogRules
             'lead.closed_without_reason' => $this->leadsClosedWithoutReason($ruleKey, $rule),
             'lead.open_but_has_booking' => $this->leadsOpenButHasBooking($ruleKey, $rule),
             'lead.hunting_stale' => $this->leadsHuntingStale($ruleKey, $rule),
+            'lead.customer_not_hunting' => $this->leadsCustomerNotHunting($ruleKey, $rule),
             'lead.provider_already_exists' => $this->providerLeadsAlreadyExist($ruleKey, $rule),
             'lead.provider_completed_no_provider' => $this->providerLeadsCompletedWithoutAccount($ruleKey, $rule),
             'lead.low_quality_closed' => $this->leadsLowQualityClosed($ruleKey, $rule),
@@ -214,6 +215,72 @@ class AiManagerCatalogRules
                 continue;
             }
             $drafts[] = $this->leadDraft($key, $rule, $lead, 'Hunting has been published for more than '.$hours.' hours with no interest.');
+        }
+
+        return $drafts;
+    }
+
+    /**
+     * @param  array<string, mixed>  $rule
+     * @return list<FindingDraft>
+     */
+    private function leadsCustomerNotHunting(string $key, array $rule): array
+    {
+        if (! Schema::hasTable('leads') || ! Schema::hasColumn('leads', 'hunting_status')) {
+            return [];
+        }
+
+        $hours = max(1, (int) ($rule['hours'] ?? 1));
+        $cutoff = now()->subHours($hours);
+        $huntingBoard = app(\Modules\LeadManagement\Services\LeadHuntingBoardService::class);
+        $drafts = [];
+
+        $leads = $this->openLeadQuery()
+            ->where('lead_type', Lead::TYPE_CUSTOMER)
+            ->where(function ($q) {
+                $q->whereNull('hunting_status')
+                    ->orWhere('hunting_status', '')
+                    ->orWhere('hunting_status', Lead::HUNTING_OFF);
+            })
+            ->where('updated_at', '<', $cutoff)
+            ->limit(300)
+            ->get();
+
+        foreach ($leads as $lead) {
+            $data = $this->historyData($lead->id, 'customer');
+            if (! $huntingBoard->isHuntReady($data)) {
+                continue;
+            }
+            if (! $this->blank($data['temporary_provider_id'] ?? null) || ! $this->blank($data['booking_id'] ?? null)) {
+                continue;
+            }
+            if (Schema::hasTable('bookings') && Schema::hasColumn('bookings', 'lead_id')) {
+                $bookingQuery = DB::table('bookings')
+                    ->where('lead_id', $lead->id)
+                    ->whereIn('booking_status', self::ACTIVE_BOOKINGS);
+                if (Schema::hasColumn('bookings', 'deleted_at')) {
+                    $bookingQuery->whereNull('deleted_at');
+                }
+                if ($bookingQuery->exists()) {
+                    continue;
+                }
+            }
+            try {
+                $scheduledAt = Carbon::parse((string) ($data['estimated_service_at'] ?? ''));
+                if ($scheduledAt->lt(now()->subHour())) {
+                    continue;
+                }
+            } catch (\Throwable) {
+                continue;
+            }
+
+            $drafts[] = $this->leadDraft(
+                $key,
+                $rule,
+                $lead,
+                'All job details are complete, but provider hunting is still off after '.$hours.'h with no booking.',
+                'start_hunting'
+            );
         }
 
         return $drafts;

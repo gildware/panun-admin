@@ -46,7 +46,7 @@ class DeletedCallController extends Controller
         }
 
         try {
-            $this->calls->restore($call);
+            $this->calls->restore($call, \Illuminate\Support\Facades\Auth::id() !== null ? (string) \Illuminate\Support\Facades\Auth::id() : null);
         } catch (\Throwable $e) {
             report($e);
             toastr()->error(translate('Call_restore_failed') ?: 'Could not restore this call. Please try again.');

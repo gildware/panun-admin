@@ -3716,13 +3716,24 @@ class EmployeeDashboardService
     }
 
     /**
-     * Calls with no live lead or booking, matching the Calls page "Unmatched" filter.
+     * Calls with no live lead or booking, excluding calls explicitly marked Not relevant / unmatched.
      */
     private function unlinkedCallsQuery()
     {
-        return SuperfoneCall::query()
+        $query = SuperfoneCall::query()
             ->whereDoesntHave('lead')
-            ->whereDoesntHave('booking');
+            ->whereDoesntHave('booking')
+            ->where(function ($w) {
+                $w->whereNull('manual_unmatched')->orWhere('manual_unmatched', 0);
+            });
+
+        if (Schema::hasColumn('superfone_calls', 'wrapup_skip_reason')) {
+            $query->where(function ($w) {
+                $w->whereNull('wrapup_skip_reason')->orWhere('wrapup_skip_reason', '');
+            });
+        }
+
+        return $query;
     }
 
     private function unlinkedCallsUrl(?string $employeeUserId): string

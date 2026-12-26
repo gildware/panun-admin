@@ -4,6 +4,8 @@
 
 @push('css_or_js')
     @include('whatsappmodule::admin.partials.social-inbox-page-surface-css')
+    <link rel="stylesheet" href="{{ asset('assets/whatsapp-module/css/wa-template-picker.css') }}?v={{ @filemtime(public_path('assets/whatsapp-module/css/wa-template-picker.css')) ?: 1 }}"/>
+    <link rel="stylesheet" href="{{ asset('assets/whatsapp-module/css/wa-template-vars-autofill.css') }}?v={{ @filemtime(public_path('assets/whatsapp-module/css/wa-template-vars-autofill.css')) ?: 1 }}"/>
     <style>
         .wa-msg-bubble {
             max-width: 85%;
@@ -213,7 +215,40 @@
             width: 100%;
             box-sizing: border-box;
         }
-        /* WABA template picker when session is closed — Select2 searchable (same pattern as message templates) */
+        /* WABA template picker when session is closed — custom polished composer + Select2 searchable list + modal full preview */
+        .wa-waba-tpl-card {
+            background: #f8fafc;
+            border: 1px solid #e2e8f0;
+            border-radius: 12px;
+            padding: 0.75rem 0.9rem;
+            margin-bottom: 0.5rem;
+            box-shadow: 0 1px 3px rgba(15, 23, 42, 0.05);
+        }
+        .wa-waba-tpl-label {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.35rem;
+            font-size: 0.78rem;
+            font-weight: 700;
+            letter-spacing: 0.02em;
+            text-transform: uppercase;
+            color: #0f3d5e;
+        }
+        .wa-waba-tpl-hint {
+            font-size: 0.74rem;
+            color: #64748b;
+        }
+        .wa-waba-tpl-send-btn {
+            height: 44px;
+            padding-inline: 1.15rem;
+            border-radius: 10px !important;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 0.4rem;
+            font-weight: 600;
+            white-space: nowrap;
+        }
         #wa-waba-template-panel .select2-container {
             min-width: 0;
             width: 100% !important;
@@ -222,22 +257,237 @@
         #wa-waba-template-panel .select2-container--open {
             z-index: 2005;
         }
+        #wa-waba-template-panel .select2-container--default .select2-selection--single {
+            height: 44px !important;
+            border-radius: 10px !important;
+            border: 1.5px solid #cbd5e1 !important;
+            background-color: #ffffff !important;
+            box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+            transition: border-color 0.15s ease, box-shadow 0.15s ease;
+            display: flex;
+            align-items: center;
+        }
+        #wa-waba-template-panel .select2-container--default .select2-selection--single:hover {
+            border-color: #94a3b8 !important;
+        }
+        #wa-waba-template-panel .select2-container--default.select2-container--open .select2-selection--single,
+        #wa-waba-template-panel .select2-container--default.select2-container--focus .select2-selection--single {
+            border-color: #0f3d5e !important;
+            box-shadow: 0 0 0 3px rgba(15, 61, 94, 0.12) !important;
+        }
+        #wa-waba-template-panel .select2-container--default .select2-selection--single .select2-selection__rendered {
+            line-height: 40px !important;
+            padding-left: 0.85rem !important;
+            padding-right: 2.75rem !important;
+            color: #0f172a !important;
+            font-size: 0.88rem;
+            width: 100%;
+        }
+        #wa-waba-template-panel .select2-container--default .select2-selection--single .select2-selection__placeholder {
+            color: #64748b !important;
+            font-weight: 500;
+        }
+        #wa-waba-template-panel .select2-container--default .select2-selection--single .select2-selection__arrow {
+            height: 42px !important;
+            width: 32px !important;
+            right: 4px !important;
+        }
+        #wa-waba-template-panel .select2-container--default .select2-selection--single .select2-selection__clear {
+            height: 42px;
+            line-height: 40px;
+            font-size: 1.15rem;
+            color: #64748b;
+            margin-right: 0.35rem;
+        }
+        .wa-session-tpl-sel-name {
+            font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+            font-weight: 700;
+            color: #0f3d5e;
+            font-size: 0.85rem;
+        }
+        .wa-session-tpl-sel-lang {
+            font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+            font-size: 0.74rem;
+            font-weight: 600;
+            color: #475569;
+            background: rgba(15, 61, 94, 0.08);
+            padding: 0.1rem 0.45rem;
+            border-radius: 999px;
+            margin-left: 0.35rem;
+        }
         body > .select2-container .select2-dropdown.select2-wa-session-tpl-dd {
             z-index: 2010 !important;
-            max-width: min(36rem, calc(100vw - 1rem));
+            width: var(--wa-tpl-dd-w, min(54rem, calc(100vw - 1.5rem))) !important;
+            max-width: min(56rem, calc(100vw - 1.5rem)) !important;
             box-sizing: border-box;
+            border: 1px solid #cbd5e1 !important;
+            border-radius: 12px !important;
+            box-shadow: 0 14px 36px rgba(15, 23, 42, 0.18) !important;
+            overflow: hidden;
+            background: #ffffff;
         }
         .select2-wa-session-tpl-dd .select2-search--dropdown {
-            padding: 0.5rem 0.5rem 0.25rem;
+            padding: 0.65rem 0.75rem;
+            background: #f8fafc;
+            border-bottom: 1px solid #e2e8f0;
         }
         .select2-wa-session-tpl-dd .select2-search__field {
             width: 100% !important;
-            min-height: 2.25rem;
+            min-height: 2.4rem;
+            border-radius: 8px !important;
+            border: 1.5px solid #cbd5e1 !important;
+            background: #ffffff !important;
+            font-size: 0.875rem;
+            padding-inline: 0.75rem !important;
+        }
+        .select2-wa-session-tpl-dd .select2-search__field:focus {
+            outline: none;
+            border-color: #0f3d5e !important;
+            box-shadow: 0 0 0 3px rgba(15, 61, 94, 0.1);
         }
         .select2-wa-session-tpl-dd .select2-results > .select2-results__options {
-            max-height: 12.5rem !important;
+            max-height: min(26rem, 56vh) !important;
             overflow-y: auto !important;
             -webkit-overflow-scrolling: touch;
+        }
+        .select2-wa-session-tpl-dd .select2-results__option {
+            padding: 0.65rem 0.85rem;
+            padding-inline-end: 2.1rem;
+            white-space: normal;
+            background-color: #ffffff;
+            border-bottom: 1px solid #f1f5f9;
+            transition: background-color 0.12s ease;
+        }
+        .select2-wa-session-tpl-dd .select2-results__option:last-child {
+            border-bottom: none;
+        }
+        .select2-wa-session-tpl-dd .wa-session-tpl-title {
+            font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+            font-size: 0.83rem;
+            font-weight: 700;
+            color: #0f3d5e;
+            letter-spacing: 0.01em;
+            word-break: break-word;
+        }
+        .select2-wa-session-tpl-dd .wa-session-tpl-meta {
+            font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+            font-size: 0.7rem;
+            font-weight: 600;
+            color: #475569;
+            background: rgba(15, 61, 94, 0.08);
+            padding: 0.12rem 0.5rem;
+            border-radius: 999px;
+            white-space: nowrap;
+        }
+        .select2-wa-session-tpl-dd .wa-session-tpl-preview {
+            font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+            font-size: 0.82rem;
+            font-weight: 400;
+            color: #475569;
+            line-height: 1.45;
+            margin-top: 0.3rem;
+            display: -webkit-box;
+            -webkit-line-clamp: 2;
+            -webkit-box-orient: vertical;
+            overflow: hidden;
+            word-break: break-word;
+        }
+        .select2-wa-session-tpl-dd .wa-session-tpl-fullview-btn {
+            font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+            font-size: 0.72rem;
+            font-weight: 600;
+            color: #0f3d5e;
+            background: #f1f5f9;
+            border: 1px solid #cbd5e1;
+            border-radius: 6px;
+            padding: 0.18rem 0.55rem;
+            line-height: 1.3;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            gap: 0.25rem;
+            white-space: nowrap;
+            flex-shrink: 0;
+            transition: background-color 0.12s ease, border-color 0.12s ease;
+        }
+        .select2-wa-session-tpl-dd .wa-session-tpl-fullview-btn:hover {
+            background: #e2e8f0;
+            border-color: #94a3b8;
+        }
+        .select2-wa-session-tpl-dd .select2-results__option--highlighted {
+            background-color: var(--bs-primary) !important;
+            color: var(--bs-primary-color, #fff) !important;
+        }
+        .select2-wa-session-tpl-dd .select2-results__option--highlighted .wa-session-tpl-title {
+            color: #ffffff !important;
+        }
+        .select2-wa-session-tpl-dd .select2-results__option--highlighted .wa-session-tpl-meta {
+            color: #e2e8f0 !important;
+            background: rgba(255, 255, 255, 0.16);
+        }
+        .select2-wa-session-tpl-dd .select2-results__option--highlighted .wa-session-tpl-preview {
+            color: #dbeafe !important;
+        }
+        .select2-wa-session-tpl-dd .select2-results__option--highlighted .wa-session-tpl-fullview-btn {
+            color: #ffffff !important;
+            background: rgba(255, 255, 255, 0.15);
+            border-color: rgba(255, 255, 255, 0.35);
+        }
+        .select2-wa-session-tpl-dd .select2-results__option--highlighted .wa-session-tpl-fullview-btn:hover {
+            background: rgba(255, 255, 255, 0.26);
+        }
+        .select2-wa-session-tpl-dd .select2-results__option--highlighted .text-muted {
+            color: inherit !important;
+            opacity: 0.92;
+        }
+        .wa-selected-tpl-preview-box {
+            background: #ffffff;
+            border: 1px solid #e2e8f0;
+            border-left: 3px solid #0f3d5e;
+            border-radius: 8px;
+            padding: 0.55rem 0.75rem;
+            display: flex;
+            align-items: flex-start;
+            justify-content: space-between;
+            gap: 0.75rem;
+        }
+        .wa-selected-tpl-preview-text {
+            font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+            font-size: 0.81rem;
+            color: #334155;
+            line-height: 1.45;
+            display: -webkit-box;
+            -webkit-line-clamp: 2;
+            -webkit-box-orient: vertical;
+            overflow: hidden;
+            word-break: break-word;
+        }
+        .wa-tpl-modal-canvas {
+            background: #efeae2;
+            border-radius: 12px;
+            padding: 1rem 1.1rem;
+        }
+        .wa-tpl-modal-bubble {
+            background: #ffffff;
+            border-radius: 0 12px 12px 12px;
+            padding: 0.95rem 1.1rem;
+            box-shadow: 0 1px 3px rgba(15, 23, 42, 0.1);
+            font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+            font-size: 0.9rem;
+            line-height: 1.55;
+            color: #1e293b;
+            white-space: pre-line;
+            word-break: break-word;
+        }
+        .wa-tpl-var-chip {
+            display: inline-block;
+            font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+            font-size: 0.82em;
+            font-weight: 600;
+            color: #0369a1;
+            background: #e0f2fe;
+            padding: 0.04rem 0.35rem;
+            border-radius: 4px;
         }
     </style>
 @endpush
@@ -512,19 +762,8 @@
                         @can('whatsapp_chat_reply')
                             <div class="border-top pt-3">
                                 <div id="wa-session-window-banner" class="alert alert-warning py-2 px-3 mb-2 d-none small" role="status"></div>
-                                <div id="wa-waba-template-panel" class="border rounded p-2 mb-2 bg-body-secondary d-none">
-                                    <div class="row g-2 align-items-end">
-                                        <div class="col-12 col-md-6">
-                                            <label class="form-label small mb-0" for="wa-waba-template-select">{{ translate('whatsapp_session_window_select_template') }}</label>
-                                            <select id="wa-waba-template-select" class="form-select form-select-sm">
-                                                <option value="">{{ translate('whatsapp_session_window_select_template') }}</option>
-                                            </select>
-                                        </div>
-                                        <div class="col-12 col-md-6 d-flex flex-wrap gap-2 justify-content-md-end align-items-center">
-                                            <button type="button" class="btn btn-sm btn--primary" id="wa-waba-template-send-btn">{{ translate('whatsapp_session_window_send_template') }}</button>
-                                        </div>
-                                    </div>
-                                    <div id="wa-waba-template-params" class="mt-2 row g-2"></div>
+                                <div id="wa-waba-template-panel" class="mb-2 d-none">
+                                    @include('whatsappmodule::admin.conversations._waba_template_picker')
                                 </div>
                                 <div id="wa-reply-session-open-block-chat">
                                 <div id="wa-conv-tpl-wrap-chat" class="mb-2 wa-conv-tpl-row d-none">
@@ -550,6 +789,10 @@
                                                       autocomplete="off"
                                                       placeholder="{{ translate('Type your reply...') }}"></textarea>
                                         </div>
+                                        <button type="button" id="wa-open-template-picker-btn" class="btn wa-tp-open-btn" title="Send an approved Meta template">
+                                            <span class="material-icons" aria-hidden="true">article</span>
+                                            <span class="d-none d-sm-inline">Template</span>
+                                        </button>
                                         <button type="submit" class="btn btn--primary flex-shrink-0">
                                             <span class="material-icons">send</span>
                                             {{ translate('Send') }}
@@ -586,6 +829,32 @@
             </div>
         </div>
         @can('whatsapp_chat_reply')
+            <div class="modal fade" id="wa-waba-template-preview-modal" tabindex="-1" aria-labelledby="wa-tpl-modal-name" aria-hidden="true">
+                <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable" style="max-width: 560px;">
+                    <div class="modal-content border-0 shadow-lg" style="border-radius: 14px; overflow: hidden;">
+                        <div class="modal-header border-bottom bg-light py-3">
+                            <div class="d-flex flex-wrap align-items-center gap-2 min-w-0">
+                                <h5 class="modal-title mb-0 text-break" id="wa-tpl-modal-name" style="font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 0.95rem; font-weight: 700; color: #0f3d5e;"></h5>
+                                <span id="wa-tpl-modal-meta" style="font-size: 0.72rem; font-weight: 600; color: #475569; background: rgba(15, 61, 94, 0.08); padding: 0.14rem 0.55rem; border-radius: 999px;"></span>
+                            </div>
+                            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ translate('close') }}"></button>
+                        </div>
+                        <div class="modal-body p-3">
+                            <div class="wa-tpl-modal-canvas">
+                                <div id="wa-tpl-modal-body-bubble" class="wa-tpl-modal-bubble"></div>
+                            </div>
+                            <div id="wa-tpl-modal-vars-bar" class="mt-3 small text-muted"></div>
+                        </div>
+                        <div class="modal-footer border-top bg-light py-2 d-flex justify-content-between align-items-center">
+                            <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-dismiss="modal">{{ translate('close') }}</button>
+                            <button type="button" class="btn btn-sm btn--primary d-inline-flex align-items-center gap-1" id="wa-tpl-modal-use-btn">
+                                <span class="material-icons" style="font-size: 16px;">check_circle</span>
+                                <span>Use this template</span>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
             <div class="modal fade" id="wa-forward-modal" tabindex="-1" aria-hidden="true">
                 <div class="modal-dialog modal-dialog-scrollable">
                     <div class="modal-content">
@@ -629,6 +898,8 @@
 @endphp
 
 @push('script')
+    <script src="{{ asset('assets/whatsapp-module/js/wa-template-vars-autofill.js') }}?v={{ @filemtime(public_path('assets/whatsapp-module/js/wa-template-vars-autofill.js')) ?: 1 }}"></script>
+    <script src="{{ asset('assets/whatsapp-module/js/wa-template-picker.js') }}?v={{ @filemtime(public_path('assets/whatsapp-module/js/wa-template-picker.js')) ?: 1 }}"></script>
     <script>
         (function () {
             var cm = document.querySelector('.wa-chat-standalone-messages');
@@ -793,6 +1064,12 @@
             }
 
             function waResolveWabaTemplateForSend(sel) {
+                if (window.WaInboxTemplatePicker) {
+                    var picked = window.WaInboxTemplatePicker.getSelected();
+                    if (picked) {
+                        return picked;
+                    }
+                }
                 var candidates = [];
                 function pushCandidate(name, lang) {
                     name = String(name || '').trim();
@@ -849,6 +1126,119 @@
                 }
             }
 
+            function waRenderTemplateBubbleText(container, text) {
+                container.textContent = '';
+                var re = new RegExp('(\\u007B\\u007B[^\\u007D]+\\u007D\\u007D)', 'g');
+                var parts = String(text || '').split(re);
+                parts.forEach(function (part) {
+                    if (!part) {
+                        return;
+                    }
+                    if (part.indexOf('\u007B\u007B') === 0 && part.slice(-2) === '\u007D\u007D') {
+                        var chip = document.createElement('span');
+                        chip.className = 'wa-tpl-var-chip';
+                        chip.textContent = part;
+                        container.appendChild(chip);
+                    } else {
+                        container.appendChild(document.createTextNode(part));
+                    }
+                });
+            }
+
+            function waOpenWabaTemplatePreviewModal(tplValue, fallbackMeta) {
+                var modalEl = document.getElementById('wa-waba-template-preview-modal');
+                if (!modalEl) {
+                    return;
+                }
+                var sel = document.getElementById('wa-waba-template-select');
+                if (sel && typeof jQuery !== 'undefined' && jQuery.fn && jQuery.fn.select2 && jQuery(sel).data('select2')) {
+                    try {
+                        jQuery(sel).select2('close');
+                    } catch (e) { /* ignore */ }
+                }
+                var parsed = waParseTemplateRaw(tplValue);
+                var tpl = waFindWabaTemplate(parsed.name, parsed.lang);
+                var name = (tpl && tpl.name) || (fallbackMeta && fallbackMeta.name) || parsed.name || '';
+                var lang = (tpl && tpl.language) || (fallbackMeta && fallbackMeta.lang) || parsed.lang || '';
+                var cat = (tpl && tpl.category) || (fallbackMeta && fallbackMeta.cat) || '';
+                var fullText = (tpl && (tpl.preview || tpl.body_text)) || (fallbackMeta && fallbackMeta.previewFull) || '';
+                fullText = String(fullText || '').trim();
+
+                var nameEl = document.getElementById('wa-tpl-modal-name');
+                var metaEl = document.getElementById('wa-tpl-modal-meta');
+                var bubbleEl = document.getElementById('wa-tpl-modal-body-bubble');
+                var varsEl = document.getElementById('wa-tpl-modal-vars-bar');
+                var useBtn = document.getElementById('wa-tpl-modal-use-btn');
+
+                if (nameEl) {
+                    nameEl.textContent = name;
+                }
+                if (metaEl) {
+                    var metaStr = [lang, cat].filter(Boolean).join(' · ');
+                    metaEl.textContent = metaStr;
+                    metaEl.classList.toggle('d-none', !metaStr);
+                }
+                if (bubbleEl) {
+                    waRenderTemplateBubbleText(bubbleEl, fullText || '(No message preview available)');
+                }
+                if (varsEl) {
+                    var varNames = [];
+                    if (tpl) {
+                        var htc = parseInt(tpl.header_text_placeholder_count, 10) || 0;
+                        if (htc === 0 && tpl.header_named_param_names && tpl.header_named_param_names.length) {
+                            htc = tpl.header_named_param_names.length;
+                        }
+                        for (var hi = 1; hi <= htc; hi++) {
+                            var hv = (tpl.header_text_parameter_format === 'named' && tpl.header_named_param_names && tpl.header_named_param_names[hi - 1])
+                                ? waMetaTplVarBraces(tpl.header_named_param_names[hi - 1])
+                                : waMetaTplVarBraces(hi);
+                            varNames.push(hv);
+                        }
+                        var bpc = parseInt(tpl.body_placeholder_count, 10) || 0;
+                        if (bpc === 0 && tpl.body_named_param_names && tpl.body_named_param_names.length) {
+                            bpc = tpl.body_named_param_names.length;
+                        }
+                        for (var bi = 1; bi <= bpc; bi++) {
+                            var bv = (tpl.body_parameter_format === 'named' && tpl.body_named_param_names && tpl.body_named_param_names[bi - 1])
+                                ? waMetaTplVarBraces(tpl.body_named_param_names[bi - 1])
+                                : waMetaTplVarBraces(bi);
+                            varNames.push(bv);
+                        }
+                        if (tpl.header_media_format) {
+                            varNames.unshift('[' + tpl.header_media_format + ' header]');
+                        }
+                    }
+                    if (varNames.length) {
+                        varsEl.textContent = 'Variables (' + varNames.length + '): ' + varNames.join(', ');
+                    } else {
+                        varsEl.textContent = 'No variables required';
+                    }
+                }
+                if (useBtn) {
+                    useBtn.setAttribute('data-wa-tpl-value', tplValue || '');
+                    useBtn.onclick = function () {
+                        var val = useBtn.getAttribute('data-wa-tpl-value') || '';
+                        if (sel && val) {
+                            if (typeof jQuery !== 'undefined' && jQuery.fn && jQuery.fn.select2 && jQuery(sel).data('select2')) {
+                                jQuery(sel).val(val).trigger('change');
+                            } else {
+                                sel.value = val;
+                                waRebuildWabaTemplateFields();
+                            }
+                        }
+                        if (window.bootstrap && bootstrap.Modal) {
+                            var inst = bootstrap.Modal.getInstance(modalEl);
+                            if (inst) {
+                                inst.hide();
+                            }
+                        }
+                    };
+                }
+                if (window.bootstrap && bootstrap.Modal) {
+                    bootstrap.Modal.getOrCreateInstance(modalEl).show();
+                }
+            }
+
             function waInitWabaTemplateSelect2() {
                 var sel = document.getElementById('wa-waba-template-select');
                 if (!sel || typeof jQuery === 'undefined' || !jQuery.fn || !jQuery.fn.select2) {
@@ -860,28 +1250,35 @@
                     width: '100%',
                     dropdownParent: jQuery('body'),
                     dropdownCssClass: 'select2-wa-session-tpl-dd',
+                    placeholder: strSelectTpl,
+                    allowClear: true,
                     minimumResultsForSearch: 0,
                     matcher: function (params, data) {
                         if (jQuery.trim(params.term) === '') {
                             return data;
                         }
                         if (!data.id) {
-                            return data;
+                            return null;
                         }
-                        var term = params.term.toLowerCase();
+                        var tokens = params.term.toLowerCase().trim().split(/\s+/).filter(Boolean);
                         var txt = String(data.text || '').toLowerCase();
                         var name = '';
                         var lang = '';
                         var cat = '';
+                        var preview = '';
                         if (data.element) {
                             name = String(data.element.getAttribute('data-wa-tpl-name') || '').toLowerCase();
                             lang = String(data.element.getAttribute('data-wa-tpl-language') || '').toLowerCase();
                             cat = String(data.element.getAttribute('data-wa-tpl-category') || '').toLowerCase();
+                            preview = String(data.element.getAttribute('data-wa-tpl-preview') || '').toLowerCase();
                         }
-                        if (txt.indexOf(term) > -1 || name.indexOf(term) > -1 || lang.indexOf(term) > -1 || cat.indexOf(term) > -1) {
-                            return data;
+                        var haystack = [txt, name, lang, cat, preview].join(' ');
+                        for (var i = 0; i < tokens.length; i++) {
+                            if (haystack.indexOf(tokens[i]) === -1) {
+                                return null;
+                            }
                         }
-                        return null;
+                        return data;
                     },
                     templateResult: function (state) {
                         if (!state.id) {
@@ -891,11 +1288,38 @@
                         var name = el ? String(el.getAttribute('data-wa-tpl-name') || '').trim() : '';
                         var lang = el ? String(el.getAttribute('data-wa-tpl-language') || '').trim() : '';
                         var cat = el ? String(el.getAttribute('data-wa-tpl-category') || '').trim() : '';
+                        var preview = el ? String(el.getAttribute('data-wa-tpl-preview') || '').trim() : '';
+                        var previewFull = el ? String(el.getAttribute('data-wa-tpl-preview-full') || preview).trim() : preview;
                         var line2 = [lang, cat].filter(function (x) { return x; }).join(' · ');
-                        var $wrap = jQuery('<div class="wa-session-tpl-opt py-1"></div>');
-                        $wrap.append(jQuery('<div class="fw-semibold small text-break"></div>').text(name || state.text));
+                        var $wrap = jQuery('<div class="wa-session-tpl-opt"></div>');
+                        var $head = jQuery('<div class="d-flex align-items-center justify-content-between gap-2"></div>');
+                        var $left = jQuery('<div class="d-flex flex-wrap align-items-center gap-2 min-w-0"></div>');
+                        $left.append(jQuery('<span class="wa-session-tpl-title"></span>').text(name || state.text));
                         if (line2) {
-                            $wrap.append(jQuery('<div class="text-muted" style="font-size:0.78rem;"></div>').text(line2));
+                            $left.append(jQuery('<span class="wa-session-tpl-meta flex-shrink-0"></span>').text(line2));
+                        }
+                        $head.append($left);
+                        if (previewFull) {
+                            var $btn = jQuery('<button type="button" class="wa-session-tpl-fullview-btn"><span class="material-icons" style="font-size:14px;">visibility</span><span>Full view</span></button>');
+                            $btn.on('mousedown mouseup', function (e) {
+                                e.preventDefault();
+                                e.stopPropagation();
+                            });
+                            $btn.on('click', function (e) {
+                                e.preventDefault();
+                                e.stopPropagation();
+                                waOpenWabaTemplatePreviewModal(state.id, {
+                                    name: name,
+                                    lang: lang,
+                                    cat: cat,
+                                    previewFull: previewFull,
+                                });
+                            });
+                            $head.append($btn);
+                        }
+                        $wrap.append($head);
+                        if (preview) {
+                            $wrap.append(jQuery('<div class="wa-session-tpl-preview"></div>').text(preview));
                         }
                         return $wrap;
                     },
@@ -907,11 +1331,34 @@
                         var name = el ? String(el.getAttribute('data-wa-tpl-name') || '').trim() : '';
                         var lang = el ? String(el.getAttribute('data-wa-tpl-language') || '').trim() : '';
                         if (name && lang) {
-                            return name + ' (' + lang + ')';
+                            var $selWrap = jQuery('<span class="d-inline-flex align-items-center"></span>');
+                            $selWrap.append(jQuery('<span class="wa-session-tpl-sel-name"></span>').text(name));
+                            $selWrap.append(document.createTextNode(' '));
+                            $selWrap.append(jQuery('<span class="wa-session-tpl-sel-lang"></span>').text('(' + lang + ')'));
+                            return $selWrap;
                         }
                         return name || state.text;
                     },
                 });
+                $s.off('select2:open.waWabaTplDd')
+                    .on('select2:open.waWabaTplDd', function () {
+                        requestAnimationFrame(function () {
+                            var $dd = jQuery('body > .select2-container--open .select2-dropdown.select2-wa-session-tpl-dd');
+                            if ($dd.length) {
+                                var panelEl = document.getElementById('wa-waba-template-panel');
+                                var ddRect = $dd[0].getBoundingClientRect();
+                                var panelW = panelEl ? panelEl.getBoundingClientRect().width : 0;
+                                var maxW = Math.max(280, window.innerWidth - ddRect.left - 16);
+                                var targetW = Math.min(Math.max(panelW, ddRect.width, 720), 900, maxW);
+                                $dd[0].style.setProperty('--wa-tpl-dd-w', Math.round(targetW) + 'px');
+                            }
+                            var $search = $dd.find('.select2-search--dropdown .select2-search__field');
+                            if ($search.length) {
+                                $search.attr('placeholder', 'Search by template name or message...');
+                                $search.trigger('focus');
+                            }
+                        });
+                    });
             }
 
             function waMetaTplVarBraces(inner) {
@@ -939,10 +1386,30 @@
                 }
                 var pv = (tpl.preview || tpl.body_text || '').trim();
                 if (pv) {
-                    var hint = document.createElement('div');
-                    hint.className = 'col-12 small text-muted mb-2';
-                    hint.textContent = pv;
-                    host.appendChild(hint);
+                    var hintCol = document.createElement('div');
+                    hintCol.className = 'col-12 mb-1';
+                    var hintBox = document.createElement('div');
+                    hintBox.className = 'wa-selected-tpl-preview-box';
+                    var hintText = document.createElement('div');
+                    hintText.className = 'wa-selected-tpl-preview-text';
+                    hintText.textContent = pv.replace(/\s+/g, ' ').trim();
+                    var hintBtn = document.createElement('button');
+                    hintBtn.type = 'button';
+                    hintBtn.className = 'btn btn-sm btn-outline-secondary py-0 px-2 d-inline-flex align-items-center gap-1 flex-shrink-0';
+                    hintBtn.style.fontSize = '0.75rem';
+                    hintBtn.innerHTML = '<span class="material-icons" style="font-size:14px;">visibility</span><span>Full view</span>';
+                    hintBtn.addEventListener('click', function () {
+                        waOpenWabaTemplatePreviewModal(waTemplateSelectValue(tpl), {
+                            name: tpl.name || '',
+                            lang: tpl.language || '',
+                            cat: tpl.category || '',
+                            previewFull: pv,
+                        });
+                    });
+                    hintBox.appendChild(hintText);
+                    hintBox.appendChild(hintBtn);
+                    hintCol.appendChild(hintBox);
+                    host.appendChild(hintCol);
                 }
                 var htc = parseInt(tpl.header_text_placeholder_count, 10) || 0;
                 var bpc = parseInt(tpl.body_placeholder_count, 10) || 0;
@@ -1020,14 +1487,14 @@
             }
 
             function waClearWabaTemplateComposer() {
+                if (window.WaInboxTemplatePicker) {
+                    window.WaInboxTemplatePicker.clear();
+                    return;
+                }
                 var sel = document.getElementById('wa-waba-template-select');
                 if (sel) {
                     waRememberActiveWabaTemplate(sel, null);
-                    if (typeof jQuery !== 'undefined' && jQuery(sel).data('select2')) {
-                        jQuery(sel).val('').trigger('change');
-                    } else {
-                        sel.value = '';
-                    }
+                    sel.value = '';
                 }
                 waRebuildWabaTemplateFields();
             }
@@ -1037,12 +1504,19 @@
                 if (!sel || !wabaTemplatesUrl) {
                     return;
                 }
-                if (waWabaTemplatesList !== null || waWabaTemplatesLoading) {
+                if (waWabaTemplatesList !== null) {
+                    if (window.WaInboxTemplatePicker) {
+                        window.WaInboxTemplatePicker.setTemplates(waWabaTemplatesList);
+                    }
+                    return;
+                }
+                if (waWabaTemplatesLoading) {
                     return;
                 }
                 waWabaTemplatesLoading = true;
-                waDestroyWabaTemplateSelect2();
-                sel.innerHTML = '<option value="">…</option>';
+                if (window.WaInboxTemplatePicker) {
+                    window.WaInboxTemplatePicker.setLoading('Loading approved Meta templates…');
+                }
                 fetch(wabaTemplatesUrl, {
                     headers: { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
                 })
@@ -1056,23 +1530,15 @@
                             if (typeof toastr !== 'undefined') {
                                 toastr.error(strTplLoadFailed);
                             }
-                            sel.innerHTML = '<option value="">' + escapeHtml(strTplLoadFailed) + '</option>';
-                            waInitWabaTemplateSelect2();
+                            if (window.WaInboxTemplatePicker) {
+                                window.WaInboxTemplatePicker.setError(strTplLoadFailed);
+                            }
                             return;
                         }
                         waWabaTemplatesList = data.templates || [];
-                        sel.innerHTML = '<option value="">' + escapeHtml(strSelectTpl) + '</option>';
-                        waWabaTemplatesList.forEach(function (t) {
-                            var opt = document.createElement('option');
-                            opt.value = waTemplateSelectValue(t);
-                            opt.textContent = (t.name || '') + ' · ' + (t.language || '') + (t.category ? ' (' + t.category + ')' : '');
-                            opt.setAttribute('data-n', String(t.body_placeholder_count != null ? t.body_placeholder_count : 0));
-                            opt.setAttribute('data-wa-tpl-name', t.name || '');
-                            opt.setAttribute('data-wa-tpl-language', t.language || '');
-                            opt.setAttribute('data-wa-tpl-category', t.category || '');
-                            sel.appendChild(opt);
-                        });
-                        waInitWabaTemplateSelect2();
+                        if (window.WaInboxTemplatePicker) {
+                            window.WaInboxTemplatePicker.setTemplates(waWabaTemplatesList);
+                        }
                     })
                     .catch(function () {
                         waWabaTemplatesLoading = false;
@@ -1080,10 +1546,8 @@
                         if (typeof toastr !== 'undefined') {
                             toastr.error(strTplLoadFailed);
                         }
-                        if (sel) {
-                            waDestroyWabaTemplateSelect2();
-                            sel.innerHTML = '<option value="">' + escapeHtml(strTplLoadFailed) + '</option>';
-                            waInitWabaTemplateSelect2();
+                        if (window.WaInboxTemplatePicker) {
+                            window.WaInboxTemplatePicker.setError(strTplLoadFailed);
                         }
                     });
             }
@@ -1101,11 +1565,27 @@
                 var openBlock = document.getElementById('wa-reply-session-open-block-chat');
                 var attLabel = document.querySelector('label[for="wa-attachment-input"]');
                 var subBtn = document.querySelector('#wa-chat-standalone-reply-form button[type="submit"]');
+                if (window.WaInboxTemplatePicker) {
+                    window.WaInboxTemplatePicker.init({
+                        onBackToText: function () {
+                            if (!waSessionWindowOpen) return;
+                            if (panel) panel.classList.add('d-none');
+                            if (openBlock) openBlock.classList.remove('d-none');
+                            if (convWrap) convWrap.classList.remove('d-none');
+                        }
+                    });
+                    window.WaInboxTemplatePicker.setContext({
+                        sessionOpen: open,
+                        phone: String(chatPhone || '').trim(),
+                        contactName: String(waCustomerName || '').trim()
+                    });
+                }
                 if (open) {
+                    var manualTplOpen = !!(window.WaInboxTemplatePicker && window.WaInboxTemplatePicker.isManualOpen());
                     if (banner) banner.classList.add('d-none');
-                    if (panel) panel.classList.add('d-none');
-                    if (openBlock) openBlock.classList.remove('d-none');
-                    if (convWrap) convWrap.classList.remove('d-none');
+                    if (panel) panel.classList.toggle('d-none', !manualTplOpen);
+                    if (openBlock) openBlock.classList.toggle('d-none', manualTplOpen);
+                    if (convWrap) convWrap.classList.toggle('d-none', manualTplOpen);
                     if (ta) {
                         ta.disabled = false;
                         ta.removeAttribute('placeholder');
@@ -1113,7 +1593,13 @@
                     }
                     if (attLabel) attLabel.classList.remove('opacity-50', 'pe-none');
                     if (subBtn) subBtn.disabled = false;
+                    if (manualTplOpen) {
+                        waLoadWabaTemplatesIfNeeded();
+                    }
                 } else {
+                    if (window.WaInboxTemplatePicker) {
+                        window.WaInboxTemplatePicker.setManualOpen(false);
+                    }
                     if (banner) {
                         banner.textContent = strSessionBanner;
                         banner.classList.remove('d-none');
@@ -1704,6 +2190,26 @@
             (function waBindWabaTemplateComposerChat() {
                 var waTplSel = document.getElementById('wa-waba-template-select');
                 var waTplSend = document.getElementById('wa-waba-template-send-btn');
+                var waOpenTplBtn = document.getElementById('wa-open-template-picker-btn');
+                if (waOpenTplBtn) {
+                    waOpenTplBtn.addEventListener('click', function () {
+                        var panel = document.getElementById('wa-waba-template-panel');
+                        var openBlock = document.getElementById('wa-reply-session-open-block-chat');
+                        var convWrap = document.getElementById('wa-conv-tpl-wrap-chat');
+                        if (window.WaInboxTemplatePicker) {
+                            window.WaInboxTemplatePicker.setManualOpen(true);
+                            window.WaInboxTemplatePicker.setContext({
+                                sessionOpen: waSessionWindowOpen,
+                                phone: String(chatPhone || '').trim(),
+                                contactName: String(waCustomerName || '').trim()
+                            });
+                        }
+                        if (panel) panel.classList.remove('d-none');
+                        if (openBlock) openBlock.classList.add('d-none');
+                        if (convWrap) convWrap.classList.add('d-none');
+                        waLoadWabaTemplatesIfNeeded();
+                    });
+                }
                 if (waTplSel) {
                     if (waTplSel._waTplChangeHandler) {
                         waTplSel.removeEventListener('change', waTplSel._waTplChangeHandler);

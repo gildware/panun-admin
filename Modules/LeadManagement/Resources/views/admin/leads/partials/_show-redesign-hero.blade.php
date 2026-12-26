@@ -309,15 +309,20 @@
                         {{ translate('Unpublish_from_board') }}
                     </button>
                 </div>
-            @else
+            @elseif($huntingIsReady)
                 <form method="POST" action="{{ route('admin.lead.hunting.start', $lead->id) }}" class="m-0" id="lead-hunting-start-form">
                     @csrf
                     @if(!empty($inModal))<input type="hidden" name="in_modal" value="1">@endif
-                    <button type="submit" class="ld-btn ld-btn-hunt" @if(!$huntingIsReady) disabled @endif>
+                    <button type="submit" class="ld-btn ld-btn-hunt" data-ai-focus="start_hunting">
                         <span class="material-icons">travel_explore</span>
                         {{ translate('Start_provider_hunting') }}
                     </button>
                 </form>
+            @else
+                <button type="button" class="ld-btn ld-btn-hunt" data-bs-toggle="modal" data-bs-target="#leadCustomerModal">
+                    <span class="material-icons">edit</span>
+                    {{ translate('Fill_missing_details') }}
+                </button>
             @endif
         @endcan
     </div>

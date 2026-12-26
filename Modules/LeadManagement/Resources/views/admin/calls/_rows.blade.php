@@ -12,6 +12,7 @@
         $canWrapCall = ! $showingDeleted
             && ! $isWrapped
             && (is_super_admin() || $call->employee_user_id === null || (string) $call->employee_user_id === $currentUserId);
+        $canRevertNotRelevant = ! $showingDeleted && $wrapupStatus === 'not_relevant';
         $wrapupTooltip = match ($wrapupStatus) {
             'not_relevant' => trim((string) ($call->wrapup_skip_reason ?: translate('Not_relevant'))),
             'wrapped' => trim((string) ($call->wrapup_remarks ?: translate('Wrapped'))),
@@ -96,9 +97,19 @@
                         {{ translate('Needs_callback') }}
                     </span>
                 @elseif($contactMark)
-                    <span class="call-pill call-pill--contact-{{ $contactMark->channel }}">
+                    @php
+                        $contactActor = $contactMark->actorName();
+                        $contactWhen = $contactMark->formattedContactedAt();
+                        $contactTooltip = implode(' · ', array_filter([
+                            $contactMark->channelLabel(),
+                            $contactActor !== '' ? translate('By').': '.$contactActor : null,
+                            $contactWhen !== '' ? $contactWhen : null,
+                            filled($contactMark->remarks) ? trim((string) $contactMark->remarks) : null,
+                        ]));
+                    @endphp
+                    <span class="call-pill call-pill--contact-{{ $contactMark->channel }}" title="{{ $contactTooltip }}">
                         <span class="material-icons">{{ $contactMark->channelIcon() }}</span>
-                        {{ $contactMark->channelLabel() }}
+                        {{ $contactMark->channelLabel() }}@if($contactActor !== '') · {{ $contactActor }}@endif
                     </span>
                 @endif
             </span>
@@ -206,17 +217,6 @@
                     </button>
                 </div>
             @else
-            @if($needsCallback)
-                <button type="button"
-                        class="btn btn-outline-danger calls-contact-btn"
-                        data-bs-toggle="modal"
-                        data-bs-target="#call-contact-modal"
-                        data-contact-action="{{ route('admin.calls.contact', $call) }}"
-                        data-contact-phone="{{ $call->customer_phone }}">
-                    <span class="calls-card-only material-icons" aria-hidden="true">check</span>
-                    {{ translate('Mark_contacted') }}
-                </button>
-            @endif
             <div class="calls-actions-primary">
             @if($canWrapCall)
                 <button type="button"
@@ -227,11 +227,34 @@
                     {{ translate('Wrap_call') }}
                 </button>
             @endif
+            @if($canRevertNotRelevant)
+                <button type="button"
+                        class="btn btn-outline-secondary calls-revert-wrapup-btn"
+                        data-bs-toggle="modal"
+                        data-bs-target="#call-revert-wrapup-modal"
+                        data-revert-url="{{ route('admin.calls.wrap-up.revert', $call) }}"
+                        data-revert-label="{{ $deleteLabel }} · {{ $call->formatIst('started_at') }}"
+                        data-revert-skip-reason="{{ trim((string) ($call->wrapup_skip_reason ?: '')) }}">
+                    <span class="calls-card-only material-icons" aria-hidden="true">undo</span>
+                    {{ translate('Revert') }}
+                </button>
+            @endif
             @if($call->lead || $call->booking)
                 <form method="post" action="{{ route('admin.calls.unmatch', $call) }}" onsubmit="return confirm(@json(translate('Unmatch_this_call')));">
                     @csrf
                     <button type="submit" class="btn btn--danger calls-unmatch-btn"><span class="calls-card-only material-icons" aria-hidden="true">close</span>{{ translate('Unmatch') }}</button>
                 </form>
+            @endif
+            @if($needsCallback)
+                <button type="button"
+                        class="btn btn-outline-danger calls-contact-btn"
+                        data-bs-toggle="modal"
+                        data-bs-target="#call-contact-modal"
+                        data-contact-action="{{ route('admin.calls.contact', $call) }}"
+                        data-contact-phone="{{ $call->customer_phone }}">
+                    <span class="calls-card-only material-icons" aria-hidden="true">check</span>
+                    {{ translate('Mark_contacted') }}
+                </button>
             @endif
             @if(is_super_admin())
                 <button type="button"
@@ -246,7 +269,7 @@
                     <span class="calls-card-only">{{ translate('Delete') }}</span>
                 </button>
             @endif
-            @if(!$canWrapCall && !$call->lead && !$call->booking && !is_super_admin() && !$needsCallback)
+            @if(!$canWrapCall && !$canRevertNotRelevant && !$call->lead && !$call->booking && !is_super_admin() && !$needsCallback)
                 <span class="text-muted calls-desktop-only">—</span>
             @endif
             </div>

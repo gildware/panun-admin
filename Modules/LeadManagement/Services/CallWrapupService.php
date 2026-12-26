@@ -30,6 +30,28 @@ class CallWrapupService
 
     public const SNOOZE_MINUTES = 15;
 
+    public const SKIP_DETAILS_MIN = 8;
+
+    public const SKIP_DETAILS_MIN_CONFIRM = 20;
+
+    public const SKIP_BLOCK_ANSWERED_SECONDS = 30;
+
+    public const SKIP_CONFIRM_ANSWERED_SECONDS = 45;
+
+    public const SKIP_AUDIT_HIGH_24H_COUNT = 3;
+
+    public const SKIP_AUDIT_HIGH_7D_RATE_PCT = 25;
+
+    public const SKIP_AUDIT_HIGH_7D_MIN_SKIPS = 3;
+
+    public const SKIP_AUDIT_HIGH_7D_MIN_WRAPPED = 8;
+
+    /** @var list<string> */
+    public const SKIP_DISALLOWED_KNOWN_PARTY_REASONS = [
+        'Wrong number',
+        'Spam / telemarketing',
+    ];
+
     /** @var list<string> */
     public const NOT_RELEVANT_REASONS = [
         'Wrong number',
@@ -40,15 +62,34 @@ class CallWrapupService
         'Other',
     ];
 
-    public static function buildSkipReason(?string $category, ?string $details, ?string $fallbackReason = null): string
-    {
+    /**
+     * @param  list<string>  $disallowedCategories
+     */
+    public static function buildSkipReason(
+        ?string $category,
+        ?string $details,
+        ?string $fallbackReason = null,
+        int $minDetails = self::SKIP_DETAILS_MIN,
+        array $disallowedCategories = [],
+    ): string {
         $category = trim((string) $category);
         $details = trim((string) $details);
         $fallback = trim((string) $fallbackReason);
+        $minDetails = max(self::SKIP_DETAILS_MIN, $minDetails);
 
         if ($category !== '') {
-            if (mb_strlen($details) < 8) {
-                throw new \InvalidArgumentException(translate('Say_why_this_call_is_not_relevant'));
+            if ($disallowedCategories !== [] && in_array($category, $disallowedCategories, true)) {
+                throw new \InvalidArgumentException(
+                    '"'.$category.'" cannot be used when this phone already matches a known customer, provider, or open record.'
+                );
+            }
+
+            if (mb_strlen($details) < $minDetails) {
+                throw new \InvalidArgumentException(
+                    $minDetails > self::SKIP_DETAILS_MIN
+                        ? 'Explain why this call is not relevant in at least '.$minDetails.' characters.'
+                        : translate('Say_why_this_call_is_not_relevant')
+                );
             }
 
             if ($category === 'Other') {
@@ -58,11 +99,210 @@ class CallWrapupService
             return $category.' — '.$details;
         }
 
-        if (mb_strlen($fallback) < 8) {
-            throw new \InvalidArgumentException(translate('Say_why_this_call_is_not_relevant'));
+        if (mb_strlen($fallback) < $minDetails) {
+            throw new \InvalidArgumentException(
+                $minDetails > self::SKIP_DETAILS_MIN
+                    ? 'Explain why this call is not relevant in at least '.$minDetails.' characters.'
+                    : translate('Say_why_this_call_is_not_relevant')
+            );
         }
 
         return $fallback;
+    }
+
+    /**
+     * Pure decision matrix for guarding "Not relevant" wrap-up skips (safe for unit tests without DB).
+     *
+     * @param  array{
+     *     caller_kind?: 'provider'|'customer'|'unknown',
+     *     caller_label?: string,
+     *     has_open_lead?: bool,
+     *     open_lead_label?: ?string,
+     *     has_open_booking?: bool,
+     *     open_booking_label?: ?string,
+     *     is_linked?: bool,
+     *     outcome?: ?string,
+     *     duration_seconds?: ?int,
+     *     is_super_admin?: bool,
+     * }  $facts
+     * @return array{
+     *     status: 'direct'|'confirm'|'blocked',
+     *     block_reason: ?string,
+     *     warnings: list<string>,
+     *     min_details: int,
+     *     disallowed_categories: list<string>,
+     *     requires_confirm: bool,
+     *     audit_flag: bool,
+     *     audit_reasons: list<string>,
+     * }
+     */
+    public static function evaluateNotRelevantDecision(array $facts): array
+    {
+        $callerKind = (string) ($facts['caller_kind'] ?? CallLinkGuardService::CALLER_UNKNOWN);
+        $callerLabel = trim((string) ($facts['caller_label'] ?? ''));
+        $hasOpenLead = ! empty($facts['has_open_lead']);
+        $openLeadLabel = trim((string) ($facts['open_lead_label'] ?? ''));
+        $hasOpenBooking = ! empty($facts['has_open_booking']);
+        $openBookingLabel = trim((string) ($facts['open_booking_label'] ?? ''));
+        $hasOpenRecord = $hasOpenLead || $hasOpenBooking;
+        $isLinked = ! empty($facts['is_linked']);
+        $isAnswered = strtolower(trim((string) ($facts['outcome'] ?? ''))) === 'answered';
+        $duration = max(0, (int) ($facts['duration_seconds'] ?? 0));
+        $isSuperAdmin = ! empty($facts['is_super_admin']);
+
+        $isKnownParty = in_array(
+            $callerKind,
+            [CallLinkGuardService::CALLER_CUSTOMER, CallLinkGuardService::CALLER_PROVIDER],
+            true
+        );
+
+        $disallowedCategories = ($isKnownParty || $hasOpenRecord || $isLinked)
+            ? self::SKIP_DISALLOWED_KNOWN_PARTY_REASONS
+            : [];
+
+        $openLabels = array_values(array_filter([
+            $hasOpenLead ? ($openLeadLabel !== '' ? $openLeadLabel : 'an open lead') : null,
+            $hasOpenBooking ? ($openBookingLabel !== '' ? $openBookingLabel : 'an open booking') : null,
+        ]));
+        $openSummary = implode(' and ', $openLabels);
+        $durationLabel = sprintf('%d:%02d', intdiv($duration, 60), $duration % 60);
+
+        $warnings = [];
+        $auditReasons = [];
+
+        if ($hasOpenRecord) {
+            $warnings[] = 'This number already has '.$openSummary.'.';
+            $auditReasons[] = 'open record ('.$openSummary.')';
+        } elseif ($isKnownParty) {
+            $kindWord = $callerKind === CallLinkGuardService::CALLER_PROVIDER ? 'provider' : 'customer';
+            $who = $callerLabel !== '' ? $kindWord.' '.$callerLabel : 'an existing '.$kindWord;
+            $warnings[] = 'This number belongs to '.$who.'.';
+            $auditReasons[] = 'known '.$who;
+        }
+
+        if ($isLinked) {
+            $warnings[] = 'This call is already linked to a lead or booking. Marking it not relevant will unlink it.';
+            $auditReasons[] = 'was already linked';
+        }
+
+        if ($isAnswered && $duration >= self::SKIP_CONFIRM_ANSWERED_SECONDS) {
+            $warnings[] = 'This was an answered call lasting '.$durationLabel.'.';
+            $auditReasons[] = 'answered '.$durationLabel;
+        } elseif ($hasOpenRecord && $isAnswered && $duration >= self::SKIP_BLOCK_ANSWERED_SECONDS) {
+            $warnings[] = 'This was an answered call lasting '.$durationLabel.' on an open record.';
+            $auditReasons[] = 'answered '.$durationLabel.' on open record';
+        }
+
+        if ($hasOpenRecord && $isAnswered && $duration >= self::SKIP_BLOCK_ANSWERED_SECONDS && ! $isSuperAdmin) {
+            $reason = 'Cannot mark an answered call ('.$durationLabel.') as Not relevant when this number already has '
+                .$openSummary.'. Link the call to that record and write what happened.';
+
+            return [
+                'status' => CallLinkGuardService::STATUS_BLOCKED,
+                'block_reason' => $reason,
+                'warnings' => $warnings,
+                'min_details' => self::SKIP_DETAILS_MIN_CONFIRM,
+                'disallowed_categories' => $disallowedCategories,
+                'requires_confirm' => true,
+                'audit_flag' => true,
+                'audit_reasons' => $auditReasons,
+            ];
+        }
+
+        if ($warnings !== []) {
+            return [
+                'status' => CallLinkGuardService::STATUS_CONFIRM,
+                'block_reason' => null,
+                'warnings' => $warnings,
+                'min_details' => self::SKIP_DETAILS_MIN_CONFIRM,
+                'disallowed_categories' => $disallowedCategories,
+                'requires_confirm' => true,
+                'audit_flag' => true,
+                'audit_reasons' => $auditReasons,
+            ];
+        }
+
+        return [
+            'status' => CallLinkGuardService::STATUS_DIRECT,
+            'block_reason' => null,
+            'warnings' => [],
+            'min_details' => self::SKIP_DETAILS_MIN,
+            'disallowed_categories' => [],
+            'requires_confirm' => false,
+            'audit_flag' => false,
+            'audit_reasons' => [],
+        ];
+    }
+
+    /**
+     * Pure aggregation for leader-digest skip auditing (safe for unit tests without DB).
+     *
+     * @param  list<array{
+     *     employee_id: string,
+     *     employee_name: string,
+     *     wrapped_7d: int,
+     *     skips_7d: int,
+     *     skips_24h: int,
+     *     flagged_24h: int,
+     *     calls_url?: string,
+     * }>  $employeeStats
+     * @param  list<array<string, mixed>>  $flaggedCalls
+     * @return array{
+     *     total_24h: int,
+     *     flagged_24h: int,
+     *     flagged_calls: list<array<string, mixed>>,
+     *     high_skip_employees: list<array<string, mixed>>,
+     *     has_alert: bool,
+     * }
+     */
+    public static function summarizeSkipAudit(array $employeeStats, array $flaggedCalls, int $total24h): array
+    {
+        $highEmployees = [];
+
+        foreach ($employeeStats as $row) {
+            $wrapped7d = max(0, (int) ($row['wrapped_7d'] ?? 0));
+            $skips7d = max(0, (int) ($row['skips_7d'] ?? 0));
+            $skips24h = max(0, (int) ($row['skips_24h'] ?? 0));
+            $flagged24h = max(0, (int) ($row['flagged_24h'] ?? 0));
+            $rate7d = $wrapped7d > 0 ? (int) round(($skips7d / $wrapped7d) * 100) : 0;
+
+            $highVolume24h = $skips24h >= self::SKIP_AUDIT_HIGH_24H_COUNT;
+            $highRate7d = $wrapped7d >= self::SKIP_AUDIT_HIGH_7D_MIN_WRAPPED
+                && $skips7d >= self::SKIP_AUDIT_HIGH_7D_MIN_SKIPS
+                && $rate7d >= self::SKIP_AUDIT_HIGH_7D_RATE_PCT;
+
+            if (! $highVolume24h && ! $highRate7d && $flagged24h === 0) {
+                continue;
+            }
+
+            $highEmployees[] = [
+                'employee_id' => (string) ($row['employee_id'] ?? ''),
+                'name' => (string) ($row['employee_name'] ?? 'Employee'),
+                'skips_24h' => $skips24h,
+                'skips_7d' => $skips7d,
+                'wrapped_7d' => $wrapped7d,
+                'skip_rate_7d' => $rate7d,
+                'flagged_24h' => $flagged24h,
+                'calls_url' => (string) ($row['calls_url'] ?? ''),
+            ];
+        }
+
+        usort($highEmployees, static function (array $a, array $b): int {
+            return ($b['flagged_24h'] <=> $a['flagged_24h'])
+                ?: ($b['skips_24h'] <=> $a['skips_24h'])
+                ?: ($b['skip_rate_7d'] <=> $a['skip_rate_7d'])
+                ?: strcmp($a['name'], $b['name']);
+        });
+
+        $flaggedCount = count($flaggedCalls);
+
+        return [
+            'total_24h' => max(0, $total24h),
+            'flagged_24h' => $flaggedCount,
+            'flagged_calls' => array_slice($flaggedCalls, 0, 8),
+            'high_skip_employees' => $highEmployees,
+            'has_alert' => $flaggedCount > 0 || $highEmployees !== [],
+        ];
     }
 
     public function __construct(
@@ -474,6 +714,14 @@ class CallWrapupService
 
             Cache::forget($this->snoozeKey($user, (int) $locked->id));
 
+            app(SuperfoneCallChangeLogService::class)->record(
+                (int) $locked->id,
+                \Modules\LeadManagement\Entities\SuperfoneCallChangeLog::ACTION_CLAIMED,
+                translate('Picked_unassigned_call_for_wrapup'),
+                [],
+                (string) $user->id
+            );
+
             return [
                 'ok' => true,
                 'call' => $locked->fresh() ?? $locked,
@@ -617,30 +865,278 @@ class CallWrapupService
     }
 
     /**
+     * Evaluate whether marking $call as "Not relevant" should be direct, require confirmation, or be blocked.
+     *
+     * @return array{
+     *     status: 'direct'|'confirm'|'blocked',
+     *     block_reason: ?string,
+     *     warnings: list<string>,
+     *     min_details: int,
+     *     disallowed_categories: list<string>,
+     *     requires_confirm: bool,
+     *     audit_flag: bool,
+     *     audit_reasons: list<string>,
+     * }
+     */
+    public function evaluateNotRelevant(SuperfoneCall $call, ?User $user = null): array
+    {
+        $call->loadMissing(['lead', 'booking', 'provider', 'customer']);
+
+        $linkGuard = app(CallLinkGuardService::class);
+        $callerCtx = $linkGuard->resolveCallerContext($call);
+        $callerKind = (string) ($callerCtx['caller_kind'] ?? CallLinkGuardService::CALLER_UNKNOWN);
+        $callerLabel = (string) ($callerCtx['caller_label'] ?? '');
+
+        $openLead = null;
+        if ($call->lead && $this->openLeads->isLeadOpen($call->lead)) {
+            $openLead = $call->lead;
+        } else {
+            $phoneCandidates = array_values(array_unique(array_filter(array_merge(
+                [$callerCtx['digits'] ?? null],
+                is_array($callerCtx['owned_phones'] ?? null) ? $callerCtx['owned_phones'] : []
+            ))));
+
+            foreach ($phoneCandidates as $digits) {
+                if (strlen((string) $digits) < 8) {
+                    continue;
+                }
+                foreach ($this->openLeads->leadsForPhoneDigits((string) $digits) as $candidate) {
+                    if ($this->openLeads->isLeadOpen($candidate)) {
+                        $openLead = $candidate;
+                        break 2;
+                    }
+                }
+            }
+        }
+
+        $openBooking = null;
+        if ($call->booking && ! in_array((string) $call->booking->booking_status, Booking::CLOSED_STATUSES_FOR_INBOUND_LEAD_MATCH, true)) {
+            $openBooking = $call->booking;
+        } else {
+            $customerId = ! empty($callerCtx['customer_id']) ? (string) $callerCtx['customer_id'] : null;
+            $providerId = ! empty($callerCtx['provider_id']) ? (string) $callerCtx['provider_id'] : null;
+            if ($customerId || $providerId) {
+                $openBooking = Booking::query()
+                    ->whereNotIn('booking_status', Booking::CLOSED_STATUSES_FOR_INBOUND_LEAD_MATCH)
+                    ->where(function (Builder $q) use ($customerId, $providerId) {
+                        if ($customerId) {
+                            $q->orWhere('customer_id', $customerId);
+                        }
+                        if ($providerId) {
+                            $q->orWhere('provider_id', $providerId);
+                        }
+                    })
+                    ->orderByDesc('created_at')
+                    ->first(['id', 'readable_id', 'booking_status']);
+            }
+        }
+
+        $openLeadLabel = $openLead
+            ? 'Lead #'.$openLead->id.(trim((string) $openLead->name) !== '' ? ' · '.trim((string) $openLead->name) : '')
+            : null;
+        $openBookingLabel = $openBooking
+            ? 'Booking #'.($openBooking->readable_id ?: $openBooking->id)
+            : null;
+
+        $isSuperAdmin = $user instanceof User
+            ? $user->user_type === 'super-admin'
+            : (function_exists('is_super_admin') && is_super_admin());
+
+        return self::evaluateNotRelevantDecision([
+            'caller_kind' => $callerKind,
+            'caller_label' => $callerLabel,
+            'has_open_lead' => $openLead !== null,
+            'open_lead_label' => $openLeadLabel,
+            'has_open_booking' => $openBooking !== null,
+            'open_booking_label' => $openBookingLabel,
+            'is_linked' => $this->isLinked($call),
+            'outcome' => $call->outcome,
+            'duration_seconds' => $call->duration_seconds,
+            'is_super_admin' => $isSuperAdmin,
+        ]);
+    }
+
+    /**
+     * Audit recent "Not relevant" call wrap-ups for leader digests.
+     *
+     * @return array{
+     *     total_24h: int,
+     *     flagged_24h: int,
+     *     flagged_calls: list<array<string, mixed>>,
+     *     high_skip_employees: list<array<string, mixed>>,
+     *     has_alert: bool,
+     * }
+     */
+    public function auditNotRelevantSkips(int $recentHours = 24, int $windowDays = 7): array
+    {
+        if (! $this->tablesReady() || ! Schema::hasColumn('superfone_calls', 'wrapup_skip_reason')) {
+            return self::summarizeSkipAudit([], [], 0);
+        }
+
+        $now = now();
+        $sinceWindow = $now->copy()->subDays(max(1, $windowDays));
+        $sinceRecent = $now->copy()->subHours(max(1, $recentHours));
+
+        $wrapped = SuperfoneCall::query()
+            ->with([
+                'employee:id,first_name,last_name',
+                'wrapupCompletedByUser:id,first_name,last_name',
+                'provider:id,company_name,contact_person_name',
+                'customer:id,first_name,last_name',
+            ])
+            ->whereNotNull('wrapup_completed_at')
+            ->where('wrapup_completed_at', '>=', $sinceWindow)
+            ->orderByDesc('wrapup_completed_at')
+            ->limit(1500)
+            ->get();
+
+        $byEmployee = [];
+        $flaggedCalls = [];
+        $total24h = 0;
+
+        foreach ($wrapped as $call) {
+            $actorUser = $call->wrapupCompletedByUser ?? $call->employee;
+            $actorId = (string) ($call->wrapup_completed_by ?: $call->employee_user_id ?: 'unassigned');
+            $actorName = $actorUser
+                ? trim(($actorUser->first_name ?? '').' '.($actorUser->last_name ?? ''))
+                : trim((string) ($call->staff_name ?: ''));
+            if ($actorName === '') {
+                $actorName = 'Unassigned';
+            }
+
+            if (! isset($byEmployee[$actorId])) {
+                $callsUrl = '';
+                try {
+                    $params = ['wrapup' => 'not_relevant'];
+                    if ($actorId !== 'unassigned') {
+                        $params['employee'] = $actorId;
+                    }
+                    $callsUrl = route('admin.calls.index', $params);
+                } catch (\Throwable) {
+                    $callsUrl = '';
+                }
+
+                $byEmployee[$actorId] = [
+                    'employee_id' => $actorId,
+                    'employee_name' => $actorName,
+                    'wrapped_7d' => 0,
+                    'skips_7d' => 0,
+                    'skips_24h' => 0,
+                    'flagged_24h' => 0,
+                    'calls_url' => $callsUrl,
+                ];
+            }
+
+            $byEmployee[$actorId]['wrapped_7d']++;
+
+            $skipReason = trim((string) ($call->wrapup_skip_reason ?? ''));
+            if ($skipReason === '') {
+                continue;
+            }
+
+            $byEmployee[$actorId]['skips_7d']++;
+
+            $isRecent = $call->wrapup_completed_at && $call->wrapup_completed_at->gte($sinceRecent);
+            if (! $isRecent) {
+                continue;
+            }
+
+            $total24h++;
+            $byEmployee[$actorId]['skips_24h']++;
+
+            $guard = $this->evaluateNotRelevant($call, null);
+            if (! empty($guard['audit_flag'])) {
+                $byEmployee[$actorId]['flagged_24h']++;
+
+                $shortReason = mb_strlen($skipReason) > 120
+                    ? mb_substr($skipReason, 0, 117).'…'
+                    : $skipReason;
+
+                $callUrl = '';
+                try {
+                    $callUrl = route('admin.calls.show', $call->id);
+                } catch (\Throwable) {
+                    $callUrl = '';
+                }
+
+                $flaggedCalls[] = [
+                    'call_id' => (int) $call->id,
+                    'employee' => $actorName,
+                    'phone' => (string) ($call->customer_phone ?: '—'),
+                    'duration' => $call->durationLabel(),
+                    'outcome' => $call->outcomeLabel(),
+                    'reason' => $shortReason,
+                    'why_flagged' => implode(' · ', $guard['audit_reasons'] ?? []),
+                    'url' => $callUrl,
+                ];
+            }
+        }
+
+        return self::summarizeSkipAudit(array_values($byEmployee), $flaggedCalls, $total24h);
+    }
+
+    public ?string $lastWhatsAppWarning = null;
+
+    public ?string $lastWhatsAppStatus = null;
+
+    /**
      * @param  array<string, mixed>  $input
      */
     public function complete(SuperfoneCall $call, User $user, array $input): SuperfoneCall
     {
-        return DB::transaction(function () use ($call, $user, $input) {
+        $this->lastWhatsAppWarning = null;
+        $this->lastWhatsAppStatus = null;
+        $whatsappPlan = null;
+        $whatsapp = app(CallWrapupWhatsAppService::class);
+
+        $completed = DB::transaction(function () use ($call, $user, $input, $whatsapp, &$whatsappPlan) {
             $call = SuperfoneCall::query()->lockForUpdate()->findOrFail($call->id);
 
             if (! empty($input['not_relevant'])) {
+                $guard = $this->evaluateNotRelevant($call, $user);
+                if (($guard['status'] ?? '') === CallLinkGuardService::STATUS_BLOCKED) {
+                    throw new \InvalidArgumentException((string) ($guard['block_reason'] ?: 'This call cannot be marked as not relevant.'));
+                }
+                if (! empty($guard['requires_confirm']) && empty($input['confirm_not_relevant'])) {
+                    throw new \InvalidArgumentException('Please review the warning and confirm this call is genuinely not relevant.');
+                }
+
                 $reason = self::buildSkipReason(
                     isset($input['skip_category']) ? (string) $input['skip_category'] : null,
                     isset($input['skip_details']) ? (string) $input['skip_details'] : null,
                     isset($input['skip_reason']) ? (string) $input['skip_reason'] : null,
+                    (int) ($guard['min_details'] ?? self::SKIP_DETAILS_MIN),
+                    is_array($guard['disallowed_categories'] ?? null) ? $guard['disallowed_categories'] : [],
                 );
+
+                $changeLog = app(SuperfoneCallChangeLogService::class);
+                $call->loadMissing(['lead', 'booking']);
+                $unlinkedFrom = $changeLog->linkLabel($call->lead, $call->booking);
 
                 $this->calls()->unmatch($call);
                 $call->refresh();
                 $call->wrapup_skip_reason = $reason;
                 $call->wrapup_remarks = $reason;
+                if ($whatsapp->columnsReady()) {
+                    $call->wrapup_whatsapp_status = CallWrapupWhatsAppService::STATUS_NOT_APPLICABLE;
+                }
                 if (! $call->wrapup_required_at) {
                     $call->wrapup_required_at = now();
                 }
                 $call->wrapup_completed_at = now();
                 $call->wrapup_completed_by = (string) $user->id;
                 $call->save();
+
+                $changeLog->record(
+                    (int) $call->id,
+                    \Modules\LeadManagement\Entities\SuperfoneCallChangeLog::ACTION_MARKED_NOT_RELEVANT,
+                    translate('Marked_call_not_relevant'),
+                    [
+                        'reason' => $reason,
+                        'from' => $unlinkedFrom,
+                    ],
+                    (string) $user->id
+                );
 
                 return $call->fresh() ?? $call;
             }
@@ -700,17 +1196,102 @@ class CallWrapupService
                 throw new \InvalidArgumentException($this->missingMessage($blockingMissing));
             }
 
+            $whatsappPlan = $whatsapp->preparePlan($call, $input);
+
             if (! $call->wrapup_required_at) {
                 $call->wrapup_required_at = now();
             }
             $call->wrapup_completed_at = now();
             $call->wrapup_completed_by = (string) $user->id;
+            $call->wrapup_skip_reason = null;
             if ($remarks !== '') {
                 $call->wrapup_remarks = $remarks;
             }
             $call->save();
 
             return $call->fresh() ?? $call;
+        });
+
+        if (is_array($whatsappPlan)) {
+            $result = $whatsapp->executePlan($completed, $user, $whatsappPlan);
+            $this->lastWhatsAppStatus = $result['status'];
+            $this->lastWhatsAppWarning = $result['warning'];
+            $completed = $completed->fresh() ?? $completed;
+        }
+
+        if (empty($input['not_relevant'])) {
+            $changeLog = app(SuperfoneCallChangeLogService::class);
+            $completed->loadMissing(['lead', 'booking']);
+            $linkedTo = $changeLog->linkLabel($completed->lead, $completed->booking);
+            $waStatus = $this->lastWhatsAppStatus ?: $completed->wrapup_whatsapp_status;
+            $changeLog->record(
+                (int) $completed->id,
+                \Modules\LeadManagement\Entities\SuperfoneCallChangeLog::ACTION_WRAPPED,
+                $linkedTo ? translate('Call_wrapped').' · '.$linkedTo : translate('Call_wrapped'),
+                [
+                    'to' => $linkedTo,
+                    'remarks' => $completed->wrapup_remarks,
+                    'whatsapp_status' => $waStatus && $waStatus !== CallWrapupWhatsAppService::STATUS_NOT_APPLICABLE ? $waStatus : null,
+                ],
+                (string) $user->id
+            );
+        }
+
+        return $completed;
+    }
+
+    public function revertNotRelevant(SuperfoneCall $call, ?User $actor = null, string $reason = ''): SuperfoneCall
+    {
+        $cleanReason = trim(preg_replace('/\s+/', ' ', $reason) ?? '');
+        if (mb_strlen($cleanReason) < 5) {
+            throw new \InvalidArgumentException(translate('Call_revert_reason_min_length'));
+        }
+
+        $whatsapp = app(CallWrapupWhatsAppService::class);
+
+        return DB::transaction(function () use ($call, $actor, $cleanReason, $whatsapp) {
+            $locked = SuperfoneCall::query()->lockForUpdate()->findOrFail($call->id);
+
+            if ($locked->wrapupStatus() !== 'not_relevant') {
+                throw new \InvalidArgumentException(translate('This_call_is_not_marked_as_not_relevant'));
+            }
+
+            $previousSkipReason = trim((string) ($locked->wrapup_skip_reason ?? ''));
+
+            $locked->wrapup_completed_at = null;
+            $locked->wrapup_completed_by = null;
+            $locked->wrapup_skip_reason = null;
+            $locked->wrapup_remarks = null;
+            $locked->manual_unmatched = false;
+            if (Schema::hasColumn('superfone_calls', 'wrapup_revert_reason')) {
+                $locked->wrapup_reverted_at = now();
+                $locked->wrapup_reverted_by = $actor ? (string) $actor->id : null;
+                $locked->wrapup_revert_reason = mb_substr($cleanReason, 0, 500);
+                $locked->wrapup_reverted_skip_reason = $previousSkipReason !== '' ? mb_substr($previousSkipReason, 0, 500) : null;
+            }
+            if ($whatsapp->columnsReady() && $locked->wrapup_whatsapp_status === CallWrapupWhatsAppService::STATUS_NOT_APPLICABLE) {
+                $locked->wrapup_whatsapp_status = null;
+                $locked->wrapup_whatsapp_skip_reason = null;
+                $locked->wrapup_whatsapp_error = null;
+            }
+            $locked->save();
+
+            if ($actor) {
+                Cache::forget($this->snoozeKey($actor, (int) $locked->id));
+            }
+
+            app(SuperfoneCallChangeLogService::class)->record(
+                (int) $locked->id,
+                \Modules\LeadManagement\Entities\SuperfoneCallChangeLog::ACTION_REVERTED_NOT_RELEVANT,
+                translate('Call_reverted_to_pending'),
+                [
+                    'reason' => mb_substr($cleanReason, 0, 500),
+                    'previous_reason' => $previousSkipReason !== '' ? mb_substr($previousSkipReason, 0, 500) : null,
+                ],
+                $actor ? (string) $actor->id : null
+            );
+
+            return $locked->fresh() ?? $locked;
         });
     }
 
@@ -728,6 +1309,8 @@ class CallWrapupService
             'admin.calls.wrap-up.pick',
             'admin.calls.wrap-up.dismiss',
             'admin.calls.wrap-up.dismiss-all',
+            'admin.calls.wrap-up.whatsapp-templates',
+            'admin.calls.wrap-up.whatsapp-draft',
             'admin.calls.link',
             'admin.calls.booking',
             'admin.calls.unmatch',

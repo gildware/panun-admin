@@ -18,9 +18,11 @@ use Illuminate\Support\Facades\Validator;
 use Modules\BookingModule\Entities\Booking;
 use Modules\LeadManagement\Entities\Lead;
 use Modules\LeadManagement\Entities\SuperfoneCall;
+use Modules\LeadManagement\Entities\SuperfoneCallChangeLog;
 use Modules\LeadManagement\Entities\SuperfoneCallContact;
 use Modules\LeadManagement\Services\CallLinkGuardService;
 use Modules\LeadManagement\Services\LeadOpenStatusService;
+use Modules\LeadManagement\Services\SuperfoneCallChangeLogService;
 use Modules\LeadManagement\Services\SuperfoneCallExcelExport;
 use Modules\LeadManagement\Services\SuperfoneCallReport;
 use Modules\LeadManagement\Services\SuperfoneCallService;
@@ -34,6 +36,7 @@ class SuperfoneCallController extends Controller
     public function __construct(
         private readonly SuperfoneCallService $calls,
         private readonly CallLinkGuardService $linkGuard,
+        private readonly SuperfoneCallChangeLogService $changeLogs,
     ) {
     }
 
@@ -530,8 +533,12 @@ class SuperfoneCallController extends Controller
             'save_alternate_phone' => 'nullable|boolean',
         ]);
 
+        $call->loadMissing(['lead', 'booking']);
+        $previousLink = $this->changeLogs->linkLabel($call->lead, $call->booking);
+        $lead = Lead::query()->findOrFail($validated['lead_id']);
+
         try {
-            $this->calls->linkToLead($call, Lead::query()->findOrFail($validated['lead_id']), [
+            $linked = $this->calls->linkToLead($call, $lead, [
                 'confirmed' => $request->boolean('confirmed'),
                 'link_reason' => $validated['link_reason'] ?? null,
                 'save_alternate_phone' => $request->boolean('save_alternate_phone'),
@@ -545,6 +552,19 @@ class SuperfoneCallController extends Controller
 
             return back();
         }
+
+        $linked->loadMissing(['lead', 'booking']);
+        $newLink = $this->changeLogs->linkLabel($linked->lead, $linked->booking);
+        $this->changeLogs->record(
+            (int) $call->id,
+            SuperfoneCallChangeLog::ACTION_LINKED_LEAD,
+            $newLink ? translate('Linked_to').' '.$newLink : translate('Call_linked_to_lead'),
+            [
+                'from' => $previousLink,
+                'to' => $newLink,
+                'link_reason' => $validated['link_reason'] ?? null,
+            ]
+        );
 
         $message = translate('Call_linked_to_lead');
         if ($request->expectsJson()) {
@@ -565,8 +585,11 @@ class SuperfoneCallController extends Controller
             'save_alternate_phone' => 'nullable|boolean',
         ]);
 
+        $call->loadMissing(['lead', 'booking']);
+        $previousLink = $this->changeLogs->linkLabel($call->lead, $call->booking);
+
         try {
-            $this->calls->linkToBooking($call, $validated['booking_id'], [
+            $linked = $this->calls->linkToBooking($call, $validated['booking_id'], [
                 'confirmed' => $request->boolean('confirmed'),
                 'link_reason' => $validated['link_reason'] ?? null,
                 'save_alternate_phone' => $request->boolean('save_alternate_phone'),
@@ -581,6 +604,19 @@ class SuperfoneCallController extends Controller
             return back();
         }
 
+        $linked->loadMissing(['lead', 'booking']);
+        $newLink = $this->changeLogs->linkLabel($linked->lead, $linked->booking);
+        $this->changeLogs->record(
+            (int) $call->id,
+            SuperfoneCallChangeLog::ACTION_LINKED_BOOKING,
+            $newLink ? translate('Linked_to').' '.$newLink : translate('Call_linked_to_booking'),
+            [
+                'from' => $previousLink,
+                'to' => $newLink,
+                'link_reason' => $validated['link_reason'] ?? null,
+            ]
+        );
+
         $message = translate('Call_linked_to_booking');
         if ($request->expectsJson()) {
             return response()->json(['ok' => true, 'message' => $message]);
@@ -593,6 +629,8 @@ class SuperfoneCallController extends Controller
 
     public function unmatch(Request $request, SuperfoneCall $call): RedirectResponse|JsonResponse
     {
+        $call->loadMissing(['lead', 'booking']);
+        $previousLink = $this->changeLogs->linkLabel($call->lead, $call->booking);
         $wasWrapped = $call->wrapup_completed_at !== null && blank($call->wrapup_skip_reason);
         $this->calls->unmatch($call);
         if ($wasWrapped) {
@@ -601,6 +639,15 @@ class SuperfoneCallController extends Controller
             $call->wrapup_completed_by = null;
             $call->save();
         }
+        $this->changeLogs->record(
+            (int) $call->id,
+            SuperfoneCallChangeLog::ACTION_UNMATCHED,
+            $previousLink ? translate('Call_unlinked').' ('.$previousLink.')' : translate('Call_unlinked'),
+            [
+                'from' => $previousLink,
+                'wrapup_reset' => $wasWrapped ? true : null,
+            ]
+        );
         $message = translate('Call_unlinked');
         if ($request->expectsJson()) {
             return response()->json(['ok' => true, 'message' => $message]);
@@ -627,6 +674,9 @@ class SuperfoneCallController extends Controller
             return back();
         }
 
+        $call->loadMissing(['lead', 'booking']);
+        $previousLink = $this->changeLogs->linkLabel($call->lead, $call->booking);
+
         try {
             $fresh = $this->calls->createLeadFromCall($call);
         } catch (\Throwable $e) {
@@ -639,6 +689,18 @@ class SuperfoneCallController extends Controller
 
             return back();
         }
+
+        $fresh->loadMissing(['lead', 'booking']);
+        $newLink = $this->changeLogs->linkLabel($fresh->lead, $fresh->booking);
+        $this->changeLogs->record(
+            (int) $call->id,
+            SuperfoneCallChangeLog::ACTION_CREATED_LEAD,
+            $newLink ? translate('New_lead_created_from_call').' · '.$newLink : translate('New_lead_created_from_call'),
+            [
+                'from' => $previousLink,
+                'to' => $newLink,
+            ]
+        );
 
         $message = translate('New_lead_created_from_call');
         if ($request->expectsJson()) {
@@ -671,8 +733,11 @@ class SuperfoneCallController extends Controller
             return back();
         }
 
+        $call->loadMissing(['lead', 'booking']);
+        $previousLink = $this->changeLogs->linkLabel($call->lead, $call->booking);
+
         try {
-            $this->calls->linkToLead($call, $lead, [
+            $linked = $this->calls->linkToLead($call, $lead, [
                 'confirmed' => true,
                 'link_reason' => CallLinkGuardService::REASON_CLOSED_RECORD,
                 'actor_user_id' => Auth::id() ? (string) Auth::id() : null,
@@ -685,6 +750,18 @@ class SuperfoneCallController extends Controller
 
             return back();
         }
+
+        $linked->loadMissing(['lead', 'booking']);
+        $newLink = $this->changeLogs->linkLabel($linked->lead, $linked->booking);
+        $this->changeLogs->record(
+            (int) $call->id,
+            SuperfoneCallChangeLog::ACTION_REOPENED_LEAD,
+            $newLink ? translate('Lead_reopened_and_call_linked').' · '.$newLink : translate('Lead_reopened_and_call_linked'),
+            [
+                'from' => $previousLink,
+                'to' => $newLink,
+            ]
+        );
 
         $message = translate('Lead_reopened_and_call_linked');
         if ($request->expectsJson()) {
@@ -765,7 +842,7 @@ class SuperfoneCallController extends Controller
         $file = $channel === 'chat' ? $request->file('screenshot') : $request->file('recording');
         $attachment = $file instanceof UploadedFile ? $this->storeContactAttachment($file) : [];
 
-        SuperfoneCallContact::query()->create([
+        $contact = SuperfoneCallContact::query()->create([
             'superfone_call_id' => $call->id,
             'customer_phone_digits' => $call->customer_phone_digits !== '' ? $call->customer_phone_digits : null,
             'channel' => $channel,
@@ -774,6 +851,19 @@ class SuperfoneCallController extends Controller
             'contacted_at' => now('Asia/Kolkata')->format('Y-m-d H:i:s'),
             ...$attachment,
         ]);
+
+        $this->changeLogs->record(
+            (int) $call->id,
+            SuperfoneCallChangeLog::ACTION_CONTACTED,
+            $contact->channelLabel(),
+            [
+                'contact_id' => $contact->id,
+                'channel' => $channel,
+                'remarks' => $contact->remarks,
+                'attachment' => $contact->attachment_original_name,
+            ],
+            $request->user()?->id !== null ? (string) $request->user()->id : null
+        );
         AdminMenuCounts::forget();
 
         toastr()->success(translate('Marked_as_contacted'));
@@ -803,7 +893,7 @@ class SuperfoneCallController extends Controller
     public function show(int $call): View
     {
         $model = SuperfoneCall::withTrashed()->findOrFail($call);
-        $model->load(['lead', 'followup', 'employee', 'provider', 'booking', 'customer', 'deletedByUser', 'wrapupCompletedByUser']);
+        $model->load(['lead', 'followup', 'employee', 'provider', 'booking', 'customer', 'deletedByUser', 'wrapupCompletedByUser', 'wrapupRevertedByUser']);
         $bookingChoices = collect();
         if (! $model->trashed() && ! $model->booking_id && ! $model->needsLeadLink()) {
             $open = $this->calls->openBookings($model);
@@ -821,11 +911,31 @@ class SuperfoneCallController extends Controller
             );
         }
 
+        $contactMarks = SuperfoneCallContact::allForCall($model);
+        $callHistory = $this->changeLogs->historyForCall($model);
+
         return view('leadmanagement::admin.calls.show', [
             'call' => $model,
             'bookingChoices' => $bookingChoices,
             'reopenLead' => $reopenLead,
+            'contactMarks' => $contactMarks,
+            'callHistory' => $callHistory,
         ]);
+    }
+
+    public function contactAttachment(SuperfoneCallContact $contact): BinaryFileResponse
+    {
+        abort_unless($contact->hasAttachment(), 404);
+
+        $path = $contact->attachmentStoragePath();
+        abort_unless($path, 404);
+
+        return SeekableRecordingResponse::fromDisk(
+            $contact->attachmentDisk(),
+            $path,
+            $contact->attachment_mime ?: 'application/octet-stream',
+            $contact->attachment_original_name ?: basename($path)
+        );
     }
 
     public function recording(int $call): BinaryFileResponse

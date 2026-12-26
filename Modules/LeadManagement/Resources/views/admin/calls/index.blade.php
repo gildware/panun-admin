@@ -53,6 +53,7 @@
             padding: 0.25rem 0.4rem;
             text-align: left;
             vertical-align: middle;
+            white-space: nowrap;
         }
         @media (min-width: 768px) {
             .calls-list-table thead th.calls-actions-cell,
@@ -97,28 +98,34 @@
             }
         }
         .calls-actions-stack {
-            display: flex;
-            flex-direction: column;
-            align-items: flex-start;
-            justify-content: center;
-            gap: 0.35rem;
-            width: 100%;
-        }
-        .calls-actions-primary {
-            display: flex;
+            display: inline-flex;
             flex-direction: row;
-            flex-wrap: wrap;
+            flex-wrap: nowrap;
             align-items: center;
             justify-content: flex-start;
             gap: 0.25rem;
-            width: 100%;
+            width: max-content;
+            max-width: none;
         }
+        .calls-actions-primary {
+            display: inline-flex;
+            flex-direction: row;
+            flex-wrap: nowrap;
+            align-items: center;
+            justify-content: flex-start;
+            gap: 0.25rem;
+            width: max-content;
+            max-width: none;
+        }
+        .calls-actions-stack > *,
+        .calls-actions-primary > * { flex: 0 0 auto; }
         .calls-actions-stack > form,
         .calls-actions-primary > form { display: inline-flex; margin: 0; flex: 0 0 auto; }
         .calls-list-table .calls-link-lead-btn,
         .calls-list-table .calls-unmatch-btn,
         .calls-list-table .calls-new-lead-btn,
-        .calls-list-table .calls-contact-btn {
+        .calls-list-table .calls-contact-btn,
+        .calls-list-table .calls-revert-wrapup-btn {
             display: inline-flex;
             align-items: center;
             justify-content: center;
@@ -155,6 +162,9 @@
         .calls-new-lead-btn { border-color: #cbd5e1; color: #111827; background: #fff; }
         .calls-new-lead-btn:hover,
         .calls-new-lead-btn:focus { border-color: #94a3b8; color: #111827; background: #f8fafc; }
+        .calls-revert-wrapup-btn { border-color: #fcd34d; color: #92400e; background: #fffbeb; font-weight: 600; border-radius: 8px; line-height: 1.2; }
+        .calls-revert-wrapup-btn:hover,
+        .calls-revert-wrapup-btn:focus { border-color: #f59e0b; color: #78350f; background: #fef3c7; }
         .calls-list-table td.calls-lead-cell { white-space: nowrap; }
         .calls-lead-line { display: inline-flex; align-items: center; gap: 0.4rem; max-width: 100%; }
         .party-pill { display: inline-flex; align-items: center; max-width: 100%; overflow: hidden; text-overflow: ellipsis; padding: 0.22rem 0.45rem; border-radius: 999px; font-size: 0.72rem; font-weight: 700; line-height: 1.2; white-space: nowrap; }
@@ -572,9 +582,10 @@
                 white-space: nowrap;
             }
             .calls-list-table td.calls-actions-cell .btn .material-icons { font-size: 15px; }
-            .calls-list-table td.calls-actions-cell .calls-contact-btn { color: #16a34a !important; border-color: #bbf7d0 !important; background: #f0fdf4 !important; }
+            .calls-list-table td.calls-actions-cell .calls-contact-btn { order: -1; color: #16a34a !important; border-color: #bbf7d0 !important; background: #f0fdf4 !important; }
             .calls-list-table td.calls-actions-cell .btn--primary { color: #2563eb !important; border-color: #bfdbfe !important; background: #eff6ff !important; }
             .calls-list-table td.calls-actions-cell .calls-unmatch-btn { color: #dc2626 !important; border-color: #fecaca !important; background: #fff !important; }
+            .calls-list-table td.calls-actions-cell .calls-revert-wrapup-btn { color: #92400e !important; border-color: #fcd34d !important; background: #fffbeb !important; }
             .calls-list-table td.calls-actions-cell .calls-delete-btn { color: #dc2626 !important; border-color: #fecaca !important; background: #fef2f2 !important; }
             .calls-list-table .calls-result-pills { display: inline-flex; flex-direction: row; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 0.25rem; }
             .calls-list-table td[data-col="result"] .call-pill { padding: 0.12rem 0.45rem; border-radius: 999px; font-size: 0.68rem; font-weight: 700; }
@@ -978,6 +989,45 @@
                     <div class="modal-footer">
                         <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">{{ translate('Cancel') }}</button>
                         <button type="submit" class="btn btn--primary">{{ translate('Confirm') }}</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <div class="modal fade" id="call-revert-wrapup-modal" tabindex="-1" aria-labelledby="call-revert-wrapup-modal-title" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content">
+                <form method="post" id="call-revert-wrapup-form" action="{{ session('revert_modal_action', '#') }}">
+                    @csrf
+                    <div class="modal-header">
+                        <h5 class="modal-title" id="call-revert-wrapup-modal-title">{{ translate('Revert_not_relevant') }}</h5>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ translate('Close') }}"></button>
+                    </div>
+                    <div class="modal-body">
+                        <p class="small text-muted mb-2" id="call-revert-wrapup-item">{{ session('revert_modal_label', '') }}</p>
+                        <div class="alert alert-light border py-2 px-3 small mb-3 @if(!session('revert_modal_skip_reason')) d-none @endif" id="call-revert-wrapup-skip-wrap">
+                            <span class="text-muted">{{ translate('Marked_not_relevant_reason') }}:</span>
+                            <span class="fw-medium" id="call-revert-wrapup-skip-reason">{{ session('revert_modal_skip_reason', '') }}</span>
+                        </div>
+                        <div class="mb-0">
+                            <label class="form-label" for="call-revert-reason">{{ translate('Revert_reason') }} <span class="text-danger">*</span></label>
+                            <textarea name="revert_reason"
+                                      id="call-revert-reason"
+                                      class="form-control @error('revert_reason') is-invalid @enderror"
+                                      rows="3"
+                                      minlength="5"
+                                      maxlength="500"
+                                      required
+                                      placeholder="{{ translate('Enter_call_revert_reason') }}">{{ old('revert_reason') }}</textarea>
+                            @error('revert_reason')
+                                <div class="invalid-feedback d-block">{{ $message }}</div>
+                            @enderror
+                        </div>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">{{ translate('Cancel') }}</button>
+                        <button type="submit" class="btn btn-warning">{{ translate('Revert_to_pending') }}</button>
                     </div>
                 </form>
             </div>
@@ -1420,6 +1470,48 @@
         })();
 
         (function () {
+            var modalEl = document.getElementById('call-revert-wrapup-modal');
+            var form = document.getElementById('call-revert-wrapup-form');
+            var labelEl = document.getElementById('call-revert-wrapup-item');
+            var skipWrap = document.getElementById('call-revert-wrapup-skip-wrap');
+            var skipReasonEl = document.getElementById('call-revert-wrapup-skip-reason');
+            var reasonInput = document.getElementById('call-revert-reason');
+            if (!modalEl || !form) return;
+
+            modalEl.addEventListener('show.bs.modal', function (event) {
+                var button = event.relatedTarget;
+                if (!button) return;
+                form.action = button.getAttribute('data-revert-url') || '#';
+                if (labelEl) {
+                    labelEl.textContent = button.getAttribute('data-revert-label') || '';
+                }
+                var skipReason = (button.getAttribute('data-revert-skip-reason') || '').trim();
+                if (skipReasonEl) {
+                    skipReasonEl.textContent = skipReason;
+                }
+                if (skipWrap) {
+                    skipWrap.classList.toggle('d-none', skipReason === '');
+                }
+                if (reasonInput) {
+                    reasonInput.value = '';
+                    reasonInput.classList.remove('is-invalid');
+                }
+            });
+
+            modalEl.addEventListener('shown.bs.modal', function () {
+                if (reasonInput) {
+                    reasonInput.focus();
+                }
+            });
+
+            @if(session('revert_modal_action') && $errors->has('revert_reason'))
+            if (window.bootstrap) {
+                bootstrap.Modal.getOrCreateInstance(modalEl).show();
+            }
+            @endif
+        })();
+
+        (function () {
             var modalEl = document.getElementById('call-delete-modal');
             var form = document.getElementById('call-delete-form');
             var labelEl = document.getElementById('call-delete-modal-item');
@@ -1606,6 +1698,7 @@
             var storageKey = 'admin-calls-column-widths-v3';
             var minFlex = 72;
             var selectWidth = 32;
+            var actionsMinWidth = 136;
             var rtl = document.documentElement.getAttribute('dir') === 'rtl';
             var widths = [];
             var userResized = false;
@@ -1622,6 +1715,22 @@
                 return colKey(index) === 'select';
             };
 
+            var measureActionsMinWidth = function () {
+                var max = 136;
+                table.querySelectorAll('tbody td[data-col="actions"]').forEach(function (cell) {
+                    if (!cell || cell.colSpan > 1) return;
+                    var stack = cell.querySelector('.calls-actions-stack');
+                    var style = window.getComputedStyle(cell);
+                    var padX = (parseFloat(style.paddingLeft) || 0) + (parseFloat(style.paddingRight) || 0);
+                    var contentWidth = stack ? Math.ceil(stack.getBoundingClientRect().width) : Math.ceil(cell.scrollWidth - padX);
+                    if (contentWidth > 0) {
+                        max = Math.max(max, contentWidth + Math.ceil(padX) + 6);
+                    }
+                });
+                actionsMinWidth = Math.min(560, Math.max(136, max));
+                return actionsMinWidth;
+            };
+
             var minFor = function (index) {
                 if (isSelect(index)) return selectWidth;
                 var key = colKey(index);
@@ -1636,13 +1745,13 @@
                 if (key === 'lead') return 112;
                 if (key === 'booking') return 102;
                 if (key === 'wrapup') return 102;
-                if (key === 'actions') return 136;
+                if (key === 'actions') return actionsMinWidth;
                 return minFlex;
             };
 
             var maxFor = function (index) {
                 var key = colKey(index);
-                if (key === 'actions') return 560;
+                if (key === 'actions') return Math.max(560, actionsMinWidth);
                 if (key === 'wrapup') return 150;
                 if (key === 'result' || key === 'party') return 320;
                 if (key === 'time' || key === 'phone' || key === 'employee') return 240;
@@ -1808,6 +1917,7 @@
                     clearMobileLayout();
                     return;
                 }
+                measureActionsMinWidth();
                 if (options.fromData || !userResized) {
                     fitToContainer(measurePreferred());
                     return;
@@ -1822,9 +1932,17 @@
                 clearMobileLayout();
             } else if (saved) {
                 userResized = true;
+                measureActionsMinWidth();
                 fitToContainer(preferredFromSaved(saved));
             } else {
+                measureActionsMinWidth();
                 fitToContainer(measurePreferred());
+            }
+
+            if (document.fonts && typeof document.fonts.ready === 'object' && typeof document.fonts.ready.then === 'function') {
+                document.fonts.ready.then(function () {
+                    refit({ fromData: !userResized });
+                });
             }
 
             if (typeof mobileQuery.addEventListener === 'function') {

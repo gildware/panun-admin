@@ -13,8 +13,14 @@
 @if($aiBanner && $aiBannerCount > 0)
     <div class="ai-record-banner" id="ai-manager-record-banner">
         <div class="ai-record-banner__head">
-            <strong>AI Manager found {{ $aiBannerCount }} {{ $aiBannerCount === 1 ? 'issue' : 'issues' }} on this {{ $aiRecordLabel }}</strong>
-            <span>Fix them on this page. They close automatically once the data is corrected.</span>
+            <div class="ai-record-banner__brand">
+                <span class="ai-record-banner__icon" aria-hidden="true">
+                    <span class="material-icons">auto_awesome</span>
+                </span>
+                <strong class="ai-record-banner__title">AI Manager</strong>
+                <span class="ai-record-banner__count">{{ $aiBannerCount }} {{ $aiBannerCount === 1 ? 'issue' : 'issues' }}</span>
+            </div>
+            <span class="ai-record-banner__hint">Auto-closes once fixed on this {{ $aiRecordLabel }}</span>
         </div>
         <ul class="ai-record-banner__list">
             @foreach($aiBannerFindings as $finding)
@@ -24,24 +30,29 @@
                     $focus = $findingService->focusKey($finding);
                     $canAct = auth()->user() && $findingService->canAct(auth()->user(), $finding);
                 @endphp
-                <li>
-                    <span class="ai-record-banner__sev ai-record-banner__sev--{{ $finding->severity }}">{{ ucfirst($finding->severity) }}</span>
-                    <div class="ai-record-banner__text">
-                        <b>{{ $finding->title }}</b>
-                        <small>{{ $finding->problem }}</small>
+                <li class="ai-record-banner__item ai-record-banner__item--{{ $finding->severity }}">
+                    <div class="ai-record-banner__main">
+                        <span class="ai-record-banner__sev ai-record-banner__sev--{{ $finding->severity }}">{{ ucfirst($finding->severity) }}</span>
+                        <div class="ai-record-banner__text">
+                            <b>{{ $finding->title }}</b>
+                            <small>{{ $finding->problem }}</small>
+                        </div>
                     </div>
                     <div class="ai-record-banner__actions">
-                        <a href="{{ $fixUrl }}" class="btn btn-sm btn-primary ai-fix-link" data-ai-fix="{{ $focus }}">Fix</a>
+                        <a href="{{ $fixUrl }}" class="ai-banner-btn ai-banner-btn--fix ai-fix-link" data-ai-fix="{{ $focus }}">
+                            <span class="material-icons">build</span>
+                            <span>Fix</span>
+                        </a>
                         @if($canAct)
                             <form method="POST" action="{{ route('admin.ai-manager.findings.snooze', $finding) }}" class="ai-inline-form">
                                 @csrf
                                 <input type="hidden" name="preset" value="hour">
-                                <button type="submit" class="btn btn-sm btn-outline-secondary">Snooze 1h</button>
+                                <button type="submit" class="ai-banner-btn ai-banner-btn--ghost">Snooze 1h</button>
                             </form>
                             <form method="POST" action="{{ route('admin.ai-manager.findings.dismiss', $finding) }}" class="ai-inline-form ai-dismiss-form">
                                 @csrf
                                 <input type="hidden" name="reason" value="">
-                                <button type="submit" class="btn btn-sm btn-outline-secondary">Dismiss</button>
+                                <button type="submit" class="ai-banner-btn ai-banner-btn--dismiss">Dismiss</button>
                             </form>
                         @endif
                     </div>

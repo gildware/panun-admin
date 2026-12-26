@@ -1009,6 +1009,8 @@
 @if(auth()->check() && Route::has('admin.calls.wrap-up.pending'))
     <div id="call-wrapup-modal-root"></div>
     <link rel="stylesheet" href="{{ asset('assets/admin-module/css/call-wrapup.css') }}?v={{ @filemtime(public_path('assets/admin-module/css/call-wrapup.css')) ?: time() }}">
+    <link rel="stylesheet" href="{{ asset('assets/whatsapp-module/css/wa-template-vars-autofill.css') }}?v={{ @filemtime(public_path('assets/whatsapp-module/css/wa-template-vars-autofill.css')) ?: time() }}">
+    <script src="{{ asset('assets/whatsapp-module/js/wa-template-vars-autofill.js') }}?v={{ @filemtime(public_path('assets/whatsapp-module/js/wa-template-vars-autofill.js')) ?: time() }}"></script>
     <script src="{{ asset('assets/admin-module/js/call-wrapup.js') }}?v={{ @filemtime(public_path('assets/admin-module/js/call-wrapup.js')) ?: time() }}"></script>
 @endif
 @include('adminmodule::layouts.partials._ai-assistant-widget')

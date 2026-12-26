@@ -24,6 +24,7 @@ class AiManagerFocus
             'lead.reschedule_loop' => 'add_followup',
             'lead.stuck_unknown' => 'lead_type',
             'lead.provider_missing_fields' => 'district_id',
+            'lead.customer_not_hunting' => 'start_hunting',
             'lead.closed_without_reason' => 'remarks',
             'booking.unassigned' => 'assignee_id',
             'booking.no_provider_near_schedule' => 'provider_id',

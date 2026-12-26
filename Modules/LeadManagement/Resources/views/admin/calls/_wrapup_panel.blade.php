@@ -536,6 +536,195 @@
                     </div>
                 @endif
 
+                @php
+                    $waCtx = is_array($whatsappContext ?? null) ? $whatsappContext : [];
+                    $waApplicable = ! empty($waCtx['applicable']);
+                    $waSessionOpen = ! empty($waCtx['session_open']);
+                    $waAlreadySent = ! empty($waCtx['already_sent']);
+                    $waCloudConfigured = ! empty($waCtx['cloud_configured']);
+                    $waDefaultMode = $waAlreadySent
+                        ? 'already_sent'
+                        : ($waCloudConfigured ? 'send' : 'skip');
+                    $waSkipReasons = $whatsappSkipReasons ?? \Modules\LeadManagement\Services\CallWrapupWhatsAppService::SKIP_REASONS;
+                    $waMinMsg = \Modules\LeadManagement\Services\CallWrapupWhatsAppService::MIN_MESSAGE_LENGTH;
+                    $waMinOther = \Modules\LeadManagement\Services\CallWrapupWhatsAppService::MIN_OTHER_SKIP_DETAILS;
+                @endphp
+                @if($waApplicable)
+                    <div id="wrapup-wa-box"
+                         class="call-wrapup__wa-box {{ $waAlreadySent ? 'is-sent' : ($waSessionOpen ? 'is-open' : 'is-template') }}"
+                         data-wa-applicable="1"
+                         data-wa-session-open="{{ $waSessionOpen ? '1' : '0' }}"
+                         data-wa-already-sent="{{ $waAlreadySent ? '1' : '0' }}"
+                         data-wa-cloud-configured="{{ $waCloudConfigured ? '1' : '0' }}"
+                         data-wa-templates-url="{{ $whatsappTemplatesUrl ?? route('admin.calls.wrap-up.whatsapp-templates') }}"
+                         data-wa-draft-url="{{ $whatsappDraftUrl ?? route('admin.calls.wrap-up.whatsapp-draft', $call) }}"
+                         data-wa-customer-name="{{ $waCtx['friendly_name'] ?? '' }}"
+                         data-wa-phone="{{ $waCtx['phone'] ?? '' }}"
+                         data-wa-service-name="{{ $waCtx['service_name'] ?? '' }}"
+                         data-wa-callback-time="{{ $waCtx['callback_time'] ?? '' }}"
+                         data-wa-preferred-template="{{ $waCtx['preferred_template'] ?? '' }}"
+                         data-wa-is-not-picked="{{ ! empty($waCtx['is_not_picked']) ? '1' : '0' }}"
+                         data-wa-min-msg="{{ $waMinMsg }}"
+                         data-wa-min-other="{{ $waMinOther }}">
+                        <input type="hidden" id="wrapup-wa-mode" name="whatsapp_mode" value="{{ $waDefaultMode }}">
+                        <input type="hidden" id="wrapup-wa-send-type" name="whatsapp_send_type" value="{{ $waSessionOpen ? 'text' : 'template' }}">
+
+                        <div class="call-wrapup__wa-head">
+                            <div class="call-wrapup__wa-title">
+                                <span class="material-icons" aria-hidden="true">chat</span>
+                                <strong>WhatsApp update to customer</strong>
+                                @if($waAlreadySent)
+                                    <span class="call-wrapup__chip is-ok">Already sent · {{ $waCtx['already_sent_at'] }}</span>
+                                @elseif(!$waCloudConfigured)
+                                    <span class="call-wrapup__chip is-need">API not configured</span>
+                                @elseif($waSessionOpen)
+                                    <span class="call-wrapup__chip is-ok">24h window open</span>
+                                @else
+                                    <span class="call-wrapup__chip is-need">24h closed · Template only</span>
+                                @endif
+                            </div>
+
+                            @if($waCloudConfigured)
+                                <div class="call-wrapup__wa-tabs" role="group" aria-label="WhatsApp action">
+                                    @if($waAlreadySent)
+                                        <button type="button" class="call-wrapup__wa-tab is-active" data-wa-switch="already_sent">Keep sent</button>
+                                        <button type="button" class="call-wrapup__wa-tab" data-wa-switch="send">Send another</button>
+                                    @else
+                                        <button type="button" class="call-wrapup__wa-tab is-active" data-wa-switch="send">Send WhatsApp</button>
+                                        <button type="button" class="call-wrapup__wa-tab" data-wa-switch="skip">Skip</button>
+                                    @endif
+                                </div>
+                            @endif
+                        </div>
+
+                        @if($waAlreadySent)
+                            <div id="wrapup-wa-already-pane" class="call-wrapup__wa-already">
+                                <span>Outbound WhatsApp already sent at <strong>{{ $waCtx['already_sent_at'] }}</strong>.</span>
+                                @if(!empty($waCtx['already_sent_snippet']))
+                                    <div class="call-wrapup__wa-snippet">"{{ $waCtx['already_sent_snippet'] }}"</div>
+                                @endif
+                            </div>
+                        @endif
+
+                        @if($waCloudConfigured)
+                            <div id="wrapup-wa-send-pane" class="call-wrapup__wa-pane" @if($waDefaultMode !== 'send') hidden @endif>
+                                @if($waSessionOpen)
+                                    <div class="call-wrapup__wa-sendtype-bar">
+                                        <span class="call-wrapup__wa-sendtype-label">Message type</span>
+                                        <div class="call-wrapup__wa-tabs" role="group" aria-label="WhatsApp message type">
+                                            <button type="button" class="call-wrapup__wa-tab is-active" data-wa-sendtype="text">Free text</button>
+                                            <button type="button" class="call-wrapup__wa-tab" data-wa-sendtype="template">Meta template</button>
+                                        </div>
+                                    </div>
+                                @endif
+
+                                @if($waSessionOpen)
+                                    <div id="wrapup-wa-text-subpane" class="call-wrapup__wa-subpane">
+                                        <div class="call-wrapup__wa-toolbar">
+                                            <label for="wrapup-wa-message">Message to {{ $waCtx['phone'] ?: 'customer' }} <span class="call-wrapup__req">*</span></label>
+                                            <div class="call-wrapup__wa-tools">
+                                                <span id="wrapup-wa-msg-count" class="call-wrapup__counter">0 / {{ $waMinMsg }} min</span>
+                                                <button type="button" id="wrapup-wa-draft-btn" class="btn call-wrapup__btn-ghost call-wrapup__wa-draft-btn">
+                                                    <span class="material-icons" aria-hidden="true">auto_awesome</span>
+                                                    Draft from remarks
+                                                </button>
+                                            </div>
+                                        </div>
+                                        <textarea id="wrapup-wa-message"
+                                                  name="whatsapp_message"
+                                                  class="form-control"
+                                                  rows="3"
+                                                  maxlength="1500"
+                                                  placeholder="{{ !empty($waCtx['is_not_picked']) ? 'We tried reaching you from Panun Kaergar…' : 'Write a polite customer summary of what was discussed on this call…' }}">{{ old('whatsapp_message', $waCtx['default_draft'] ?? '') }}</textarea>
+                                    </div>
+                                @endif
+
+                                <div id="wrapup-wa-template-subpane" class="call-wrapup__wa-subpane" @if($waSessionOpen) hidden @endif>
+                                    <input type="hidden" id="wrapup-wa-template" name="whatsapp_template_name" value="">
+                                    <input type="hidden" id="wrapup-wa-template-lang" name="whatsapp_template_language" value="en">
+
+                                    <div id="wrapup-wa-tpl-selected" class="call-wrapup__wa-tpl-selected" hidden>
+                                        <div class="call-wrapup__wa-tpl-selected-info">
+                                            <span class="material-icons" aria-hidden="true">description</span>
+                                            <div class="call-wrapup__wa-tpl-selected-text">
+                                                <strong id="wrapup-wa-tpl-selected-title"></strong>
+                                                <span id="wrapup-wa-tpl-selected-meta"></span>
+                                            </div>
+                                        </div>
+                                        <button type="button" id="wrapup-wa-tpl-change-btn" class="btn call-wrapup__btn-ghost call-wrapup__wa-tpl-change-btn">
+                                            <span class="material-icons" aria-hidden="true">swap_horiz</span>
+                                            Choose another
+                                        </button>
+                                    </div>
+
+                                    <div id="wrapup-wa-tpl-picker" class="call-wrapup__wa-tpl-picker">
+                                        <div class="call-wrapup__wa-tpl-picker-head">
+                                            <div class="call-wrapup__wa-tpl-search-wrap">
+                                                <span class="material-icons" aria-hidden="true">search</span>
+                                                <input type="search"
+                                                       id="wrapup-wa-tpl-search"
+                                                       class="form-control call-wrapup__wa-tpl-search"
+                                                       placeholder="Search approved Meta templates by name or message text…"
+                                                       autocomplete="off">
+                                            </div>
+                                            <div class="call-wrapup__wa-tpl-filters-row">
+                                                <div class="call-wrapup__wa-tpl-filters" role="group" aria-label="Template group">
+                                                    <button type="button" class="call-wrapup__wa-filter-pill is-active" data-wa-tpl-filter="recommended">Recommended</button>
+                                                    <button type="button" class="call-wrapup__wa-filter-pill" data-wa-tpl-filter="customer">Customer</button>
+                                                    <button type="button" class="call-wrapup__wa-filter-pill" data-wa-tpl-filter="all">All / Other</button>
+                                                </div>
+                                                <button type="button" id="wrapup-wa-tpl-full-btn" class="call-wrapup__wa-view-toggle" aria-pressed="false" title="Expand or collapse all template messages at once">
+                                                    <span class="material-icons" aria-hidden="true">subject</span>
+                                                    <span>Full all</span>
+                                                </button>
+                                            </div>
+                                        </div>
+                                        <div id="wrapup-wa-tpl-list" class="call-wrapup__wa-tpl-list" role="listbox" aria-label="Approved WhatsApp templates">
+                                            <div class="call-wrapup__wa-tpl-empty">Loading approved Meta templates…</div>
+                                        </div>
+                                    </div>
+
+                                    <div id="wrapup-wa-template-context" data-json="{{ json_encode($waCtx['template_context'] ?? null) }}" hidden></div>
+                                    <div id="wrapup-wa-template-status" class="call-wrapup__hint" hidden></div>
+                                    <div id="wrapup-wa-ctx-bar" hidden></div>
+                                    <div id="wrapup-wa-template-vars" class="call-wrapup__wa-vars" hidden></div>
+                                    <div id="wrapup-wa-template-preview-wrap" class="call-wrapup__wa-preview-wrap" hidden>
+                                        <div class="call-wrapup__wa-preview-head">
+                                            <span class="material-icons" aria-hidden="true">visibility</span>
+                                            <span>WhatsApp preview · will send to <strong>{{ $waCtx['phone'] ?: 'customer' }}</strong></span>
+                                        </div>
+                                        <div id="wrapup-wa-template-preview" class="call-wrapup__wa-preview"></div>
+                                    </div>
+                                </div>
+                            </div>
+                        @endif
+
+                        <div id="wrapup-wa-skip-pane" class="call-wrapup__wa-pane" @if($waDefaultMode !== 'skip') hidden @endif>
+                            <div class="call-wrapup__wa-skip-grid">
+                                <div class="call-wrapup__field">
+                                    <label for="wrapup-wa-skip-category">Why skip WhatsApp? <span class="call-wrapup__req">*</span></label>
+                                    <select id="wrapup-wa-skip-category" name="whatsapp_skip_category" class="form-select">
+                                        <option value="">Select reason</option>
+                                        @foreach($waSkipReasons as $waSkipOpt)
+                                            <option value="{{ $waSkipOpt }}">{{ $waSkipOpt }}</option>
+                                        @endforeach
+                                    </select>
+                                </div>
+                                <div class="call-wrapup__field">
+                                    <label for="wrapup-wa-skip-details">Details <span id="wrapup-wa-skip-details-req" class="call-wrapup__req" hidden>*</span></label>
+                                    <input type="text"
+                                           id="wrapup-wa-skip-details"
+                                           name="whatsapp_skip_details"
+                                           class="form-control"
+                                           maxlength="300"
+                                           placeholder="Optional details (required if Other)">
+                                </div>
+                            </div>
+                            <p class="call-wrapup__hint">WhatsApp skips on customer calls are tracked in the manager digest.</p>
+                        </div>
+                    </div>
+                @endif
+
                 <div class="call-wrapup__submit">
                     <span id="wrapup-submit-note" class="call-wrapup__submit-note"></span>
                     <button type="submit" id="wrapup-save-btn" class="btn btn--primary call-wrapup__save-btn" disabled>{{ translate('Save_and_finish_call') }}</button>
@@ -545,57 +734,122 @@
     </div>
 
     {{-- 4. NOT RELEVANT --}}
-    <details class="call-wrapup__acc call-wrapup__acc--skip">
+    @php
+        $notRelevantGuard = is_array($notRelevantGuard ?? null) ? $notRelevantGuard : [
+            'status' => 'direct',
+            'block_reason' => null,
+            'warnings' => [],
+            'min_details' => \Modules\LeadManagement\Services\CallWrapupService::SKIP_DETAILS_MIN,
+            'disallowed_categories' => [],
+            'requires_confirm' => false,
+            'audit_flag' => false,
+        ];
+        $skipGuardStatus = (string) ($notRelevantGuard['status'] ?? 'direct');
+        $skipGuardBlocked = $skipGuardStatus === \Modules\LeadManagement\Services\CallLinkGuardService::STATUS_BLOCKED;
+        $skipGuardConfirm = ! $skipGuardBlocked && ! empty($notRelevantGuard['requires_confirm']);
+        $skipMinDetails = max(\Modules\LeadManagement\Services\CallWrapupService::SKIP_DETAILS_MIN, (int) ($notRelevantGuard['min_details'] ?? \Modules\LeadManagement\Services\CallWrapupService::SKIP_DETAILS_MIN));
+        $skipDisallowed = is_array($notRelevantGuard['disallowed_categories'] ?? null) ? $notRelevantGuard['disallowed_categories'] : [];
+        $skipWarnings = is_array($notRelevantGuard['warnings'] ?? null) ? $notRelevantGuard['warnings'] : [];
+        $availableSkipReasons = array_values(array_filter(
+            $notRelevantReasons,
+            static fn (string $reason): bool => ! in_array($reason, $skipDisallowed, true)
+        ));
+        $skipPlaceholderRequired = $skipMinDetails > \Modules\LeadManagement\Services\CallWrapupService::SKIP_DETAILS_MIN
+            ? 'Explain why this call is not relevant (at least '.$skipMinDetails.' characters)'
+            : translate('Additional_details_required');
+    @endphp
+    <details class="call-wrapup__acc call-wrapup__acc--skip {{ $skipGuardBlocked ? 'is-blocked' : ($skipGuardConfirm ? 'is-guarded' : '') }}">
         <summary class="call-wrapup__acc-head">
             <div class="call-wrapup__acc-title">
                 <span class="call-wrapup__section-icon is-muted" aria-hidden="true">
-                    <span class="material-icons">do_not_disturb_on</span>
+                    <span class="material-icons">{{ $skipGuardBlocked ? 'block' : 'do_not_disturb_on' }}</span>
                 </span>
                 <strong>{{ translate('Not_relevant') }}</strong>
+                @if($skipGuardBlocked)
+                    <span class="call-wrapup__chip is-danger">Not allowed</span>
+                @elseif($skipGuardConfirm)
+                    <span class="call-wrapup__chip is-need">Review required</span>
+                @endif
             </div>
             <div class="call-wrapup__acc-right">
-                <span class="call-wrapup__acc-meta">{{ translate('Use_this_only_if_the_call_is_not_a_lead_booking_or_provider') }}</span>
+                <span class="call-wrapup__acc-meta">
+                    {{ $skipGuardBlocked ? 'Link this call to its open record instead' : translate('Use_this_only_if_the_call_is_not_a_lead_booking_or_provider') }}
+                </span>
                 <span class="material-icons call-wrapup__acc-chevron" aria-hidden="true">expand_more</span>
             </div>
         </summary>
         <div class="call-wrapup__acc-body">
-            <form id="wrapup-skip-form" method="post" action="{{ route('admin.calls.wrap-up.store', $call) }}" class="call-wrapup__skip is-flat">
-                @csrf
-                <input type="hidden" name="not_relevant" value="1">
-                <div class="call-wrapup__field">
-                    <label for="wrapup-skip-category">{{ translate('Reason') }} <span class="call-wrapup__req">*</span></label>
-                    <select id="wrapup-skip-category"
-                            name="skip_category"
-                            class="form-select js-select js-select-manual"
-                            data-placeholder="{{ translate('Select_reason') }}"
-                            required>
-                        <option value=""></option>
-                        @foreach($notRelevantReasons as $presetReason)
-                            <option value="{{ $presetReason }}" @selected(old('skip_category') === $presetReason)>{{ $presetReason }}</option>
-                        @endforeach
-                    </select>
+            @if($skipGuardBlocked)
+                <div class="call-wrapup__skip-guard is-danger" role="alert">
+                    <span class="material-icons" aria-hidden="true">gpp_bad</span>
+                    <div>
+                        <strong>Cannot mark this call as Not relevant</strong>
+                        <p>{{ $notRelevantGuard['block_reason'] }}</p>
+                    </div>
                 </div>
-                <div class="call-wrapup__skip-foot">
+            @else
+                @if($skipGuardConfirm && $skipWarnings !== [])
+                    <div class="call-wrapup__skip-guard is-warn" role="status">
+                        <span class="material-icons" aria-hidden="true">warning_amber</span>
+                        <div>
+                            <strong>Double-check before skipping this call</strong>
+                            <ul>
+                                @foreach($skipWarnings as $warningLine)
+                                    <li>{{ $warningLine }}</li>
+                                @endforeach
+                            </ul>
+                        </div>
+                    </div>
+                @endif
+                <form id="wrapup-skip-form"
+                      method="post"
+                      action="{{ route('admin.calls.wrap-up.store', $call) }}"
+                      class="call-wrapup__skip is-flat"
+                      data-min-details="{{ $skipMinDetails }}"
+                      data-requires-confirm="{{ $skipGuardConfirm ? '1' : '0' }}">
+                    @csrf
+                    <input type="hidden" name="not_relevant" value="1">
                     <div class="call-wrapup__field">
-                        <label for="wrapup-skip-details">
-                            {{ translate('More_info') }}
-                            <span id="wrapup-skip-details-req" class="call-wrapup__req" hidden>*</span>
-                        </label>
-                        <textarea id="wrapup-skip-details"
-                                  name="skip_details"
-                                  class="form-control"
-                                  rows="2"
-                                  maxlength="500"
-                                  data-placeholder-empty="{{ translate('Select_a_reason_then_add_details') }}"
-                                  data-placeholder-required="{{ translate('Additional_details_required') }}"
-                                  placeholder="{{ translate('Select_a_reason_then_add_details') }}">{{ old('skip_details', '') }}</textarea>
+                        <label for="wrapup-skip-category">{{ translate('Reason') }} <span class="call-wrapup__req">*</span></label>
+                        <select id="wrapup-skip-category"
+                                name="skip_category"
+                                class="form-select js-select js-select-manual"
+                                data-placeholder="{{ translate('Select_reason') }}"
+                                required>
+                            <option value=""></option>
+                            @foreach($availableSkipReasons as $presetReason)
+                                <option value="{{ $presetReason }}" @selected(old('skip_category') === $presetReason)>{{ $presetReason }}</option>
+                            @endforeach
+                        </select>
                     </div>
-                    <div class="call-wrapup__skip-actions">
-                        <span id="wrapup-skip-note" class="call-wrapup__submit-note" hidden></span>
-                        <button type="submit" id="wrapup-skip-submit" class="btn call-wrapup__btn-ghost" disabled>{{ translate('Mark_not_relevant_and_finish') }}</button>
+                    <div class="call-wrapup__skip-foot">
+                        <div class="call-wrapup__field">
+                            <label for="wrapup-skip-details">
+                                {{ translate('More_info') }}
+                                <span id="wrapup-skip-details-req" class="call-wrapup__req" hidden>*</span>
+                            </label>
+                            <textarea id="wrapup-skip-details"
+                                      name="skip_details"
+                                      class="form-control"
+                                      rows="2"
+                                      maxlength="500"
+                                      data-placeholder-empty="{{ translate('Select_a_reason_then_add_details') }}"
+                                      data-placeholder-required="{{ $skipPlaceholderRequired }}"
+                                      placeholder="{{ translate('Select_a_reason_then_add_details') }}">{{ old('skip_details', '') }}</textarea>
+                        </div>
+                        @if($skipGuardConfirm)
+                            <label class="call-wrapup__skip-confirm" for="wrapup-skip-confirm">
+                                <input type="checkbox" id="wrapup-skip-confirm" name="confirm_not_relevant" value="1" autocomplete="off">
+                                <span>I confirm this call is genuinely not a lead, booking, or provider enquiry. (Reviewed in the manager digest.)</span>
+                            </label>
+                        @endif
+                        <div class="call-wrapup__skip-actions">
+                            <span id="wrapup-skip-note" class="call-wrapup__submit-note" hidden></span>
+                            <button type="submit" id="wrapup-skip-submit" class="btn call-wrapup__btn-ghost" disabled>{{ translate('Mark_not_relevant_and_finish') }}</button>
+                        </div>
                     </div>
-                </div>
-            </form>
+                </form>
+            @endif
         </div>
     </details>
 </div>

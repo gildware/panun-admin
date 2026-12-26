@@ -7,6 +7,8 @@ use Illuminate\Support\Facades\Schema;
 use Modules\AdminModule\Entities\AiManagerDigest;
 use Modules\AdminModule\Entities\AiManagerFinding;
 use Modules\AdminModule\Services\AiManager\AiManagerFindingService;
+use Modules\LeadManagement\Services\CallWrapupService;
+use Modules\LeadManagement\Services\CallWrapupWhatsAppService;
 use Modules\UserManagement\Entities\User;
 
 class AiManagerDigestService
@@ -54,7 +56,10 @@ class AiManagerDigestService
                 continue;
             }
             $payload = $kind === 'leaders' ? $this->leaderPayload($user) : $this->employeePayload($user);
-            if ((int) ($payload['open'] ?? 0) === 0) {
+            $hasSkipAlert = $kind === 'leaders'
+                && (! empty($payload['call_wrapup_skips']['has_alert'])
+                    || ! empty($payload['call_whatsapp_skips']['has_alert']));
+            if ((int) ($payload['open'] ?? 0) === 0 && ! $hasSkipAlert) {
                 $skipped++;
                 continue;
             }
@@ -188,6 +193,8 @@ class AiManagerDigestService
             ->values()
             ->all();
         $payload['escalated_to_super'] = $open->where('escalation_level', '>=', 2)->count();
+        $payload['call_wrapup_skips'] = app(CallWrapupService::class)->auditNotRelevantSkips();
+        $payload['call_whatsapp_skips'] = app(CallWrapupWhatsAppService::class)->auditWhatsAppSkips();
 
         return $payload;
     }

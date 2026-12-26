@@ -11,6 +11,7 @@ class AiManagerFocusTest extends TestCase
     {
         $this->assertSame('next_followup_at', AiManagerFocus::forRule('lead.no_followup'));
         $this->assertSame('area_id', AiManagerFocus::forRule('lead.customer_missing_fields', 'area_id'));
+        $this->assertSame('start_hunting', AiManagerFocus::forRule('lead.customer_not_hunting'));
         $this->assertSame('booking_followup', AiManagerFocus::forRule('booking.followup_overdue'));
 
         $url = AiManagerFocus::url('http://127.0.0.1:8000/admin/lead/21', 'next_followup_at');

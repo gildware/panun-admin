@@ -248,12 +248,14 @@ class AiManagerAuditService
     private function customerLeadsMissingFields(string $key, array $rule): array
     {
         $drafts = [];
-        $required = $rule['fields'] ?? ['zone_id', 'area_id', 'service_category', 'estimated_service_at', 'remarks'];
+        $required = $rule['fields'] ?? ['zone_id', 'area_id', 'service_category', 'service_subcategory', 'estimated_service_at', 'service_description', 'remarks'];
         $labels = [
             'zone_id' => 'zone',
             'area_id' => 'area',
             'service_category' => 'service category',
+            'service_subcategory' => 'sub-category',
             'estimated_service_at' => 'expected service date',
+            'service_description' => 'job details',
             'remarks' => 'remarks',
         ];
         $leads = $this->openLeadQuery()->where('lead_type', 'customer')->limit(300)->get();
@@ -267,8 +269,16 @@ class AiManagerAuditService
             $missing = [];
             foreach ((array) $required as $column) {
                 $column = (string) $column;
-                $value = $column === 'remarks' ? $lead->remarks : ($fields[$column] ?? null);
-                if (empty($value)) {
+                if ($column === 'remarks') {
+                    $isMissing = trim((string) ($lead->remarks ?? '')) === '';
+                } elseif ($column === 'service_description') {
+                    $isMissing = trim((string) ($fields['service_description'] ?? '')) === ''
+                        && trim((string) ($fields['service_name'] ?? '')) === '';
+                } else {
+                    $value = $fields[$column] ?? null;
+                    $isMissing = is_string($value) ? trim($value) === '' : empty($value);
+                }
+                if ($isMissing) {
                     $missing[] = $labels[$column] ?? $column;
                 }
             }
@@ -279,6 +289,9 @@ class AiManagerAuditService
                 in_array('zone', $missing, true) => 'zone_id',
                 in_array('area', $missing, true) => 'area_id',
                 in_array('service category', $missing, true) => 'service_category',
+                in_array('sub-category', $missing, true) => 'service_subcategory',
+                in_array('expected service date', $missing, true) => 'estimated_service_at',
+                in_array('job details', $missing, true) => 'service_description',
                 in_array('remarks', $missing, true) => 'remarks',
                 default => 'estimated_service_at',
             };
@@ -413,24 +426,48 @@ class AiManagerAuditService
      */
     private function callsUnlinked(string $key, array $rule): array
     {
-        $drafts = [];
-        $calls = SuperfoneCall::query()
+        $highHours = max(1, (int) ($rule['high_hours'] ?? 2));
+        $criticalHours = max($highHours, (int) ($rule['critical_hours'] ?? 24));
+
+        $query = SuperfoneCall::query()
             ->whereNull('lead_id')
-            ->whereNull('provider_id')
             ->whereNull('booking_id')
-            ->where(fn ($w) => $w->whereNull('manual_unmatched')->orWhere('manual_unmatched', 0))
+            ->where(fn ($w) => $w->whereNull('manual_unmatched')->orWhere('manual_unmatched', 0));
+
+        if (Schema::hasColumn('superfone_calls', 'wrapup_skip_reason')) {
+            $query->where(fn ($w) => $w->whereNull('wrapup_skip_reason')->orWhere('wrapup_skip_reason', ''));
+        }
+
+        $drafts = [];
+        $calls = $query
             ->orderByDesc('started_at')
             ->limit(200)
             ->get();
+
         foreach ($calls as $call) {
+            $refTime = $call->ended_at ?? $call->started_at ?? $call->created_at;
+            $severity = (string) ($rule['severity'] ?? 'medium');
+            if ($refTime) {
+                $at = Carbon::parse($refTime);
+                if ($at->lte(now()->subHours($criticalHours))) {
+                    $severity = 'critical';
+                } elseif ($at->lte(now()->subHours($highHours))) {
+                    $severity = 'high';
+                }
+            }
+
+            $problem = $call->provider_id
+                ? 'This provider call is not linked to a customer lead or booking.'
+                : 'This call is not linked to a lead or booking.';
+
             $drafts[] = new FindingDraft(
                 $key,
-                (string) $rule['severity'],
+                $severity,
                 'call',
                 (string) $call->id,
                 $call->employee_user_id ? (string) $call->employee_user_id : null,
                 (string) $rule['title'],
-                'This call is not linked to a lead, provider or booking.',
+                $problem,
                 $rule['steps'],
                 route('admin.calls.show', $call->id),
                 'Visit call',

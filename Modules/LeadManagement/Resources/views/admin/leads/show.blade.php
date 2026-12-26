@@ -262,11 +262,10 @@
             </script>
         @endif
         
-            @include('adminmodule::admin.ai-manager._record-banner')
-
             <div class="row">
                 <div class="col-12 lead-detail-v2">
                     <div class="lead-detail-v2__wrap">
+                        @include('adminmodule::admin.ai-manager._record-banner')
                         @include('leadmanagement::admin.leads.partials._show-redesign-hero')
                         @include('leadmanagement::admin.leads.partials._show-redesign-pipeline')
 
@@ -644,7 +643,7 @@
                                             </div>
                                             <div class="col-md-6">
                                                 <label class="form-label">{{ translate('Sub_Category') }}</label>
-                                                <select name="service_subcategory" id="lead-subcategory-select" class="form-control js-select js-select-manual" disabled>
+                                                <select name="service_subcategory" id="lead-subcategory-select" class="form-control js-select js-select-manual" data-ai-focus="service_subcategory" disabled>
                                                     <option value="">{{ translate('Select_Sub_Category') }}</option>
                                                 </select>
                                             </div>
@@ -672,8 +671,24 @@
                                             </div>
                                             <div class="col-12">
                                                 <label class="form-label">{{ translate('Service_Additional_Details_(Optional)') }}</label>
-                                                <textarea name="service_description" class="form-control" rows="3" placeholder="{{ translate('Add_any_extra_information_or_requirements_for_this_service') }}">{{ $customerEditData['service_description'] ?? '' }}</textarea>
+                                                <textarea name="service_description" class="form-control" rows="3" data-ai-focus="service_description" placeholder="{{ translate('Add_any_extra_information_or_requirements_for_this_service') }}">{{ $customerEditData['service_description'] ?? '' }}</textarea>
                                             </div>
+                                            @if(($lead->hunting_status ?? \Modules\LeadManagement\Entities\Lead::HUNTING_OFF) === \Modules\LeadManagement\Entities\Lead::HUNTING_OFF)
+                                                <div class="col-12">
+                                                    <div class="border rounded p-3 bg-light">
+                                                        <div class="small text-muted mb-2">
+                                                            <span class="material-icons align-middle me-1" style="font-size: 16px;">travel_explore</span>
+                                                            {{ translate('Auto_hunting_on_save_help') }}
+                                                        </div>
+                                                        <div class="form-check mb-0">
+                                                            <input class="form-check-input border-secondary" type="checkbox" name="skip_auto_hunting" value="1" id="lead-skip-auto-hunting" style="border-color: #64748b;">
+                                                            <label class="form-check-label small fw-medium text-dark" for="lead-skip-auto-hunting">
+                                                                {{ translate('Skip_auto_hunting_label') }}
+                                                            </label>
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                            @endif
                                         </div>
                                     </div>
                                     <div class="modal-footer border-0 d-flex justify-content-end gap-2 pb-4">

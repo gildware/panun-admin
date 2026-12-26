@@ -89,6 +89,721 @@
         var followupRowEl = document.getElementById('wrapup-followup-row');
         var noFollowupHintEl = document.getElementById('wrapup-no-followup-hint');
 
+        var waBox = document.getElementById('wrapup-wa-box');
+        var waModeInput = document.getElementById('wrapup-wa-mode');
+        var waSendTypeInput = document.getElementById('wrapup-wa-send-type');
+        var waAlreadyPane = document.getElementById('wrapup-wa-already-pane');
+        var waSendPane = document.getElementById('wrapup-wa-send-pane');
+        var waSkipPane = document.getElementById('wrapup-wa-skip-pane');
+        var waTextSubpane = document.getElementById('wrapup-wa-text-subpane');
+        var waTemplateSubpane = document.getElementById('wrapup-wa-template-subpane');
+        var waMessageEl = document.getElementById('wrapup-wa-message');
+        var waMsgCountEl = document.getElementById('wrapup-wa-msg-count');
+        var waDraftBtn = document.getElementById('wrapup-wa-draft-btn');
+        var waTemplateInput = document.getElementById('wrapup-wa-template');
+        var waTemplateLang = document.getElementById('wrapup-wa-template-lang');
+        var waTplSelected = document.getElementById('wrapup-wa-tpl-selected');
+        var waTplSelectedTitle = document.getElementById('wrapup-wa-tpl-selected-title');
+        var waTplSelectedMeta = document.getElementById('wrapup-wa-tpl-selected-meta');
+        var waTplChangeBtn = document.getElementById('wrapup-wa-tpl-change-btn');
+        var waTplPicker = document.getElementById('wrapup-wa-tpl-picker');
+        var waTplSearch = document.getElementById('wrapup-wa-tpl-search');
+        var waTplFullBtn = document.getElementById('wrapup-wa-tpl-full-btn');
+        var waTplListEl = document.getElementById('wrapup-wa-tpl-list');
+        var waTplFullMode = false;
+        var waTplExpandedKeys = {};
+        var waTemplateStatus = document.getElementById('wrapup-wa-template-status');
+        var waCtxBarEl = document.getElementById('wrapup-wa-ctx-bar');
+        var waTemplateVars = document.getElementById('wrapup-wa-template-vars');
+        var waTemplatePreviewWrap = document.getElementById('wrapup-wa-template-preview-wrap');
+        var waTemplatePreview = document.getElementById('wrapup-wa-template-preview');
+        var waSkipCategory = document.getElementById('wrapup-wa-skip-category');
+        var waSkipDetails = document.getElementById('wrapup-wa-skip-details');
+        var waSkipDetailsReq = document.getElementById('wrapup-wa-skip-details-req');
+        var waTemplatesList = [];
+        var waActiveTpl = null;
+        var waActiveFilter = 'recommended';
+
+        var waVarContext = null;
+        var waCtxJsonEl = document.getElementById('wrapup-wa-template-context');
+        var waCtxRaw = waCtxJsonEl ? (waCtxJsonEl.getAttribute('data-json') || waCtxJsonEl.textContent || '') : '';
+        if (waCtxRaw) {
+            try {
+                waVarContext = JSON.parse(waCtxRaw);
+            } catch (_e) {
+                waVarContext = null;
+            }
+        }
+        var waVarSelection = {
+            bookingId: (waVarContext && waVarContext.active_booking_id) ? String(waVarContext.active_booking_id) : '',
+            leadId: (waVarContext && waVarContext.active_lead_id) ? String(waVarContext.active_lead_id) : ''
+        };
+
+        function waHelper() {
+            return window.WaTemplateVarsHelper || null;
+        }
+
+        function waHelperOpts() {
+            var liveCallback = followupAtEl ? formatFollowupForTemplate(followupAtEl.value) : '';
+            var liveOverrides = {};
+            if (liveCallback) {
+                liveOverrides.callback_time = { value: liveCallback, source: 'Follow-up input' };
+            }
+            return {
+                selection: waVarSelection,
+                liveOverrides: liveOverrides,
+                fallback: {
+                    contactName: waBox ? (waBox.getAttribute('data-wa-customer-name') || '') : '',
+                    serviceName: waBox ? (waBox.getAttribute('data-wa-service-name') || '') : '',
+                    callbackTime: waBox ? (waBox.getAttribute('data-wa-callback-time') || '') : '',
+                    phone: waBox ? (waBox.getAttribute('data-wa-phone') || '') : ''
+                }
+            };
+        }
+
+        function setWaMode(nextMode) {
+            if (!waBox || !waModeInput) return;
+            waModeInput.value = nextMode;
+            waBox.querySelectorAll('[data-wa-switch]').forEach(function (btn) {
+                btn.classList.toggle('is-active', btn.getAttribute('data-wa-switch') === nextMode);
+            });
+            if (waAlreadyPane) waAlreadyPane.hidden = nextMode !== 'already_sent';
+            if (waSendPane) waSendPane.hidden = nextMode !== 'send';
+            if (waSkipPane) waSkipPane.hidden = nextMode !== 'skip';
+            if (nextMode === 'send' && waSendTypeInput && waSendTypeInput.value === 'template') {
+                loadWaTemplatesIfNeeded();
+            }
+            evaluateMain();
+        }
+
+        function setWaSendType(nextType) {
+            if (!waBox || !waSendTypeInput) return;
+            var sessionOpen = waBox.getAttribute('data-wa-session-open') === '1';
+            var resolved = (sessionOpen && nextType === 'text') ? 'text' : 'template';
+            waSendTypeInput.value = resolved;
+            waBox.querySelectorAll('[data-wa-sendtype]').forEach(function (btn) {
+                btn.classList.toggle('is-active', btn.getAttribute('data-wa-sendtype') === resolved);
+            });
+            if (waTextSubpane) waTextSubpane.hidden = resolved !== 'text';
+            if (waTemplateSubpane) waTemplateSubpane.hidden = resolved !== 'template';
+            if (resolved === 'template') {
+                loadWaTemplatesIfNeeded();
+            }
+            evaluateMain();
+        }
+
+        function renderWaTemplatePreview(tpl) {
+            if (!waTemplatePreview || !waTemplateVars) return;
+            if (!tpl || !tpl.body_text) {
+                if (waTemplatePreviewWrap) waTemplatePreviewWrap.hidden = true;
+                waTemplatePreview.innerHTML = '';
+                return;
+            }
+            var bodyHtml = escapeHtml(String(tpl.body_text));
+            var inputs = waTemplateVars.querySelectorAll('input[name="whatsapp_body_params[]"], textarea[name="whatsapp_body_params[]"]');
+            var named = Array.isArray(tpl.body_named_param_names) ? tpl.body_named_param_names : [];
+            inputs.forEach(function (inp, idx) {
+                var val = (inp.value || '').trim();
+                var tokenLabel = named[idx] || String(idx + 1);
+                var replacement = val !== ''
+                    ? escapeHtml(val)
+                    : ('<span class="call-wrapup__wa-ph">{{' + escapeHtml(tokenLabel) + '}}</span>');
+                if (named[idx]) {
+                    bodyHtml = bodyHtml.split('{{' + escapeHtml(named[idx]) + '}}').join(replacement);
+                }
+                bodyHtml = bodyHtml.split('{{' + (idx + 1) + '}}').join(replacement);
+            });
+            waTemplatePreview.innerHTML = bodyHtml;
+            if (waTemplatePreviewWrap) waTemplatePreviewWrap.hidden = false;
+        }
+
+        function formatFollowupForTemplate(rawVal) {
+            var v = String(rawVal || '').trim();
+            if (!v) return '';
+            var d = new Date(v);
+            if (isNaN(d.getTime())) return '';
+            var months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+            var hrs = d.getHours();
+            var mins = d.getMinutes();
+            var ampm = hrs >= 12 ? 'PM' : 'AM';
+            var h12 = hrs % 12;
+            if (h12 === 0) h12 = 12;
+            return d.getDate() + ' ' + months[d.getMonth()] + ', ' + h12 + ':' + (mins < 10 ? '0' + mins : mins) + ' ' + ampm;
+        }
+
+        function resolveWrapupTemplateVar(pName, index) {
+            var helper = waHelper();
+            if (helper) {
+                return helper.resolveAutoValue(waVarContext, pName, index, waHelperOpts());
+            }
+            var lower = String(pName || '').toLowerCase();
+            var customerName = waBox ? (waBox.getAttribute('data-wa-customer-name') || '') : '';
+            var serviceName = waBox ? (waBox.getAttribute('data-wa-service-name') || '') : '';
+            var callbackFallback = waBox ? (waBox.getAttribute('data-wa-callback-time') || '') : '';
+            var liveCallback = followupAtEl ? formatFollowupForTemplate(followupAtEl.value) : '';
+
+            if (lower === 'customer_name' || lower === 'user_name' || lower === 'name' || (!lower && index === 0)) {
+                return { value: customerName, source: customerName ? 'Profile' : '', key: 'customer_name' };
+            }
+            if (lower === 'service_name' || lower === 'service') {
+                return { value: serviceName, source: serviceName ? 'Lead' : '', key: 'service_name' };
+            }
+            if (lower === 'callback_time' || lower === 'booking_datetime' || lower === 'followup_time') {
+                var val = liveCallback || callbackFallback;
+                return { value: val, source: liveCallback ? 'Follow-up input' : (val ? 'Lead' : ''), key: 'callback_time' };
+            }
+            return { value: '', source: '', key: '' };
+        }
+
+        function isDraftableTemplateVar(pName, index) {
+            var lower = String(pName || '').toLowerCase();
+            if (lower === 'call_summary' || lower === 'details_requested' || lower === 'quote_details' || lower === 'next_step') {
+                return true;
+            }
+            return !lower && index === 1;
+        }
+
+        function syncCallbackTemplateInputs() {
+            if (!waTemplateVars || !followupAtEl) return;
+            var formatted = formatFollowupForTemplate(followupAtEl.value);
+            if (!formatted) return;
+            var changed = false;
+            var helper = waHelper();
+            waTemplateVars.querySelectorAll('input[data-wa-sync-callback="1"]').forEach(function (inp) {
+                if (inp.dataset.waManual !== '1') {
+                    inp.value = formatted;
+                    inp.dataset.waAutofilled = '1';
+                    var badgeId = inp.getAttribute('data-wa-badge-id');
+                    var badgeEl = badgeId ? document.getElementById(badgeId) : null;
+                    if (helper) helper.updateSourceBadge(badgeEl, 'Follow-up input');
+                    changed = true;
+                }
+            });
+            if (changed && waActiveTpl) {
+                renderWaTemplatePreview(waActiveTpl);
+                evaluateMain();
+            }
+        }
+
+        function renderWrapupCtxBar(tpl) {
+            if (!waCtxBarEl) return;
+            var helper = waHelper();
+            var headerNamed = tpl && Array.isArray(tpl.header_named_param_names) ? tpl.header_named_param_names : [];
+            var headerCount = tpl ? (parseInt(tpl.header_text_placeholder_count || '0', 10) || headerNamed.length) : 0;
+            var bodyNamed = tpl && Array.isArray(tpl.body_named_param_names) ? tpl.body_named_param_names : [];
+            var bodyCount = tpl ? (parseInt(tpl.body_placeholder_count || '0', 10) || bodyNamed.length) : 0;
+
+            if (!helper || !tpl || (headerCount + bodyCount) === 0 || !waVarContext) {
+                waCtxBarEl.innerHTML = '';
+                waCtxBarEl.hidden = true;
+                return;
+            }
+
+            helper.renderContextBar(waCtxBarEl, waVarContext, waVarSelection, function () {
+                if (waTemplateVars) {
+                    helper.applyAutoFillToContainer(waTemplateVars, waVarContext, waHelperOpts());
+                    if (waActiveTpl) renderWaTemplatePreview(waActiveTpl);
+                    evaluateMain();
+                }
+            });
+        }
+
+        function bindWrapupVarsDelegatedEvents() {
+            if (!waTemplateVars || waTemplateVars.dataset.waVarsBound === '1') return;
+            waTemplateVars.dataset.waVarsBound = '1';
+
+            waTemplateVars.addEventListener('input', function (ev) {
+                var target = ev.target;
+                if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) {
+                    target.dataset.waManual = '1';
+                    var badgeId = target.getAttribute('data-wa-badge-id');
+                    var badgeEl = badgeId ? document.getElementById(badgeId) : null;
+                    if (waHelper()) {
+                        waHelper().updateSourceBadge(badgeEl, '');
+                    }
+                }
+                if (waActiveTpl) renderWaTemplatePreview(waActiveTpl);
+                evaluateMain();
+            });
+
+            waTemplateVars.addEventListener('click', function (ev) {
+                var btn = ev.target && ev.target.closest ? ev.target.closest('[data-wa-wrapup-insert]') : null;
+                if (!btn) return;
+                ev.preventDefault();
+                ev.stopPropagation();
+
+                var helper = waHelper();
+                if (!helper) return;
+                var inputId = btn.getAttribute('data-wa-wrapup-insert');
+                var inputEl = inputId ? document.getElementById(inputId) : null;
+                if (!inputEl) return;
+
+                var groups = helper.buildInsertGroups(waVarContext, waHelperOpts());
+                helper.openInsertMenu(btn, groups, function (item) {
+                    inputEl.value = item.value;
+                    inputEl.dataset.waManual = '1';
+                    var badgeId = inputEl.getAttribute('data-wa-badge-id');
+                    var badgeEl = badgeId ? document.getElementById(badgeId) : null;
+                    helper.updateSourceBadge(badgeEl, item.source || '');
+                    if (waActiveTpl) renderWaTemplatePreview(waActiveTpl);
+                    evaluateMain();
+                    inputEl.focus();
+                });
+            });
+        }
+
+        function renderWaTemplateVars(tpl) {
+            if (!waTemplateVars) return;
+            bindWrapupVarsDelegatedEvents();
+            waTemplateVars.innerHTML = '';
+            if (waHelper()) waHelper().closeMenu();
+            if (!tpl) {
+                waTemplateVars.hidden = true;
+                if (waTemplatePreviewWrap) waTemplatePreviewWrap.hidden = true;
+                renderWrapupCtxBar(null);
+                return;
+            }
+
+            var headerNamed = Array.isArray(tpl.header_named_param_names) ? tpl.header_named_param_names : [];
+            var headerCount = parseInt(tpl.header_text_placeholder_count || '0', 10) || headerNamed.length;
+            var bodyNamed = Array.isArray(tpl.body_named_param_names) ? tpl.body_named_param_names : [];
+            var bodyCount = parseInt(tpl.body_placeholder_count || '0', 10) || bodyNamed.length;
+            var mediaFmt = tpl.header_media_format || null;
+            var showInsert = waHelper() ? waHelper().hasAnyInsertData(waVarContext, waHelperOpts()) : false;
+
+            for (var h = 0; h < headerCount; h++) {
+                var hName = headerNamed[h] || '';
+                var hLabel = hName ? ('Header: ' + hName) : ('Header variable {{' + (h + 1) + '}}');
+                var hRes = resolveWrapupTemplateVar(hName, h);
+                var hInputId = 'wrapup-wa-hdr-param-' + h;
+                var hBadgeId = hInputId + '-src';
+                var hHasSrc = hRes.value !== '' && hRes.source !== '';
+                var hDiv = document.createElement('div');
+                hDiv.className = 'call-wrapup__field';
+                hDiv.innerHTML = '<div class="wa-tv-var-head">'
+                    + '<div class="wa-tv-var-head-left">'
+                    + '<label for="' + escapeHtml(hInputId) + '">' + escapeHtml(hLabel) + ' <span class="call-wrapup__req">*</span></label>'
+                    + '<span id="' + escapeHtml(hBadgeId) + '" class="wa-tv-source-badge"' + (hHasSrc ? '' : ' hidden') + '>' + escapeHtml(hHasSrc ? hRes.source : '') + '</span>'
+                    + '</div>'
+                    + '<div class="wa-tv-var-head-actions">'
+                    + (showInsert ? '<button type="button" class="wa-tv-insert-btn" data-wa-wrapup-insert="' + escapeHtml(hInputId) + '" aria-haspopup="menu" aria-expanded="false" title="Insert value from Profile, Lead, or Booking"><span class="material-icons" aria-hidden="true">bolt</span><span>Insert ▾</span></button>' : '')
+                    + '</div>'
+                    + '</div>'
+                    + '<input type="text" id="' + escapeHtml(hInputId) + '" name="whatsapp_header_params[]" class="form-control" maxlength="200"'
+                    + ' data-wa-var-name="' + escapeHtml(hName) + '"'
+                    + ' data-wa-var-index="' + h + '"'
+                    + ' data-wa-badge-id="' + escapeHtml(hBadgeId) + '"'
+                    + (hRes.value ? ' data-wa-autofilled="1"' : '')
+                    + ' value="' + escapeHtml(hRes.value) + '" placeholder="' + escapeHtml(hLabel) + '">';
+                waTemplateVars.appendChild(hDiv);
+            }
+
+            if (mediaFmt && headerCount === 0) {
+                var mDiv = document.createElement('div');
+                mDiv.className = 'call-wrapup__field';
+                mDiv.innerHTML = '<label>Header ' + escapeHtml(String(mediaFmt).toLowerCase()) + ' URL <span class="call-wrapup__req">*</span></label>'
+                    + '<input type="url" name="whatsapp_header_media_url" class="form-control" maxlength="2000" placeholder="https://...">';
+                waTemplateVars.appendChild(mDiv);
+            }
+
+            for (var i = 0; i < bodyCount; i++) {
+                var pName = bodyNamed[i] || '';
+                var lowerName = String(pName).toLowerCase();
+                var bLabel = pName ? ('Variable: ' + pName) : ('Variable {{' + (i + 1) + '}}');
+                var bRes = resolveWrapupTemplateVar(pName, i);
+                var bInputId = 'wrapup-wa-body-param-' + i;
+                var bBadgeId = bInputId + '-src';
+                var bHasSrc = bRes.value !== '' && bRes.source !== '';
+                var bDiv = document.createElement('div');
+                bDiv.className = 'call-wrapup__field';
+                var extraBtn = isDraftableTemplateVar(pName, i)
+                    ? '<button type="button" class="btn call-wrapup__btn-ghost call-wrapup__wa-fill-remarks" data-wa-draft-var="' + i + '"><span class="material-icons" aria-hidden="true">auto_awesome</span> Draft from remarks</button>'
+                    : '';
+                var insertBtn = showInsert
+                    ? '<button type="button" class="wa-tv-insert-btn" data-wa-wrapup-insert="' + escapeHtml(bInputId) + '" aria-haspopup="menu" aria-expanded="false" title="Insert value from Profile, Lead, or Booking"><span class="material-icons" aria-hidden="true">bolt</span><span>Insert ▾</span></button>'
+                    : '';
+                var isCallbackField = (lowerName === 'callback_time' || lowerName === 'booking_datetime' || lowerName === 'followup_time' || lowerName === 'follow_up_time' || lowerName === 'next_followup' || lowerName === 'next_followup_at');
+                bDiv.innerHTML = '<div class="wa-tv-var-head">'
+                    + '<div class="wa-tv-var-head-left">'
+                    + '<label for="' + escapeHtml(bInputId) + '">' + escapeHtml(bLabel) + ' <span class="call-wrapup__req">*</span></label>'
+                    + '<span id="' + escapeHtml(bBadgeId) + '" class="wa-tv-source-badge"' + (bHasSrc ? '' : ' hidden') + '>' + escapeHtml(bHasSrc ? bRes.source : '') + '</span>'
+                    + '</div>'
+                    + '<div class="wa-tv-var-head-actions">' + extraBtn + insertBtn + '</div>'
+                    + '</div>'
+                    + '<input type="text" id="' + escapeHtml(bInputId) + '" name="whatsapp_body_params[]" class="form-control" maxlength="600"'
+                    + ' data-wa-var-name="' + escapeHtml(pName) + '"'
+                    + ' data-wa-var-index="' + i + '"'
+                    + ' data-wa-badge-id="' + escapeHtml(bBadgeId) + '"'
+                    + (bRes.value ? ' data-wa-autofilled="1"' : '')
+                    + (isCallbackField ? ' data-wa-sync-callback="1"' : '')
+                    + ' value="' + escapeHtml(bRes.value) + '" placeholder="' + escapeHtml(bLabel) + '">';
+                waTemplateVars.appendChild(bDiv);
+            }
+
+            waTemplateVars.hidden = waTemplateVars.children.length === 0;
+            renderWrapupCtxBar(tpl);
+
+            waTemplateVars.querySelectorAll('[data-wa-draft-var]').forEach(function (btn) {
+                btn.addEventListener('click', function () {
+                    var idx = parseInt(btn.getAttribute('data-wa-draft-var') || '-1', 10);
+                    var inputs = waTemplateVars.querySelectorAll('input[name="whatsapp_body_params[]"]');
+                    var target = inputs[idx];
+                    if (!target || btn.disabled) return;
+                    var draftUrl = waBox ? waBox.getAttribute('data-wa-draft-url') : '';
+                    var rawRemarks = remarksEl ? remarksEl.value.trim() : '';
+                    if (!rawRemarks) {
+                        notify('error', 'Write call remarks first so we can draft the summary.');
+                        return;
+                    }
+                    if (!draftUrl) {
+                        target.value = rawRemarks.replace(/[\r\n\t]+/g, ' ').replace(/ {2,}/g, ' ').trim();
+                        target.dataset.waManual = '1';
+                        renderWaTemplatePreview(tpl);
+                        evaluateMain();
+                        return;
+                    }
+                    btn.disabled = true;
+                    var originalHtml = btn.innerHTML;
+                    btn.textContent = 'Drafting…';
+                    fetch(draftUrl, {
+                        method: 'POST',
+                        headers: {
+                            'Accept': 'application/json',
+                            'Content-Type': 'application/json',
+                            'X-Requested-With': 'XMLHttpRequest',
+                            'X-CSRF-TOKEN': csrfToken()
+                        },
+                        body: JSON.stringify({
+                            remarks: rawRemarks,
+                            next_followup_at: followupAtEl ? followupAtEl.value : '',
+                            next_followup_reason: followupReasonEl ? followupReasonEl.value : '',
+                            for_template_summary: true
+                        }),
+                        credentials: 'same-origin'
+                    }).then(function (r) {
+                        return r.json().catch(function () { return null; });
+                    }).then(function (res) {
+                        var drafted = (res && res.ok && res.draft) ? String(res.draft) : rawRemarks;
+                        target.value = drafted.replace(/[\r\n\t]+/g, ' ').replace(/ {2,}/g, ' ').trim();
+                        target.dataset.waManual = '1';
+                        var badgeId = target.getAttribute('data-wa-badge-id');
+                        var badgeEl = badgeId ? document.getElementById(badgeId) : null;
+                        if (waHelper()) waHelper().updateSourceBadge(badgeEl, 'AI draft');
+                        renderWaTemplatePreview(tpl);
+                        evaluateMain();
+                    }).catch(function () {
+                        target.value = rawRemarks.replace(/[\r\n\t]+/g, ' ').replace(/ {2,}/g, ' ').trim();
+                        target.dataset.waManual = '1';
+                        renderWaTemplatePreview(tpl);
+                        evaluateMain();
+                    }).finally(function () {
+                        btn.disabled = false;
+                        btn.innerHTML = originalHtml;
+                    });
+                });
+            });
+
+            renderWaTemplatePreview(tpl);
+        }
+
+        function selectWaTemplate(tpl, collapsePicker) {
+            waActiveTpl = tpl || null;
+            if (waTemplateInput) waTemplateInput.value = tpl ? (tpl.name || '') : '';
+            if (waTemplateLang) waTemplateLang.value = tpl ? (tpl.language || 'en') : 'en';
+
+            if (tpl && waTplSelected) {
+                if (waTplSelectedTitle) waTplSelectedTitle.textContent = tpl.label || tpl.name;
+                if (waTplSelectedMeta) {
+                    var metaBits = [tpl.name, tpl.language || 'en'];
+                    if (tpl.category) metaBits.push(String(tpl.category).toUpperCase());
+                    waTplSelectedMeta.textContent = metaBits.join(' · ');
+                }
+                waTplSelected.hidden = false;
+                if (waTplPicker && collapsePicker !== false) {
+                    waTplPicker.hidden = true;
+                }
+            } else {
+                if (waTplSelected) waTplSelected.hidden = true;
+                if (waTplPicker) waTplPicker.hidden = false;
+            }
+
+            renderWaTemplateVars(tpl || null);
+            renderWaTemplateList();
+            evaluateMain();
+        }
+
+        function renderWaTemplateList() {
+            if (!waTplListEl) return;
+            var query = waTplSearch ? waTplSearch.value.trim().toLowerCase() : '';
+            var filtered = waTemplatesList.filter(function (tpl) {
+                if (query !== '') {
+                    var hay = [
+                        tpl.label || '',
+                        tpl.name || '',
+                        tpl.category || '',
+                        tpl.group || '',
+                        tpl.body_text || ''
+                    ].join(' ').toLowerCase();
+                    return hay.indexOf(query) !== -1;
+                }
+                if (waActiveFilter === 'recommended') {
+                    return tpl.group === 'recommended';
+                }
+                if (waActiveFilter === 'customer') {
+                    return tpl.group === 'recommended' || tpl.group === 'customer';
+                }
+                return true;
+            });
+
+            waTplListEl.innerHTML = '';
+            if (!filtered.length) {
+                var empty = document.createElement('div');
+                empty.className = 'call-wrapup__wa-tpl-empty';
+                empty.textContent = query
+                    ? 'No approved templates match "' + query + '".'
+                    : 'No templates in this tab yet — try "Customer" or "All / Other".';
+                waTplListEl.appendChild(empty);
+                return;
+            }
+
+            var selectedKey = waActiveTpl ? (waActiveTpl.name + '|' + (waActiveTpl.language || 'en')) : '';
+            if (waTplFullBtn) {
+                waTplFullBtn.classList.toggle('is-active', !!waTplFullMode);
+                waTplFullBtn.setAttribute('aria-pressed', waTplFullMode ? 'true' : 'false');
+            }
+            waTplListEl.classList.toggle('is-full-msg', !!waTplFullMode);
+
+            filtered.forEach(function (tpl) {
+                var key = tpl.name + '|' + (tpl.language || 'en');
+                var rawBody = String(tpl.body_text || tpl.preview || '').trim();
+                var cardState = waTplExpandedKeys[key];
+                var isExpanded = typeof cardState === 'boolean' ? cardState : !!waTplFullMode;
+
+                var card = document.createElement('div');
+                card.className = 'call-wrapup__wa-tpl-card'
+                    + (key === selectedKey ? ' is-selected' : '')
+                    + (isExpanded ? ' is-expanded' : '');
+                card.setAttribute('role', 'option');
+                card.setAttribute('tabindex', '0');
+                card.setAttribute('aria-selected', key === selectedKey ? 'true' : 'false');
+                card.setAttribute('data-wa-tpl-key', key);
+
+                var catUpper = String(tpl.category || 'UTILITY').toUpperCase();
+                var badges = '';
+                if (tpl.group === 'recommended') {
+                    badges += '<span class="call-wrapup__wa-tpl-badge is-rec">Recommended</span>';
+                } else if (tpl.group === 'other') {
+                    badges += '<span class="call-wrapup__wa-tpl-badge">Other</span>';
+                }
+                badges += '<span class="call-wrapup__wa-tpl-badge' + (catUpper === 'MARKETING' ? ' is-mkt' : '') + '">' + escapeHtml(catUpper) + '</span>';
+
+                var bodyHtml = '';
+                if (rawBody) {
+                    if (isExpanded) {
+                        var fullEsc = escapeHtml(rawBody).replace(/\{\{([^{}]+)\}\}/g, function (_m, tok) {
+                            return '<span class="call-wrapup__wa-ph">{{' + tok + '}}</span>';
+                        });
+                        bodyHtml = '<div class="call-wrapup__wa-tpl-card-body">' + fullEsc + '</div>';
+                    } else {
+                        var bodyPreview = rawBody.replace(/\s+/g, ' ').trim();
+                        bodyHtml = '<div class="call-wrapup__wa-tpl-card-body">' + escapeHtml(bodyPreview) + '</div>';
+                    }
+                }
+
+                var footHtml = '';
+                if (rawBody) {
+                    footHtml = '<div class="call-wrapup__wa-tpl-card-foot">'
+                        + '<span class="call-wrapup__wa-tpl-card-hint">Click card to use template</span>'
+                        + '<button type="button" class="call-wrapup__wa-tpl-card-more' + (isExpanded ? ' is-open' : '') + '" aria-expanded="' + (isExpanded ? 'true' : 'false') + '">'
+                        + '<span class="material-icons" aria-hidden="true">' + (isExpanded ? 'visibility_off' : 'subject') + '</span>'
+                        + '<span>' + (isExpanded ? 'Hide full message' : 'Full message') + '</span>'
+                        + '</button>'
+                        + '</div>';
+                }
+
+                card.innerHTML = '<div class="call-wrapup__wa-tpl-card-top">'
+                    + '<span class="call-wrapup__wa-tpl-card-title">' + escapeHtml(tpl.label || tpl.name) + '</span>'
+                    + '<span class="call-wrapup__wa-tpl-badges">' + badges + '</span>'
+                    + '</div>'
+                    + '<div class="call-wrapup__wa-tpl-card-slug">' + escapeHtml(tpl.name) + ' · ' + escapeHtml(tpl.language || 'en') + '</div>'
+                    + bodyHtml
+                    + footHtml;
+
+                var moreBtn = card.querySelector('.call-wrapup__wa-tpl-card-more');
+                if (moreBtn) {
+                    moreBtn.addEventListener('click', function (ev) {
+                        ev.stopPropagation();
+                        ev.preventDefault();
+                        waTplExpandedKeys[key] = !isExpanded;
+                        renderWaTemplateList();
+                    });
+                }
+
+                card.addEventListener('click', function () {
+                    selectWaTemplate(tpl, true);
+                });
+                card.addEventListener('keydown', function (ev) {
+                    if (ev.key === 'Enter' || ev.key === ' ') {
+                        if (ev.target && ev.target.closest && ev.target.closest('.call-wrapup__wa-tpl-card-more')) return;
+                        ev.preventDefault();
+                        selectWaTemplate(tpl, true);
+                    }
+                });
+                waTplListEl.appendChild(card);
+            });
+        }
+
+        function loadWaTemplatesIfNeeded() {
+            if (!waBox || !waTemplateInput || waBox.dataset.waTemplatesLoaded === '1') {
+                return;
+            }
+            var url = waBox.getAttribute('data-wa-templates-url');
+            if (!url) return;
+            waBox.dataset.waTemplatesLoaded = '1';
+
+            fetch(url, {
+                headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+                credentials: 'same-origin'
+            }).then(function (resp) {
+                return resp.json().catch(function () { return { ok: false, templates: [] }; });
+            }).then(function (data) {
+                var list = (data && Array.isArray(data.templates)) ? data.templates : [];
+                waTemplatesList = list;
+                if (!list.length) {
+                    if (waTplListEl) {
+                        waTplListEl.innerHTML = '<div class="call-wrapup__wa-tpl-empty">No approved Meta templates available.</div>';
+                    }
+                    if (waTemplateStatus) {
+                        waTemplateStatus.textContent = (data && data.error)
+                            ? ('Could not load templates (' + data.error + '). Switch to Skip if needed.')
+                            : 'No approved Meta templates found. Switch to Skip if needed.';
+                        waTemplateStatus.hidden = false;
+                    }
+                    evaluateMain();
+                    return;
+                }
+                if (waTemplateStatus) {
+                    waTemplateStatus.hidden = true;
+                }
+                var hasRec = list.some(function (t) { return t.group === 'recommended'; });
+                if (!hasRec) {
+                    waActiveFilter = 'customer';
+                    waBox.querySelectorAll('[data-wa-tpl-filter]').forEach(function (pill) {
+                        pill.classList.toggle('is-active', pill.getAttribute('data-wa-tpl-filter') === waActiveFilter);
+                    });
+                }
+                var preferredName = (waBox.getAttribute('data-wa-preferred-template') || '').toLowerCase();
+                var preferredTpl = null;
+                if (preferredName) {
+                    for (var i = 0; i < list.length; i++) {
+                        if (String(list[i].name || '').toLowerCase() === preferredName) {
+                            preferredTpl = list[i];
+                            break;
+                        }
+                    }
+                }
+                if (preferredTpl) {
+                    selectWaTemplate(preferredTpl, true);
+                } else {
+                    renderWaTemplateList();
+                    evaluateMain();
+                }
+            }).catch(function () {
+                if (waTplListEl) {
+                    waTplListEl.innerHTML = '<div class="call-wrapup__wa-tpl-empty">Could not load Meta templates right now.</div>';
+                }
+                if (waTemplateStatus) {
+                    waTemplateStatus.textContent = 'Could not load Meta templates right now. Switch to Skip if needed.';
+                    waTemplateStatus.hidden = false;
+                }
+                evaluateMain();
+            });
+        }
+
+        if (waBox && waBox.dataset.waBound !== '1') {
+            waBox.dataset.waBound = '1';
+            waBox.querySelectorAll('[data-wa-switch]').forEach(function (btn) {
+                btn.addEventListener('click', function () {
+                    setWaMode(btn.getAttribute('data-wa-switch') || 'send');
+                });
+            });
+            waBox.querySelectorAll('[data-wa-sendtype]').forEach(function (btn) {
+                btn.addEventListener('click', function () {
+                    setWaSendType(btn.getAttribute('data-wa-sendtype') || 'text');
+                });
+            });
+            waBox.querySelectorAll('[data-wa-tpl-filter]').forEach(function (pill) {
+                pill.addEventListener('click', function () {
+                    waActiveFilter = pill.getAttribute('data-wa-tpl-filter') || 'recommended';
+                    waBox.querySelectorAll('[data-wa-tpl-filter]').forEach(function (p) {
+                        p.classList.toggle('is-active', p === pill);
+                    });
+                    if (waTplSearch) waTplSearch.value = '';
+                    renderWaTemplateList();
+                });
+            });
+            if (waTplSearch) {
+                waTplSearch.addEventListener('input', renderWaTemplateList);
+            }
+            if (waTplFullBtn) {
+                waTplFullBtn.addEventListener('click', function () {
+                    waTplFullMode = !waTplFullMode;
+                    waTplExpandedKeys = {};
+                    renderWaTemplateList();
+                });
+            }
+            if (waTplChangeBtn && waTplPicker) {
+                waTplChangeBtn.addEventListener('click', function () {
+                    waTplPicker.hidden = !waTplPicker.hidden;
+                    if (!waTplPicker.hidden) {
+                        renderWaTemplateList();
+                        if (waTplSearch) waTplSearch.focus();
+                    }
+                });
+            }
+            if (waTemplateInput && waSendTypeInput && waSendTypeInput.value === 'template') {
+                loadWaTemplatesIfNeeded();
+            }
+            if (waDraftBtn && waMessageEl) {
+                waDraftBtn.addEventListener('click', function () {
+                    var draftUrl = waBox.getAttribute('data-wa-draft-url');
+                    if (!draftUrl || waDraftBtn.disabled) return;
+                    waDraftBtn.disabled = true;
+                    var originalText = waDraftBtn.innerHTML;
+                    waDraftBtn.textContent = 'Drafting…';
+                    fetch(draftUrl, {
+                        method: 'POST',
+                        headers: {
+                            'Accept': 'application/json',
+                            'Content-Type': 'application/json',
+                            'X-Requested-With': 'XMLHttpRequest',
+                            'X-CSRF-TOKEN': csrfToken()
+                        },
+                        body: JSON.stringify({
+                            remarks: remarksEl ? remarksEl.value : '',
+                            next_followup_at: followupAtEl ? followupAtEl.value : '',
+                            next_followup_reason: followupReasonEl ? followupReasonEl.value : ''
+                        }),
+                        credentials: 'same-origin'
+                    }).then(function (r) {
+                        return r.json().catch(function () { return null; });
+                    }).then(function (res) {
+                        if (res && res.ok && res.draft) {
+                            waMessageEl.value = res.draft;
+                            evaluateMain();
+                        } else {
+                            notify('error', 'Could not draft WhatsApp message.');
+                        }
+                    }).catch(function () {
+                        notify('error', 'Could not draft WhatsApp message.');
+                    }).finally(function () {
+                        waDraftBtn.disabled = false;
+                        waDraftBtn.innerHTML = originalText;
+                    });
+                });
+            }
+        }
+
         function evaluateMain() {
             if (!mainForm || !saveBtn) {
                 return false;
@@ -150,17 +865,115 @@
                 }
             }
 
+            var waActionKind = 'none';
+            var waPhoneLabel = waBox ? (waBox.getAttribute('data-wa-phone') || 'customer') : 'customer';
+
+            if (waBox && waBox.getAttribute('data-wa-applicable') === '1' && waModeInput) {
+                var waMode = (waModeInput.value || '').trim();
+                var waSessionOpen = waBox.getAttribute('data-wa-session-open') === '1';
+                var waSendType = waSendTypeInput ? (waSendTypeInput.value || (waSessionOpen ? 'text' : 'template')) : (waSessionOpen ? 'text' : 'template');
+                if (!waSessionOpen) waSendType = 'template';
+                var waMinMsg = parseInt(waBox.getAttribute('data-wa-min-msg') || '12', 10) || 12;
+                var waMinOther = parseInt(waBox.getAttribute('data-wa-min-other') || '8', 10) || 8;
+
+                if (waMode === 'send') {
+                    if (waSendType === 'text' && waSessionOpen) {
+                        waActionKind = 'send_text';
+                        var waLen = waMessageEl ? waMessageEl.value.trim().length : 0;
+                        if (waMsgCountEl) {
+                            if (waLen >= waMinMsg) {
+                                waMsgCountEl.textContent = waLen + ' / ' + waMinMsg + ' ✓';
+                                waMsgCountEl.classList.add('is-ready');
+                            } else {
+                                waMsgCountEl.textContent = waLen + ' / ' + waMinMsg + ' min';
+                                waMsgCountEl.classList.remove('is-ready');
+                            }
+                        }
+                        if (waLen < waMinMsg) {
+                            missing.push('write WhatsApp update (' + waMinMsg + '+ chars)');
+                        }
+                    } else {
+                        waActionKind = 'send_template';
+                        var tplName = waTemplateInput ? (waTemplateInput.value || '').trim() : '';
+                        if (!tplName) {
+                            missing.push('select WhatsApp template');
+                        } else if (waTemplateVars) {
+                            var emptyVar = false;
+                            waTemplateVars.querySelectorAll('input, textarea').forEach(function (field) {
+                                if ((field.value || '').trim() === '') {
+                                    emptyVar = true;
+                                }
+                            });
+                            if (emptyVar) {
+                                missing.push('fill WhatsApp template fields');
+                            }
+                        }
+                    }
+                } else if (waMode === 'skip') {
+                    waActionKind = 'skip';
+                    var skipCat = waSkipCategory ? (waSkipCategory.value || '').trim() : '';
+                    var skipDet = waSkipDetails ? (waSkipDetails.value || '').trim() : '';
+                    var needDet = skipCat === 'Other';
+                    if (waSkipDetailsReq) waSkipDetailsReq.hidden = !needDet;
+                    if (!skipCat) {
+                        missing.push('select WhatsApp skip reason');
+                    } else if (needDet && skipDet.length < waMinOther) {
+                        missing.push('add WhatsApp skip details (' + waMinOther + '+ chars)');
+                    }
+                } else if (waMode === 'already_sent') {
+                    waActionKind = 'already_sent';
+                } else {
+                    missing.push('send or skip WhatsApp update');
+                }
+            }
+
+            if (waActionKind === 'send_text') {
+                saveBtn.innerHTML = '<span class="material-icons" aria-hidden="true">send</span> Save, send WhatsApp &amp; finish';
+            } else if (waActionKind === 'send_template') {
+                saveBtn.innerHTML = '<span class="material-icons" aria-hidden="true">send</span> Save, send WhatsApp template &amp; finish';
+            } else if (waActionKind === 'skip') {
+                saveBtn.innerHTML = '<span class="material-icons" aria-hidden="true">check_circle</span> Save &amp; finish (no WhatsApp)';
+            } else {
+                saveBtn.innerHTML = '<span class="material-icons" aria-hidden="true">check_circle</span> Save and finish call';
+            }
+
             var ready = missing.length === 0;
             saveBtn.disabled = !ready;
             if (submitNote) {
-                submitNote.textContent = ready ? '' : ('Still needed: ' + missing.join(', '));
-                submitNote.hidden = ready;
+                submitNote.classList.remove('is-ready-send', 'is-ready-skip');
+                if (!ready) {
+                    submitNote.textContent = 'Still needed: ' + missing.join(', ');
+                    submitNote.hidden = false;
+                } else if (waActionKind === 'send_text') {
+                    submitNote.textContent = 'Will save wrap-up & send WhatsApp message to ' + waPhoneLabel + '.';
+                    submitNote.classList.add('is-ready-send');
+                    submitNote.hidden = false;
+                } else if (waActionKind === 'send_template') {
+                    submitNote.textContent = 'Will save wrap-up & send WhatsApp template to ' + waPhoneLabel + '.';
+                    submitNote.classList.add('is-ready-send');
+                    submitNote.hidden = false;
+                } else if (waActionKind === 'skip') {
+                    submitNote.textContent = 'Will save wrap-up without sending WhatsApp (skip reason recorded).';
+                    submitNote.classList.add('is-ready-skip');
+                    submitNote.hidden = false;
+                } else if (waActionKind === 'already_sent') {
+                    submitNote.textContent = 'WhatsApp already sent — will save wrap-up without resending.';
+                    submitNote.classList.add('is-ready-skip');
+                    submitNote.hidden = false;
+                } else {
+                    submitNote.textContent = '';
+                    submitNote.hidden = true;
+                }
             }
             return ready;
         }
 
         if (mainForm && mainForm.dataset.validationBound !== '1') {
             mainForm.dataset.validationBound = '1';
+            if (followupAtEl) {
+                followupAtEl.addEventListener('input', syncCallbackTemplateInputs);
+                followupAtEl.addEventListener('change', syncCallbackTemplateInputs);
+            }
             mainForm.addEventListener('input', evaluateMain);
             mainForm.addEventListener('change', evaluateMain);
             mainForm.addEventListener('submit', function (event) {
@@ -177,6 +990,7 @@
         var skipCategory = document.getElementById('wrapup-skip-category');
         var skipDetails = document.getElementById('wrapup-skip-details');
         var skipDetailsReq = document.getElementById('wrapup-skip-details-req');
+        var skipConfirm = document.getElementById('wrapup-skip-confirm');
         var skipNote = document.getElementById('wrapup-skip-note');
         var skipBtn = document.getElementById('wrapup-skip-submit');
 
@@ -187,9 +1001,13 @@
             var cat = (skipCategory.value || '').trim();
             var details = (skipDetails.value || '').trim();
             var hasCategory = cat !== '';
+            var minDetails = parseInt(skipForm.getAttribute('data-min-details') || '8', 10) || 8;
+            var requiresConfirm = skipForm.getAttribute('data-requires-confirm') === '1';
+            var isConfirmed = !requiresConfirm || Boolean(skipConfirm && skipConfirm.checked);
+
             skipDetails.required = hasCategory;
             if (hasCategory) {
-                skipDetails.setAttribute('minlength', '8');
+                skipDetails.setAttribute('minlength', String(minDetails));
             } else {
                 skipDetails.removeAttribute('minlength');
             }
@@ -197,14 +1015,17 @@
                 skipDetailsReq.hidden = !hasCategory;
             }
             skipDetails.placeholder = hasCategory
-                ? (skipDetails.getAttribute('data-placeholder-required') || 'Explain why this call is not relevant (at least 8 characters)')
+                ? (skipDetails.getAttribute('data-placeholder-required') || ('Explain why this call is not relevant (at least ' + minDetails + ' characters)'))
                 : (skipDetails.getAttribute('data-placeholder-empty') || 'Select a reason first, then add details');
 
-            var valid = hasCategory && details.length >= 8;
+            var valid = hasCategory && details.length >= minDetails && isConfirmed;
             skipBtn.disabled = !valid;
             if (skipNote) {
-                if (hasCategory && details.length < 8) {
-                    skipNote.textContent = 'More info required (' + details.length + ' / 8 min)';
+                if (hasCategory && details.length < minDetails) {
+                    skipNote.textContent = 'More info required (' + details.length + ' / ' + minDetails + ' min)';
+                    skipNote.hidden = false;
+                } else if (hasCategory && !isConfirmed) {
+                    skipNote.textContent = 'Confirm the checkbox above to continue';
                     skipNote.hidden = false;
                 } else {
                     skipNote.textContent = '';
@@ -277,7 +1098,9 @@
                 }
                 return;
             }
-            if (result.payload && result.payload.message) {
+            if (result.payload && result.payload.whatsapp_warning) {
+                notify('warning', result.payload.whatsapp_warning);
+            } else if (result.payload && result.payload.message) {
                 notify('success', result.payload.message);
             }
             var savedCallId = openCallId;
@@ -320,11 +1143,14 @@
 
         var draftRemarks = '';
         var draftFollowupReason = '';
+        var draftWaMessage = '';
         if (preserveDraft) {
             var rEl = document.getElementById('wrapup-remarks');
             var frEl = document.getElementById('wrapup-followup-reason');
+            var waEl = document.getElementById('wrapup-wa-message');
             draftRemarks = rEl ? rEl.value : '';
             draftFollowupReason = frEl ? frEl.value : '';
+            draftWaMessage = waEl ? waEl.value : '';
         }
 
         return fetch(activeModalUrl, {
@@ -358,6 +1184,10 @@
                 var nextReason = document.getElementById('wrapup-followup-reason');
                 if (nextReason && !nextReason.value && draftFollowupReason) {
                     nextReason.value = draftFollowupReason;
+                }
+                var nextWa = document.getElementById('wrapup-wa-message');
+                if (nextWa && !nextWa.value && draftWaMessage) {
+                    nextWa.value = draftWaMessage;
                 }
             }
             bindWrapupValidation();

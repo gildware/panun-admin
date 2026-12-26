@@ -679,6 +679,14 @@ class SuperfoneCallService
         $call->save();
         $call->delete();
 
+        app(SuperfoneCallChangeLogService::class)->record(
+            (int) $call->id,
+            \Modules\LeadManagement\Entities\SuperfoneCallChangeLog::ACTION_DELETED,
+            translate('Call_moved_to_deleted_calls'),
+            [],
+            $deletedBy
+        );
+
         AdminMenuCounts::forget();
     }
 
@@ -707,7 +715,7 @@ class SuperfoneCallService
         return $deleted;
     }
 
-    public function restore(SuperfoneCall $call): SuperfoneCall
+    public function restore(SuperfoneCall $call, ?string $restoredBy = null): SuperfoneCall
     {
         if (! $call->trashed()) {
             return $call;
@@ -715,6 +723,14 @@ class SuperfoneCallService
 
         $call->deleted_by = null;
         $call->restore();
+
+        app(SuperfoneCallChangeLogService::class)->record(
+            (int) $call->id,
+            \Modules\LeadManagement\Entities\SuperfoneCallChangeLog::ACTION_RESTORED,
+            translate('Call_restored_successfully'),
+            [],
+            $restoredBy
+        );
 
         AdminMenuCounts::forget();
 
@@ -758,6 +774,11 @@ class SuperfoneCallService
             }
 
             SuperfoneCallContact::query()->where('superfone_call_id', $call->id)->delete();
+            if (Schema::hasTable('superfone_call_change_logs')) {
+                \Modules\LeadManagement\Entities\SuperfoneCallChangeLog::query()
+                    ->where('superfone_call_id', $call->id)
+                    ->delete();
+            }
             $call->forceDelete();
 
             foreach ($filesToDelete as $file) {

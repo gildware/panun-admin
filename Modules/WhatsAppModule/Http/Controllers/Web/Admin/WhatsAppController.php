@@ -1050,6 +1050,14 @@ class WhatsAppController extends Controller
             ], 502);
         }
 
+        $priorityOrder = [
+            'customer_call_followup_summary' => 1,
+            'non_responsive_user' => 2,
+            'customer_call_quote_shared' => 3,
+            'customer_call_details_needed' => 4,
+            'customer_call_callback_scheduled' => 5,
+        ];
+
         $out = [];
         foreach ($raw as $t) {
             if (!is_array($t)) {
@@ -1062,6 +1070,22 @@ class WhatsAppController extends Controller
             if ($name === '') {
                 continue;
             }
+            $lower = strtolower($name);
+            if ($lower === 'hello_world') {
+                continue;
+            }
+            $isProvider = str_starts_with($lower, 'provider_')
+                || str_ends_with($lower, '_provider')
+                || str_contains($lower, '_provider_')
+                || str_starts_with($lower, 'new_provider_')
+                || str_starts_with($lower, 'previous_provider_');
+            if (isset($priorityOrder[$lower])) {
+                $group = 'recommended';
+            } elseif ($isProvider) {
+                $group = 'provider';
+            } else {
+                $group = 'customer';
+            }
             $lang = WhatsAppCloudService::languageCodeFromGraphTemplateRow($t);
             if ($lang === '') {
                 $lang = 'en';
@@ -1070,8 +1094,11 @@ class WhatsAppController extends Controller
             $bodyPlan = WhatsAppCloudService::resolveBodyParameterPlanFromTemplate($t);
             $headerTextPlan = WhatsAppCloudService::resolveHeaderTextParameterPlanFromTemplate($t);
             $headerMedia = WhatsAppCloudService::headerMediaFormatFromComponents($components);
+            $label = ucwords(trim(preg_replace('/_+/', ' ', $name) ?? $name));
             $out[] = [
                 'name' => $name,
+                'label' => $label,
+                'group' => $group,
                 'language' => $lang,
                 'category' => (string) ($t['category'] ?? ''),
                 'body_parameter_format' => $bodyPlan['format'],
@@ -1086,11 +1113,58 @@ class WhatsAppController extends Controller
             ];
         }
 
-        usort($out, static fn ($a, $b) => strcmp($a['name'] . $a['language'], $b['name'] . $b['language']));
+        $groupRank = ['recommended' => 0, 'customer' => 1, 'provider' => 2];
+        usort($out, static function (array $a, array $b) use ($priorityOrder, $groupRank): int {
+            $aGrp = $groupRank[$a['group']] ?? 9;
+            $bGrp = $groupRank[$b['group']] ?? 9;
+            if ($aGrp !== $bGrp) {
+                return $aGrp <=> $bGrp;
+            }
+            $aPrio = $priorityOrder[strtolower($a['name'])] ?? 50;
+            $bPrio = $priorityOrder[strtolower($b['name'])] ?? 50;
+            if ($aPrio !== $bPrio) {
+                return $aPrio <=> $bPrio;
+            }
+            $aUtil = strtoupper($a['category']) === 'UTILITY' ? 0 : 1;
+            $bUtil = strtoupper($b['category']) === 'UTILITY' ? 0 : 1;
+
+            return ($aUtil <=> $bUtil) ?: strcmp($a['name'] . $a['language'], $b['name'] . $b['language']);
+        });
 
         return response()->json([
             'ok' => true,
             'templates' => array_values($out),
+        ]);
+    }
+
+    /**
+     * Autofill context (profile, linked leads, linked bookings) for Meta WhatsApp template variables.
+     */
+    public function chatTemplateContext(Request $request): JsonResponse
+    {
+        $this->authorize('whatsapp_chat_view');
+
+        $phone = trim((string) $request->query('phone', ''));
+        if ($phone === '') {
+            return response()->json([
+                'ok' => false,
+                'context' => null,
+            ], 422);
+        }
+
+        $preferredLeadId = $request->filled('lead_id') ? (int) $request->query('lead_id') : null;
+        $preferredBookingId = $request->filled('booking_id') ? trim((string) $request->query('booking_id')) : null;
+
+        $context = app(\Modules\WhatsAppModule\Services\WhatsAppTemplateContextService::class)->resolveFor(
+            phone: $phone,
+            preferredLeadId: $preferredLeadId,
+            preferredBookingId: $preferredBookingId,
+            agent: $request->user() instanceof User ? $request->user() : null,
+        );
+
+        return response()->json([
+            'ok' => true,
+            'context' => $context,
         ]);
     }
 
@@ -1182,7 +1256,14 @@ class WhatsAppController extends Controller
         $headerTextCount = (int) ($headerTextPlan['positional_count'] ?? 0);
         $headerMediaFmt = WhatsAppCloudService::headerMediaFormatFromComponents($templateComponents);
 
-        $bodyStrings = array_values(array_map(static fn ($v) => (string) $v, $data['body_parameters'] ?? []));
+        $sanitizeParam = static function ($v): string {
+            $s = preg_replace('/[\r\n\t]+/', ' ', (string) $v) ?? (string) $v;
+            $s = preg_replace('/ {2,}/', ' ', $s) ?? $s;
+
+            return trim($s);
+        };
+
+        $bodyStrings = array_values(array_map($sanitizeParam, $data['body_parameters'] ?? []));
         if (count($bodyStrings) !== $bodyCount) {
             return response()->json([
                 'ok' => false,
@@ -1192,7 +1273,7 @@ class WhatsAppController extends Controller
             ], 422);
         }
 
-        $headerTextStrings = array_values(array_map(static fn ($v) => (string) $v, $data['header_text_parameters'] ?? []));
+        $headerTextStrings = array_values(array_map($sanitizeParam, $data['header_text_parameters'] ?? []));
         if (count($headerTextStrings) !== $headerTextCount) {
             return response()->json([
                 'ok' => false,

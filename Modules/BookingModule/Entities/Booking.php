@@ -967,6 +967,13 @@ class Booking extends Model
                     );
                 }
             }
+
+            try {
+                app(\Modules\LeadManagement\Services\LeadHuntingBoardService::class)
+                    ->unpublishForCreatedBooking($model);
+            } catch (\Throwable $e) {
+                report($e);
+            }
         });
 
         self::updated(function ($model) {

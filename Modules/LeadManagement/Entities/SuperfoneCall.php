@@ -51,6 +51,16 @@ class SuperfoneCall extends Model
         'wrapup_completed_by',
         'wrapup_remarks',
         'wrapup_skip_reason',
+        'wrapup_reverted_at',
+        'wrapup_reverted_by',
+        'wrapup_revert_reason',
+        'wrapup_reverted_skip_reason',
+        'wrapup_whatsapp_status',
+        'wrapup_whatsapp_sent_at',
+        'wrapup_whatsapp_message_id',
+        'wrapup_whatsapp_body',
+        'wrapup_whatsapp_skip_reason',
+        'wrapup_whatsapp_error',
         'called_party_type',
         'recording_url',
         'recording_url_expires_at',
@@ -81,6 +91,8 @@ class SuperfoneCall extends Model
         'manual_unmatched' => 'boolean',
         'wrapup_required_at' => 'datetime',
         'wrapup_completed_at' => 'datetime',
+        'wrapup_reverted_at' => 'datetime',
+        'wrapup_whatsapp_sent_at' => 'datetime',
     ];
 
     public function lead(): BelongsTo
@@ -121,6 +133,21 @@ class SuperfoneCall extends Model
     public function wrapupCompletedByUser(): BelongsTo
     {
         return $this->belongsTo(User::class, 'wrapup_completed_by', 'id')->withTrashed();
+    }
+
+    public function wrapupRevertedByUser(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'wrapup_reverted_by', 'id')->withTrashed();
+    }
+
+    public function contacts(): \Illuminate\Database\Eloquent\Relations\HasMany
+    {
+        return $this->hasMany(SuperfoneCallContact::class, 'superfone_call_id');
+    }
+
+    public function changeLogs(): \Illuminate\Database\Eloquent\Relations\HasMany
+    {
+        return $this->hasMany(SuperfoneCallChangeLog::class, 'superfone_call_id');
     }
 
     public function isWrappedUp(): bool

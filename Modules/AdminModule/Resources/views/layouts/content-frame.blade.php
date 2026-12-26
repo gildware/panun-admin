@@ -14,6 +14,7 @@
     <link rel="stylesheet" href="{{ asset('assets/admin-module/css/style.css') }}"/>
     <link rel="stylesheet" href="{{ asset('assets/admin-module/css/toastr.css') }}"/>
     <link rel="stylesheet" href="{{ asset('assets/common/css/common.css') }}"/>
+    <link rel="stylesheet" href="{{ asset('assets/admin-module/css/admin-ai-manager.css') }}?v={{ @filemtime(public_path('assets/admin-module/css/admin-ai-manager.css')) ?: time() }}"/>
     <style>
         body { background: #f4f5f7; }
         .main-content {
@@ -37,6 +38,7 @@
     <script src="{{ asset('assets/admin-module/js/sweet_alert.js') }}"></script>
     <script src="{{ asset('assets/common/js/common.js') }}"></script>
     <script src="{{ asset('assets/common/js/form-submit-once.js') }}?v={{ @filemtime(public_path('assets/common/js/form-submit-once.js')) }}"></script>
+    <script src="{{ asset('assets/admin-module/js/admin-ai-manager.js') }}?v={{ @filemtime(public_path('assets/admin-module/js/admin-ai-manager.js')) ?: time() }}"></script>
     {!! str_replace('<script type="text/javascript">', '<script type="text/javascript" data-admin-flash-toasts="1">', Toastr::message()) !!}
     @stack('script')
     <script>

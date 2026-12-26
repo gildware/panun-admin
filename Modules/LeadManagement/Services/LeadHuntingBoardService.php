@@ -2,19 +2,23 @@
 
 namespace Modules\LeadManagement\Services;
 
+use App\Support\AdminMenuCounts;
+use App\Support\ProviderPhone;
+use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
+use Modules\BookingModule\Entities\Booking;
 use Modules\CategoryManagement\Entities\Category;
 use Modules\LeadManagement\Entities\CustomerLeadArea;
+use Modules\LeadManagement\Entities\CustomerLeadStatus;
 use Modules\LeadManagement\Entities\Lead;
 use Modules\LeadManagement\Entities\LeadHuntingInterest;
 use Modules\LeadManagement\Entities\LeadTypeHistory;
 use Modules\ProviderManagement\Entities\Provider;
 use Modules\ServiceManagement\Entities\Service;
 use Modules\ZoneManagement\Entities\Zone;
-use App\Support\AdminMenuCounts;
 
 class LeadHuntingBoardService
 {
@@ -232,6 +236,209 @@ class LeadHuntingBoardService
         }
 
         return $this->unpublish($lead, $reason, $notes);
+    }
+
+    /**
+     * Automatically publish an open, hunt-ready Customer lead that has never started hunting yet.
+     *
+     * Guardrails:
+     * - Never runs when staff checked the opt-out ($skipAutoStart)
+     * - Never auto-republishes a lead that was already manually unpublished (only hunting_status = off)
+     * - Never publishes closed/booked/cancelled/non-responsive leads or leads with a booking/temporary provider
+     * - Never publishes leads whose estimated_service_at is unparseable or more than 1 hour in the past
+     *
+     * @param  array<string, mixed>|null  $customerData
+     */
+    public function autoStartHuntingIfEligible(Lead $lead, bool $skipAutoStart = false, ?array $customerData = null): bool
+    {
+        if ($skipAutoStart || ! $this->schemaReady()) {
+            return false;
+        }
+
+        if ($lead->lead_type !== Lead::TYPE_CUSTOMER || $lead->isNonResponsive()) {
+            return false;
+        }
+
+        $currentStatus = (string) ($lead->hunting_status ?: Lead::HUNTING_OFF);
+        if ($currentStatus !== Lead::HUNTING_OFF) {
+            return false;
+        }
+
+        $data = $customerData ?? $this->latestCustomerData($lead);
+        if (! $this->isHuntReady($data)) {
+            return false;
+        }
+
+        if ($this->isClosedCustomerStatus($data)) {
+            return false;
+        }
+
+        if ($this->filled($data['temporary_provider_id'] ?? null)) {
+            return false;
+        }
+
+        if ($this->hasActiveBookingForLead($lead, $data)) {
+            return false;
+        }
+
+        if (! $this->hasUpcomingOrCurrentSchedule($data)) {
+            return false;
+        }
+
+        $this->startHunting($lead);
+
+        return true;
+    }
+
+    /**
+     * Close hunting on any published customer lead fulfilled by a newly created booking.
+     * Matches by direct lead_id first, then falls back to customer phone + matching subcategory
+     * (for standalone admin bookings or customer app checkouts).
+     */
+    public function unpublishForCreatedBooking(Booking $booking): int
+    {
+        if (! $this->schemaReady()) {
+            return 0;
+        }
+
+        $bookingStatus = strtolower((string) ($booking->booking_status ?? ''));
+        if (in_array($bookingStatus, ['canceled', 'cancelled', 'refunded'], true)) {
+            return 0;
+        }
+
+        $bookingLabel = trim((string) ($booking->readable_id ?: $booking->id));
+        $note = $bookingLabel !== ''
+            ? 'Automatically unpublished when booking '.$bookingLabel.' was created.'
+            : 'Automatically unpublished when a booking was created.';
+
+        if (! empty($booking->lead_id)) {
+            $lead = Lead::query()->find((int) $booking->lead_id);
+            if ($lead && $lead->isHuntingPublished()) {
+                $this->unpublishIfPublished($lead, self::UNPUBLISH_FOUND_PROVIDER, $note);
+
+                return 1;
+            }
+
+            return 0;
+        }
+
+        $phoneLast10 = $this->resolveBookingCustomerPhoneLast10($booking);
+        if ($phoneLast10 === null) {
+            return 0;
+        }
+
+        $publishedLeads = $this->publishedQuery()
+            ->get(['id', 'phone_number', 'lead_type', 'hunting_status']);
+
+        $phoneMatches = $publishedLeads->filter(function (Lead $lead) use ($phoneLast10): bool {
+            return ProviderPhone::last10((string) $lead->phone_number) === $phoneLast10;
+        })->values();
+
+        if ($phoneMatches->isEmpty()) {
+            return 0;
+        }
+
+        $dataByLead = $this->latestCustomerDataByLeadIds(
+            $phoneMatches->pluck('id')->map(fn ($id) => (int) $id)->all()
+        );
+        $bookingSubId = trim((string) ($booking->sub_category_id ?? ''));
+        $closed = 0;
+
+        foreach ($phoneMatches as $lead) {
+            $leadSubId = trim((string) ($dataByLead[(int) $lead->id]['service_subcategory'] ?? ''));
+            if ($bookingSubId !== '' && $leadSubId !== '' && $leadSubId !== $bookingSubId) {
+                continue;
+            }
+
+            $this->unpublishIfPublished($lead, self::UNPUBLISH_FOUND_PROVIDER, $note);
+            $closed++;
+        }
+
+        return $closed;
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     */
+    private function isClosedCustomerStatus(array $data): bool
+    {
+        $statusId = (int) ($data['customer_lead_status_id'] ?? 0);
+        if ($statusId <= 0 || ! Schema::hasTable('customer_lead_statuses')) {
+            return false;
+        }
+
+        $baseType = strtolower((string) CustomerLeadStatus::query()->whereKey($statusId)->value('base_type'));
+
+        return in_array($baseType, ['booked', 'completed', 'cancel', 'cancelled', 'canceled'], true);
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     */
+    private function hasActiveBookingForLead(Lead $lead, array $data): bool
+    {
+        if ($this->filled($data['booking_id'] ?? null)) {
+            return true;
+        }
+
+        if (! Schema::hasTable('bookings') || ! Schema::hasColumn('bookings', 'lead_id')) {
+            return false;
+        }
+
+        $query = DB::table('bookings')
+            ->where('lead_id', $lead->id)
+            ->whereNotIn('booking_status', ['canceled', 'cancelled', 'refunded']);
+
+        if (Schema::hasColumn('bookings', 'deleted_at')) {
+            $query->whereNull('deleted_at');
+        }
+
+        return $query->exists();
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     */
+    private function hasUpcomingOrCurrentSchedule(array $data): bool
+    {
+        $raw = $data['estimated_service_at'] ?? null;
+        if (! $this->filled($raw)) {
+            return false;
+        }
+
+        try {
+            $scheduledAt = Carbon::parse((string) $raw);
+        } catch (\Throwable) {
+            return false;
+        }
+
+        return $scheduledAt->greaterThanOrEqualTo(now()->subHour());
+    }
+
+    private function resolveBookingCustomerPhoneLast10(Booking $booking): ?string
+    {
+        $candidates = [];
+
+        if ($booking->relationLoaded('customer') && $booking->customer) {
+            $candidates[] = $booking->customer->phone ?? null;
+        } elseif (! empty($booking->customer_id) && Schema::hasTable('users')) {
+            $candidates[] = DB::table('users')->where('id', $booking->customer_id)->value('phone');
+        }
+
+        if ($booking->relationLoaded('service_address') && $booking->service_address) {
+            $candidates[] = $booking->service_address->contact_person_number ?? null;
+        } elseif (! empty($booking->service_address_id) && Schema::hasTable('user_addresses')) {
+            $candidates[] = DB::table('user_addresses')->where('id', $booking->service_address_id)->value('contact_person_number');
+        }
+
+        foreach ($candidates as $phone) {
+            $last10 = ProviderPhone::last10((string) ($phone ?? ''));
+            if ($last10 !== null) {
+                return $last10;
+            }
+        }
+
+        return null;
     }
 
     public function clearHuntingIfLeavingCustomer(Lead $lead, string $newType): void

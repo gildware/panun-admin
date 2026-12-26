@@ -181,10 +181,13 @@ Route::group([
         Route::get('/', [SuperfoneCallController::class, 'index'])->name('index');
         Route::get('wrap-up', [\Modules\LeadManagement\Http\Controllers\Web\Admin\CallWrapupController::class, 'index'])->name('wrap-up');
         Route::get('wrap-up/pending', [\Modules\LeadManagement\Http\Controllers\Web\Admin\CallWrapupController::class, 'pending'])->name('wrap-up.pending');
+        Route::get('wrap-up/whatsapp-templates', [\Modules\LeadManagement\Http\Controllers\Web\Admin\CallWrapupController::class, 'whatsappTemplates'])->name('wrap-up.whatsapp-templates');
         Route::post('wrap-up/dismiss-all', [\Modules\LeadManagement\Http\Controllers\Web\Admin\CallWrapupController::class, 'dismissAll'])->name('wrap-up.dismiss-all');
         Route::get('wrap-up/{call}/modal', [\Modules\LeadManagement\Http\Controllers\Web\Admin\CallWrapupController::class, 'modal'])->name('wrap-up.modal');
+        Route::post('wrap-up/{call}/whatsapp-draft', [\Modules\LeadManagement\Http\Controllers\Web\Admin\CallWrapupController::class, 'whatsappDraft'])->name('wrap-up.whatsapp-draft');
         Route::post('wrap-up/{call}/pick', [\Modules\LeadManagement\Http\Controllers\Web\Admin\CallWrapupController::class, 'pick'])->name('wrap-up.pick');
         Route::post('wrap-up/{call}/dismiss', [\Modules\LeadManagement\Http\Controllers\Web\Admin\CallWrapupController::class, 'dismiss'])->name('wrap-up.dismiss');
+        Route::post('wrap-up/{call}/revert', [\Modules\LeadManagement\Http\Controllers\Web\Admin\CallWrapupController::class, 'revert'])->name('wrap-up.revert');
         Route::get('wrap-up/{call}', [\Modules\LeadManagement\Http\Controllers\Web\Admin\CallWrapupController::class, 'show'])->name('wrap-up.show');
         Route::post('wrap-up/{call}', [\Modules\LeadManagement\Http\Controllers\Web\Admin\CallWrapupController::class, 'store'])->name('wrap-up.store');
         Route::get('export', [SuperfoneCallController::class, 'export'])->name('export');
@@ -205,6 +208,7 @@ Route::group([
         Route::post('{call}/create-lead', [SuperfoneCallController::class, 'createLead'])->middleware(['can:lead_add'])->name('create-lead');
         Route::post('{call}/reopen-link', [SuperfoneCallController::class, 'reopenAndLink'])->middleware(['can:lead_update'])->name('reopen-link');
         Route::post('{call}/contact', [SuperfoneCallController::class, 'markContacted'])->name('contact');
+        Route::get('contacts/{contact}/attachment', [SuperfoneCallController::class, 'contactAttachment'])->name('contact.attachment');
         Route::delete('{call}', [SuperfoneCallController::class, 'destroy'])->name('destroy');
         Route::get('{call}', [SuperfoneCallController::class, 'show'])->name('show');
         Route::get('{call}/recording', [SuperfoneCallController::class, 'recording'])->name('recording');

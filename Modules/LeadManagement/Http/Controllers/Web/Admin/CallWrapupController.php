@@ -18,6 +18,7 @@ use Modules\LeadManagement\Entities\ProviderLeadStatus;
 use Modules\LeadManagement\Entities\SuperfoneCall;
 use Modules\LeadManagement\Services\CallLinkGuardService;
 use Modules\LeadManagement\Services\CallWrapupService;
+use Modules\LeadManagement\Services\CallWrapupWhatsAppService;
 use Modules\LeadManagement\Services\LeadOpenStatusService;
 use Modules\LeadManagement\Services\SuperfoneCallService;
 use Modules\ServiceManagement\Entities\Service;
@@ -29,6 +30,7 @@ class CallWrapupController extends Controller
     public function __construct(
         private readonly CallWrapupService $wrapup,
         private readonly SuperfoneCallService $calls,
+        private readonly CallWrapupWhatsAppService $whatsapp,
     ) {}
 
     public function pending(): JsonResponse
@@ -190,6 +192,11 @@ class CallWrapupController extends Controller
             'call' => $call,
             'requirements' => $this->wrapup->requirements($call),
             'notRelevantReasons' => CallWrapupService::NOT_RELEVANT_REASONS,
+            'notRelevantGuard' => $this->wrapup->evaluateNotRelevant($call, $user),
+            'whatsappContext' => $this->whatsapp->contextFor($call),
+            'whatsappSkipReasons' => CallWrapupWhatsAppService::SKIP_REASONS,
+            'whatsappTemplatesUrl' => route('admin.calls.wrap-up.whatsapp-templates'),
+            'whatsappDraftUrl' => route('admin.calls.wrap-up.whatsapp-draft', $call),
             'leadIsOpen' => $call->lead ? $openStatus->isLeadOpen($call->lead) : false,
             'linkedLeadDetails' => $call->lead ? $this->buildLeadDetails($call->lead) : null,
             'linkedBookingDetails' => $call->booking ? $this->buildBookingDetails($call->booking) : null,
@@ -239,13 +246,137 @@ class CallWrapupController extends Controller
         }
 
         $successMessage = translate('Call_wrap_up_saved');
-        if ($request->expectsJson()) {
-            return response()->json(['ok' => true, 'message' => $successMessage]);
+        $whatsappWarning = $this->wrapup->lastWhatsAppWarning;
+        $whatsappStatus = $this->wrapup->lastWhatsAppStatus;
+
+        if ($whatsappStatus === CallWrapupWhatsAppService::STATUS_SENT) {
+            $successMessage = 'Call wrapped and WhatsApp update sent.';
         }
 
-        toastr()->success($successMessage);
+        if ($request->expectsJson()) {
+            return response()->json([
+                'ok' => true,
+                'message' => $successMessage,
+                'whatsapp_status' => $whatsappStatus,
+                'whatsapp_warning' => $whatsappWarning,
+            ]);
+        }
+
+        if ($whatsappWarning) {
+            toastr()->warning($whatsappWarning);
+        } else {
+            toastr()->success($successMessage);
+        }
 
         return back();
+    }
+
+    public function revert(Request $request, SuperfoneCall $call): RedirectResponse|JsonResponse
+    {
+        $user = Auth::user();
+        if (! $user instanceof User) {
+            abort(403);
+        }
+
+        $validator = \Illuminate\Support\Facades\Validator::make($request->all(), [
+            'revert_reason' => ['required', 'string', 'min:5', 'max:500'],
+        ], [
+            'revert_reason.required' => translate('Enter_call_revert_reason'),
+            'revert_reason.min' => translate('Call_revert_reason_min_length'),
+        ]);
+
+        if ($validator->fails()) {
+            if ($request->expectsJson()) {
+                return response()->json([
+                    'ok' => false,
+                    'message' => $validator->errors()->first('revert_reason'),
+                    'errors' => $validator->errors(),
+                ], 422);
+            }
+
+            $label = ($call->customer_phone ?: ($call->cdr_uuid ?: ('#'.$call->id))).' · '.$call->formatIst('started_at');
+
+            return back()
+                ->withErrors($validator)
+                ->withInput()
+                ->with('revert_modal_action', route('admin.calls.wrap-up.revert', $call))
+                ->with('revert_modal_label', $label)
+                ->with('revert_modal_skip_reason', trim((string) ($call->wrapup_skip_reason ?: '')));
+        }
+
+        try {
+            $reverted = $this->wrapup->revertNotRelevant($call, $user, (string) $request->input('revert_reason', ''));
+        } catch (\InvalidArgumentException $e) {
+            if ($request->expectsJson()) {
+                return response()->json(['ok' => false, 'message' => $e->getMessage()], 422);
+            }
+            toastr()->error($e->getMessage());
+
+            return back();
+        } catch (\Throwable $e) {
+            report($e);
+            $msg = translate('Something_went_wrong');
+            if ($request->expectsJson()) {
+                return response()->json(['ok' => false, 'message' => $msg], 500);
+            }
+            toastr()->error($msg);
+
+            return back();
+        }
+
+        $message = translate('Call_reverted_to_pending');
+        if ($request->expectsJson()) {
+            return response()->json([
+                'ok' => true,
+                'message' => $message,
+                'call_id' => $reverted->id,
+            ]);
+        }
+
+        toastr()->success($message);
+
+        return back();
+    }
+
+    public function whatsappTemplates(Request $request): JsonResponse
+    {
+        $user = Auth::user();
+        if (! $user instanceof User) {
+            abort(403);
+        }
+
+        $result = $this->whatsapp->approvedTemplates($request->boolean('fresh'));
+
+        return response()->json($result, $result['ok'] ? 200 : 502);
+    }
+
+    public function whatsappDraft(Request $request, SuperfoneCall $call): JsonResponse
+    {
+        $user = Auth::user();
+        if (! $user instanceof User) {
+            abort(403);
+        }
+
+        $ownsCall = (string) $call->employee_user_id === (string) $user->id
+            || $call->employee_user_id === null
+            || (function_exists('is_super_admin') && is_super_admin());
+        if (! $ownsCall) {
+            abort(403);
+        }
+
+        $result = $this->whatsapp->draftFromRemarks(
+            $call,
+            (string) $request->input('remarks', ''),
+            $request->filled('next_followup_at') ? (string) $request->input('next_followup_at') : null,
+            $request->filled('next_followup_reason') ? (string) $request->input('next_followup_reason') : null,
+            $request->boolean('for_template_summary'),
+        );
+
+        return response()->json([
+            'ok' => true,
+            'draft' => $result['draft'],
+            'used_ai' => $result['used_ai'],
+        ]);
     }
 
     /**

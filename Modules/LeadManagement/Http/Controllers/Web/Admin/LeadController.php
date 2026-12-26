@@ -1838,10 +1838,42 @@ class LeadController extends Controller
                 }
                 $lead->lead_temperature = $payload['lead_temperature'] ?? null;
                 $lead->save();
-                app(LeadFollowupService::class)->clearPendingFollowupIfClosed($lead->fresh());
-                app(LeadWhatsAppAssignmentSyncService::class)->onLeadSaved($lead->fresh());
+                $freshLead = $lead->fresh();
+                app(LeadFollowupService::class)->clearPendingFollowupIfClosed($freshLead);
+                app(LeadWhatsAppAssignmentSyncService::class)->onLeadSaved($freshLead);
 
-                toastr()->success(translate('Customer_lead_information_updated_successfully'));
+                $autoHuntingStarted = false;
+                try {
+                    $huntingBoard = app(\Modules\LeadManagement\Services\LeadHuntingBoardService::class);
+                    $statusBase = strtolower((string) ($newCustomerStatus?->base_type ?? 'pending'));
+                    if (in_array($statusBase, ['booked', 'completed'], true)) {
+                        $huntingBoard->unpublishIfPublished(
+                            $freshLead,
+                            \Modules\LeadManagement\Services\LeadHuntingBoardService::UNPUBLISH_FOUND_PROVIDER,
+                            'Automatically unpublished when the lead was booked.'
+                        );
+                    } elseif (in_array($statusBase, ['cancel', 'cancelled', 'canceled'], true)) {
+                        $huntingBoard->unpublishIfPublished(
+                            $freshLead,
+                            \Modules\LeadManagement\Services\LeadHuntingBoardService::UNPUBLISH_CANCELLED,
+                            'Automatically unpublished when the lead was cancelled.'
+                        );
+                    } else {
+                        $autoHuntingStarted = $huntingBoard->autoStartHuntingIfEligible(
+                            $freshLead,
+                            $request->boolean('skip_auto_hunting'),
+                            $payload
+                        );
+                    }
+                } catch (\Throwable $e) {
+                    report($e);
+                }
+
+                toastr()->success(translate(
+                    $autoHuntingStarted
+                        ? 'Customer_lead_updated_and_hunting_started'
+                        : 'Customer_lead_information_updated_successfully'
+                ));
                 $url = route('admin.lead.show', $lead->id);
                 if ($request->boolean('in_modal')) {
                     $url .= '?in_modal=1';
@@ -2031,6 +2063,36 @@ class LeadController extends Controller
                 ->clearHuntingIfLeavingCustomer($lead->fresh(), $leadType);
         }
 
+        $autoHuntingStarted = false;
+        if ($leadType === Lead::TYPE_CUSTOMER) {
+            try {
+                $freshLead = $lead->fresh();
+                $huntingBoard = app(\Modules\LeadManagement\Services\LeadHuntingBoardService::class);
+                $statusBase = strtolower((string) ((isset($newCustomerStatus) ? $newCustomerStatus?->base_type : null) ?: 'pending'));
+                if (in_array($statusBase, ['booked', 'completed'], true)) {
+                    $huntingBoard->unpublishIfPublished(
+                        $freshLead,
+                        \Modules\LeadManagement\Services\LeadHuntingBoardService::UNPUBLISH_FOUND_PROVIDER,
+                        'Automatically unpublished when the lead was booked.'
+                    );
+                } elseif (in_array($statusBase, ['cancel', 'cancelled', 'canceled'], true)) {
+                    $huntingBoard->unpublishIfPublished(
+                        $freshLead,
+                        \Modules\LeadManagement\Services\LeadHuntingBoardService::UNPUBLISH_CANCELLED,
+                        'Automatically unpublished when the lead was cancelled.'
+                    );
+                } else {
+                    $autoHuntingStarted = $huntingBoard->autoStartHuntingIfEligible(
+                        $freshLead,
+                        $request->boolean('skip_auto_hunting'),
+                        isset($customerPayload) && is_array($customerPayload) ? $customerPayload : null
+                    );
+                }
+            } catch (\Throwable $e) {
+                report($e);
+            }
+        }
+
         $changes = $typeHistoryChanges;
         if ($oldType !== $leadType) {
             $changes['lead_type'] = [
@@ -2061,7 +2123,11 @@ class LeadController extends Controller
 
         app(LeadWhatsAppAssignmentSyncService::class)->onLeadSaved($lead->fresh());
 
-        toastr()->success(translate('Lead_type_updated_successfully'));
+        toastr()->success(translate(
+            $autoHuntingStarted
+                ? 'Lead_updated_and_hunting_started'
+                : 'Lead_type_updated_successfully'
+        ));
 
         $url = route('admin.lead.show', $lead->id);
         if ($request->boolean('in_modal')) {

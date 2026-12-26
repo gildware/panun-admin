@@ -47,6 +47,7 @@ Route::group([
         Route::get('conversations/chat/messages', [WhatsAppController::class, 'chatMessages'])->middleware(['can:whatsapp_chat_view'])->name('conversations.chat.messages');
         Route::get('conversations/chat/media', [WhatsAppController::class, 'chatMedia'])->middleware(['can:whatsapp_chat_view'])->name('conversations.chat.media');
         Route::get('conversations/chat/waba-templates', [WhatsAppController::class, 'chatWabaTemplates'])->middleware(['can:whatsapp_chat_view'])->name('conversations.chat.waba-templates');
+        Route::get('conversations/chat/template-context', [WhatsAppController::class, 'chatTemplateContext'])->middleware(['can:whatsapp_chat_view'])->name('conversations.chat.template-context');
         Route::post('conversations/chat/send-template', [WhatsAppController::class, 'sendChatTemplate'])->middleware(['can:whatsapp_chat_send_message'])->name('conversations.chat.send-template');
         Route::get('conversations/search', [WhatsAppController::class, 'conversationsSearch'])->middleware(['can:whatsapp_chat_view'])->name('conversations.search');
         Route::get('conversations/active-chats', [WhatsAppController::class, 'activeChatsPage'])->middleware(['can:whatsapp_chat_view'])->name('conversations.active-chats');

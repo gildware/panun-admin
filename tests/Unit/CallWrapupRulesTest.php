@@ -131,4 +131,544 @@ class CallWrapupRulesTest extends TestCase
             \Illuminate\Support\Facades\Cache::forget($service->snoozeKey($userA, $id));
         }
     }
+
+    public function test_not_relevant_guard_blocks_answered_call_on_open_lead_for_staff(): void
+    {
+        $decision = CallWrapupService::evaluateNotRelevantDecision([
+            'caller_kind' => 'customer',
+            'caller_label' => 'Bilal Ahmad',
+            'has_open_lead' => true,
+            'open_lead_label' => 'Lead #412 · Bilal Ahmad',
+            'outcome' => 'answered',
+            'duration_seconds' => 42,
+            'is_super_admin' => false,
+        ]);
+
+        $this->assertSame('blocked', $decision['status']);
+        $this->assertTrue($decision['audit_flag']);
+        $this->assertStringContainsString('Lead #412', (string) $decision['block_reason']);
+        $this->assertContains('Wrong number', $decision['disallowed_categories']);
+        $this->assertContains('Spam / telemarketing', $decision['disallowed_categories']);
+
+        // Super-admin gets a guarded confirm override instead of a hard lockout.
+        $superDecision = CallWrapupService::evaluateNotRelevantDecision([
+            'caller_kind' => 'customer',
+            'caller_label' => 'Bilal Ahmad',
+            'has_open_lead' => true,
+            'open_lead_label' => 'Lead #412 · Bilal Ahmad',
+            'outcome' => 'answered',
+            'duration_seconds' => 42,
+            'is_super_admin' => true,
+        ]);
+
+        $this->assertSame('confirm', $superDecision['status']);
+        $this->assertTrue($superDecision['requires_confirm']);
+        $this->assertSame(CallWrapupService::SKIP_DETAILS_MIN_CONFIRM, $superDecision['min_details']);
+    }
+
+    public function test_not_relevant_guard_requires_confirm_for_known_party_or_long_answered_call(): void
+    {
+        $knownProviderShort = CallWrapupService::evaluateNotRelevantDecision([
+            'caller_kind' => 'provider',
+            'caller_label' => 'Kashmir Cool Care',
+            'has_open_lead' => false,
+            'has_open_booking' => false,
+            'outcome' => 'answered',
+            'duration_seconds' => 12,
+        ]);
+
+        $this->assertSame('confirm', $knownProviderShort['status']);
+        $this->assertTrue($knownProviderShort['requires_confirm']);
+        $this->assertTrue($knownProviderShort['audit_flag']);
+        $this->assertSame(CallWrapupService::SKIP_DETAILS_MIN_CONFIRM, $knownProviderShort['min_details']);
+        $this->assertContains('Wrong number', $knownProviderShort['disallowed_categories']);
+
+        $unknownLong = CallWrapupService::evaluateNotRelevantDecision([
+            'caller_kind' => 'unknown',
+            'outcome' => 'answered',
+            'duration_seconds' => 75,
+        ]);
+
+        $this->assertSame('confirm', $unknownLong['status']);
+        $this->assertTrue($unknownLong['requires_confirm']);
+        $this->assertTrue($unknownLong['audit_flag']);
+        $this->assertSame([], $unknownLong['disallowed_categories']);
+
+        $unknownQuickMiss = CallWrapupService::evaluateNotRelevantDecision([
+            'caller_kind' => 'unknown',
+            'outcome' => 'missed',
+            'duration_seconds' => 0,
+        ]);
+
+        $this->assertSame('direct', $unknownQuickMiss['status']);
+        $this->assertFalse($unknownQuickMiss['requires_confirm']);
+        $this->assertFalse($unknownQuickMiss['audit_flag']);
+        $this->assertSame(CallWrapupService::SKIP_DETAILS_MIN, $unknownQuickMiss['min_details']);
+    }
+
+    public function test_build_skip_reason_enforces_stricter_min_length_and_disallowed_categories(): void
+    {
+        try {
+            CallWrapupService::buildSkipReason(
+                'Wrong number',
+                'This is a long enough explanation to pass length checks.',
+                null,
+                CallWrapupService::SKIP_DETAILS_MIN_CONFIRM,
+                CallWrapupService::SKIP_DISALLOWED_KNOWN_PARTY_REASONS,
+            );
+            $this->fail('Expected disallowed category for known party to throw.');
+        } catch (\InvalidArgumentException $e) {
+            $this->assertStringContainsString('Wrong number', $e->getMessage());
+        }
+
+        try {
+            CallWrapupService::buildSkipReason(
+                'Personal / internal call',
+                'Short reason',
+                null,
+                CallWrapupService::SKIP_DETAILS_MIN_CONFIRM,
+                CallWrapupService::SKIP_DISALLOWED_KNOWN_PARTY_REASONS,
+            );
+            $this->fail('Expected short details under confirm threshold to throw.');
+        } catch (\InvalidArgumentException $e) {
+            $this->assertStringContainsString('20', $e->getMessage());
+        }
+
+        $ok = CallWrapupService::buildSkipReason(
+            'Personal / internal call',
+            'Provider called only to confirm office address for document drop-off.',
+            null,
+            CallWrapupService::SKIP_DETAILS_MIN_CONFIRM,
+            CallWrapupService::SKIP_DISALLOWED_KNOWN_PARTY_REASONS,
+        );
+        $this->assertSame(
+            'Personal / internal call — Provider called only to confirm office address for document drop-off.',
+            $ok
+        );
+    }
+
+    public function test_skip_audit_flags_high_volume_high_rate_and_suspicious_skips_in_leader_digest(): void
+    {
+        $audit = CallWrapupService::summarizeSkipAudit([
+            [
+                'employee_id' => 'emp-1',
+                'employee_name' => 'Amina',
+                'wrapped_7d' => 20,
+                'skips_7d' => 1,
+                'skips_24h' => 1,
+                'flagged_24h' => 0,
+            ],
+            [
+                'employee_id' => 'emp-2',
+                'employee_name' => 'Faisal',
+                'wrapped_7d' => 10,
+                'skips_7d' => 4,
+                'skips_24h' => 3,
+                'flagged_24h' => 1,
+                'calls_url' => '/admin/calls?wrapup=not_relevant&employee=emp-2',
+            ],
+            [
+                'employee_id' => 'emp-3',
+                'employee_name' => 'Zoya',
+                'wrapped_7d' => 12,
+                'skips_7d' => 4,
+                'skips_24h' => 0,
+                'flagged_24h' => 0,
+                'calls_url' => '/admin/calls?wrapup=not_relevant&employee=emp-3',
+            ],
+        ], [
+            [
+                'call_id' => 501,
+                'employee' => 'Faisal',
+                'phone' => '+919999999999',
+                'duration' => '1:30',
+                'outcome' => 'Answered',
+                'reason' => 'General enquiry — Asked about timings only',
+                'why_flagged' => 'answered 1:30',
+                'url' => '/admin/calls/501',
+            ],
+        ], 4);
+
+        $this->assertTrue($audit['has_alert']);
+        $this->assertSame(4, $audit['total_24h']);
+        $this->assertSame(1, $audit['flagged_24h']);
+        $this->assertCount(2, $audit['high_skip_employees']);
+        $this->assertSame('Faisal', $audit['high_skip_employees'][0]['name']);
+        $this->assertSame(40, $audit['high_skip_employees'][0]['skip_rate_7d']);
+        $this->assertSame('Zoya', $audit['high_skip_employees'][1]['name']);
+        $this->assertSame(33, $audit['high_skip_employees'][1]['skip_rate_7d']);
+
+        $writer = app(\Modules\AdminModule\Services\AiManager\AiManagerDigestWriter::class);
+        $plain = $writer->plain('team_lead', [
+            'open' => 0,
+            'employees' => [],
+            'counts' => ['critical' => 0, 'high' => 0, 'medium' => 0, 'low' => 0],
+            'resolved_24h' => 2,
+            'resolution_rate' => 100,
+            'open_over_24h' => 0,
+            'escalated_to_super' => 0,
+            'call_wrapup_skips' => $audit,
+        ]);
+
+        $this->assertStringContainsString('Calls marked Not relevant (24h): 4 total, 1 flagged for review', $plain);
+        $this->assertStringContainsString('Faisal marked 3 Not relevant in 24h', $plain);
+        $this->assertStringContainsString('Flagged skip by Faisal on +919999999999', $plain);
+    }
+
+    public function test_post_call_whatsapp_applies_to_customer_calls_only(): void
+    {
+        $this->assertTrue(\Modules\LeadManagement\Services\CallWrapupWhatsAppService::isCustomerCallFacts([
+            'caller_kind' => 'customer',
+            'lead_type' => 'customer',
+            'phone_digits' => '9876543210',
+        ]));
+
+        $this->assertTrue(\Modules\LeadManagement\Services\CallWrapupWhatsAppService::isCustomerCallFacts([
+            'caller_kind' => 'unknown',
+            'lead_type' => 'unknown',
+            'phone_digits' => '9876543210',
+        ]));
+
+        // Provider calls / provider leads / invalid leads / missing phones are excluded.
+        $this->assertFalse(\Modules\LeadManagement\Services\CallWrapupWhatsAppService::isCustomerCallFacts([
+            'has_provider_id' => true,
+            'lead_type' => 'customer',
+            'phone_digits' => '9876543210',
+        ]));
+        $this->assertFalse(\Modules\LeadManagement\Services\CallWrapupWhatsAppService::isCustomerCallFacts([
+            'called_party_type' => 'provider',
+            'lead_type' => 'customer',
+            'phone_digits' => '9876543210',
+        ]));
+        $this->assertFalse(\Modules\LeadManagement\Services\CallWrapupWhatsAppService::isCustomerCallFacts([
+            'caller_kind' => 'provider',
+            'lead_type' => 'customer',
+            'phone_digits' => '9876543210',
+        ]));
+        $this->assertFalse(\Modules\LeadManagement\Services\CallWrapupWhatsAppService::isCustomerCallFacts([
+            'caller_kind' => 'unknown',
+            'lead_type' => 'provider',
+            'phone_digits' => '9876543210',
+        ]));
+        $this->assertFalse(\Modules\LeadManagement\Services\CallWrapupWhatsAppService::isCustomerCallFacts([
+            'caller_kind' => 'customer',
+            'lead_type' => 'customer',
+            'phone_digits' => '12345',
+        ]));
+    }
+
+    public function test_post_call_whatsapp_skip_reason_and_default_draft_rules(): void
+    {
+        $this->assertSame(
+            'Customer has no WhatsApp',
+            \Modules\LeadManagement\Services\CallWrapupWhatsAppService::buildSkipReason('Customer has no WhatsApp', '')
+        );
+        $this->assertSame(
+            'Customer has no WhatsApp — Landline number',
+            \Modules\LeadManagement\Services\CallWrapupWhatsAppService::buildSkipReason('Customer has no WhatsApp', 'Landline number')
+        );
+        $this->assertSame(
+            'Customer asked to send details via email instead.',
+            \Modules\LeadManagement\Services\CallWrapupWhatsAppService::buildSkipReason('Other', 'Customer asked to send details via email instead.')
+        );
+
+        try {
+            \Modules\LeadManagement\Services\CallWrapupWhatsAppService::buildSkipReason('Other', 'short');
+            $this->fail('Expected Other with short details to throw.');
+        } catch (\InvalidArgumentException $e) {
+            $this->assertStringContainsString('8', $e->getMessage());
+        }
+
+        $missedDraft = \Modules\LeadManagement\Services\CallWrapupWhatsAppService::defaultDraftForCall('unanswered', 'Suhail Dar');
+        $this->assertStringContainsString('Hi Suhail,', $missedDraft);
+        $this->assertStringContainsString('tried reaching you', $missedDraft);
+
+        $answeredDraft = \Modules\LeadManagement\Services\CallWrapupWhatsAppService::defaultDraftForCall('answered', 'Suhail Dar');
+        $this->assertSame('', $answeredDraft);
+
+        $this->assertSame(
+            'non_responsive_user',
+            \Modules\LeadManagement\Services\CallWrapupWhatsAppService::preferredTemplateForOutcome('missed')
+        );
+        $this->assertSame(
+            'non_responsive_user',
+            \Modules\LeadManagement\Services\CallWrapupWhatsAppService::preferredTemplateForOutcome('unanswered')
+        );
+        $this->assertSame(
+            'customer_call_followup_summary',
+            \Modules\LeadManagement\Services\CallWrapupWhatsAppService::preferredTemplateForOutcome('answered')
+        );
+        $this->assertSame(
+            'Technician will visit tomorrow at 11 AM.',
+            \Modules\LeadManagement\Services\CallWrapupWhatsAppService::sanitizeTemplateParam("Technician will visit\ntomorrow\t  at   11 AM. ")
+        );
+    }
+
+    public function test_whatsapp_skip_audit_surfaces_in_leader_digest(): void
+    {
+        $audit = \Modules\LeadManagement\Services\CallWrapupWhatsAppService::summarizeWhatsAppSkipAudit([
+            [
+                'employee_id' => 'emp-1',
+                'employee_name' => 'Amina',
+                'eligible_7d' => 15,
+                'skipped_7d' => 1,
+                'skipped_24h' => 0,
+            ],
+            [
+                'employee_id' => 'emp-2',
+                'employee_name' => 'Tariq',
+                'eligible_7d' => 10,
+                'skipped_7d' => 5,
+                'skipped_24h' => 3,
+                'calls_url' => '/admin/calls?wrapup=wrapped&employee=emp-2',
+            ],
+        ], 3, 12, 1);
+
+        $this->assertTrue($audit['has_alert']);
+        $this->assertSame(3, $audit['skipped_24h']);
+        $this->assertSame(12, $audit['sent_24h']);
+        $this->assertSame(1, $audit['failed_24h']);
+        $this->assertCount(1, $audit['high_skip_employees']);
+        $this->assertSame('Tariq', $audit['high_skip_employees'][0]['name']);
+        $this->assertSame(50, $audit['high_skip_employees'][0]['skip_rate_7d']);
+
+        $writer = app(\Modules\AdminModule\Services\AiManager\AiManagerDigestWriter::class);
+        $plain = $writer->plain('team_lead', [
+            'open' => 0,
+            'employees' => [],
+            'counts' => ['critical' => 0, 'high' => 0, 'medium' => 0, 'low' => 0],
+            'resolved_24h' => 0,
+            'resolution_rate' => 0,
+            'open_over_24h' => 0,
+            'escalated_to_super' => 0,
+            'call_whatsapp_skips' => $audit,
+        ]);
+
+        $this->assertStringContainsString('Post-call WhatsApp updates (24h): 12 sent, 3 skipped, 1 failed', $plain);
+        $this->assertStringContainsString('Tariq skipped post-call WhatsApp 3 time(s) in 24h (5/10 = 50% over 7d)', $plain);
+    }
+
+    public function test_revert_not_relevant_restores_call_to_pending_and_rejects_other_statuses(): void
+    {
+        \Illuminate\Support\Facades\Schema::dropIfExists('superfone_calls');
+        \Illuminate\Support\Facades\Schema::create('superfone_calls', function (\Illuminate\Database\Schema\Blueprint $table) {
+            $table->id();
+            $table->string('employee_user_id')->nullable();
+            $table->boolean('manual_unmatched')->default(false);
+            $table->dateTime('wrapup_required_at')->nullable();
+            $table->dateTime('wrapup_completed_at')->nullable();
+            $table->string('wrapup_completed_by')->nullable();
+            $table->text('wrapup_remarks')->nullable();
+            $table->string('wrapup_skip_reason', 500)->nullable();
+            $table->dateTime('wrapup_reverted_at')->nullable();
+            $table->string('wrapup_reverted_by', 64)->nullable();
+            $table->string('wrapup_revert_reason', 500)->nullable();
+            $table->string('wrapup_reverted_skip_reason', 500)->nullable();
+            $table->string('wrapup_whatsapp_status', 24)->nullable();
+            $table->string('wrapup_whatsapp_skip_reason', 500)->nullable();
+            $table->string('wrapup_whatsapp_error', 500)->nullable();
+            $table->timestamps();
+            $table->softDeletes();
+        });
+
+        $notRelevant = SuperfoneCall::query()->create([
+            'employee_user_id' => 'emp-1',
+            'manual_unmatched' => true,
+            'wrapup_required_at' => now(),
+            'wrapup_completed_at' => now(),
+            'wrapup_completed_by' => 'emp-1',
+            'wrapup_remarks' => 'Wrong number — Misdialed',
+            'wrapup_skip_reason' => 'Wrong number — Misdialed',
+            'wrapup_whatsapp_status' => \Modules\LeadManagement\Services\CallWrapupWhatsAppService::STATUS_NOT_APPLICABLE,
+        ]);
+
+        $service = app(CallWrapupService::class);
+
+        try {
+            $service->revertNotRelevant($notRelevant, null, '  no ');
+            $this->fail('Expected short revert reason to throw.');
+        } catch (\InvalidArgumentException $e) {
+            $this->assertStringContainsString('5', $e->getMessage());
+        }
+
+        $actor = new \Modules\UserManagement\Entities\User();
+        $actor->id = 'emp-2';
+
+        $reverted = $service->revertNotRelevant($notRelevant, $actor, 'Caller actually requested AC repair');
+
+        $this->assertSame('pending', $reverted->wrapupStatus());
+        $this->assertNull($reverted->wrapup_completed_at);
+        $this->assertNull($reverted->wrapup_completed_by);
+        $this->assertNull($reverted->wrapup_skip_reason);
+        $this->assertNull($reverted->wrapup_remarks);
+        $this->assertNull($reverted->wrapup_whatsapp_status);
+        $this->assertFalse((bool) $reverted->manual_unmatched);
+        $this->assertSame('emp-1', $reverted->employee_user_id);
+        $this->assertNotNull($reverted->wrapup_reverted_at);
+        $this->assertSame('emp-2', $reverted->wrapup_reverted_by);
+        $this->assertSame('Caller actually requested AC repair', $reverted->wrapup_revert_reason);
+        $this->assertSame('Wrong number — Misdialed', $reverted->wrapup_reverted_skip_reason);
+
+        $wrapped = SuperfoneCall::query()->create([
+            'employee_user_id' => 'emp-1',
+            'wrapup_required_at' => now(),
+            'wrapup_completed_at' => now(),
+            'wrapup_completed_by' => 'emp-1',
+            'wrapup_remarks' => 'Discussed service visit',
+            'wrapup_skip_reason' => null,
+        ]);
+
+        $this->expectException(\InvalidArgumentException::class);
+        $service->revertNotRelevant($wrapped, $actor, 'Trying to revert a wrapped call');
+    }
+
+    public function test_call_change_log_records_revert_and_backfills_contact_marks_without_duplicates(): void
+    {
+        \Illuminate\Support\Facades\Schema::dropIfExists('superfone_call_change_logs');
+        \Illuminate\Support\Facades\Schema::dropIfExists('superfone_call_contacts');
+        \Illuminate\Support\Facades\Schema::dropIfExists('superfone_calls');
+        \Illuminate\Support\Facades\Schema::dropIfExists('users');
+
+        \Illuminate\Support\Facades\Schema::create('users', function (\Illuminate\Database\Schema\Blueprint $table) {
+            $table->string('id')->primary();
+            $table->string('first_name')->nullable();
+            $table->string('last_name')->nullable();
+            $table->string('email')->nullable();
+            $table->string('phone')->nullable();
+            $table->timestamps();
+            $table->softDeletes();
+        });
+
+        \Illuminate\Support\Facades\Schema::create('superfone_calls', function (\Illuminate\Database\Schema\Blueprint $table) {
+            $table->id();
+            $table->string('customer_phone_digits', 20)->nullable();
+            $table->string('employee_user_id')->nullable();
+            $table->boolean('manual_unmatched')->default(false);
+            $table->dateTime('started_at')->nullable();
+            $table->dateTime('wrapup_required_at')->nullable();
+            $table->dateTime('wrapup_completed_at')->nullable();
+            $table->string('wrapup_completed_by')->nullable();
+            $table->text('wrapup_remarks')->nullable();
+            $table->string('wrapup_skip_reason', 500)->nullable();
+            $table->dateTime('wrapup_reverted_at')->nullable();
+            $table->string('wrapup_reverted_by', 64)->nullable();
+            $table->string('wrapup_revert_reason', 500)->nullable();
+            $table->string('wrapup_reverted_skip_reason', 500)->nullable();
+            $table->string('wrapup_whatsapp_status', 24)->nullable();
+            $table->string('wrapup_whatsapp_skip_reason', 500)->nullable();
+            $table->string('wrapup_whatsapp_error', 500)->nullable();
+            $table->string('deleted_by', 64)->nullable();
+            $table->timestamps();
+            $table->softDeletes();
+        });
+
+        \Illuminate\Support\Facades\Schema::create('superfone_call_contacts', function (\Illuminate\Database\Schema\Blueprint $table) {
+            $table->id();
+            $table->unsignedBigInteger('superfone_call_id');
+            $table->string('customer_phone_digits', 20)->nullable();
+            $table->string('channel', 20);
+            $table->text('remarks');
+            $table->string('attachment_disk')->nullable();
+            $table->string('attachment_path')->nullable();
+            $table->string('attachment_mime')->nullable();
+            $table->string('attachment_original_name')->nullable();
+            $table->string('employee_user_id', 64)->nullable();
+            $table->dateTime('contacted_at');
+            $table->timestamps();
+        });
+
+        \Illuminate\Support\Facades\Schema::create('superfone_call_change_logs', function (\Illuminate\Database\Schema\Blueprint $table) {
+            $table->id();
+            $table->unsignedBigInteger('superfone_call_id');
+            $table->string('action', 64);
+            $table->string('summary', 500);
+            $table->json('details')->nullable();
+            $table->string('changed_by', 64)->nullable();
+            $table->timestamps();
+        });
+
+        \Illuminate\Support\Facades\DB::table('users')->insert([
+            [
+                'id' => 'emp-1',
+                'first_name' => 'Amina',
+                'last_name' => 'Khan',
+                'email' => 'amina@example.com',
+                'phone' => '9876543210',
+                'created_at' => now(),
+                'updated_at' => now(),
+            ],
+            [
+                'id' => 'emp-2',
+                'first_name' => 'Faisal',
+                'last_name' => 'Mir',
+                'email' => 'faisal@example.com',
+                'phone' => '9876543211',
+                'created_at' => now(),
+                'updated_at' => now(),
+            ],
+        ]);
+
+        $call = SuperfoneCall::query()->create([
+            'customer_phone_digits' => '9876543210',
+            'employee_user_id' => 'emp-1',
+            'manual_unmatched' => true,
+            'started_at' => now()->subHour(),
+            'wrapup_required_at' => now()->subMinutes(50),
+            'wrapup_completed_at' => now()->subMinutes(40),
+            'wrapup_completed_by' => 'emp-1',
+            'wrapup_skip_reason' => 'Wrong number — Misdialed',
+            'wrapup_remarks' => 'Wrong number — Misdialed',
+        ]);
+
+        // Legacy contact mark (without a change log row) -> should be backfilled.
+        $legacyContact = \Modules\LeadManagement\Entities\SuperfoneCallContact::query()->create([
+            'superfone_call_id' => $call->id,
+            'customer_phone_digits' => '9876543210',
+            'channel' => 'phone',
+            'remarks' => 'Called customer back on personal number',
+            'employee_user_id' => 'emp-1',
+            'contacted_at' => now()->subMinutes(30)->format('Y-m-d H:i:s'),
+        ]);
+
+        // New contact mark WITH a change log row -> should appear once (not duplicated).
+        $loggedContact = \Modules\LeadManagement\Entities\SuperfoneCallContact::query()->create([
+            'superfone_call_id' => $call->id,
+            'customer_phone_digits' => '9876543210',
+            'channel' => 'chat',
+            'remarks' => 'Sent WhatsApp message',
+            'employee_user_id' => 'emp-2',
+            'contacted_at' => now()->subMinutes(15)->format('Y-m-d H:i:s'),
+        ]);
+
+        $changeLogService = app(\Modules\LeadManagement\Services\SuperfoneCallChangeLogService::class);
+        $changeLogService->record(
+            (int) $call->id,
+            \Modules\LeadManagement\Entities\SuperfoneCallChangeLog::ACTION_CONTACTED,
+            $loggedContact->channelLabel(),
+            ['contact_id' => $loggedContact->id, 'channel' => 'chat', 'remarks' => 'Sent WhatsApp message'],
+            'emp-2'
+        );
+
+        $actor = \Modules\UserManagement\Entities\User::query()->findOrFail('emp-2');
+        app(CallWrapupService::class)->revertNotRelevant($call, $actor, 'Customer called for plumbing work');
+
+        $history = $changeLogService->historyForCall($call->fresh());
+
+        $this->assertCount(3, $history);
+        $actions = $history->pluck('action')->all();
+        $this->assertContains(\Modules\LeadManagement\Entities\SuperfoneCallChangeLog::ACTION_REVERTED_NOT_RELEVANT, $actions);
+        $this->assertSame(
+            2,
+            $history->where('action', \Modules\LeadManagement\Entities\SuperfoneCallChangeLog::ACTION_CONTACTED)->count()
+        );
+
+        $revertEntry = $history->firstWhere('action', \Modules\LeadManagement\Entities\SuperfoneCallChangeLog::ACTION_REVERTED_NOT_RELEVANT);
+        $this->assertSame('Faisal Mir', $revertEntry['actor']);
+        $this->assertSame('Customer called for plumbing work', $revertEntry['details']['reason']);
+        $this->assertSame('Wrong number — Misdialed', $revertEntry['details']['previous_reason']);
+
+        $legacyEntry = $history->first(fn ($e) => ($e['details']['contact_id'] ?? null) === $legacyContact->id);
+        $this->assertNotNull($legacyEntry);
+        $this->assertSame('Amina Khan', $legacyEntry['actor']);
+    }
 }

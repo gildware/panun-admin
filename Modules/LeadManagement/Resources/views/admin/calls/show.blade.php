@@ -58,6 +58,56 @@
                                 <dt class="col-sm-4">{{ translate('Result') }}</dt>
                                 <dd class="col-sm-8">{{ $call->outcomeLabel() }} @if($call->disposition)<span class="text-muted">({{ $call->disposition }})</span>@endif</dd>
 
+                                @if(isset($contactMarks) && $contactMarks->isNotEmpty())
+                                    <dt class="col-sm-4">{{ translate('Marked_contacted') }}</dt>
+                                    <dd class="col-sm-8">
+                                        @foreach($contactMarks as $cm)
+                                            @php
+                                                $cmActor = $cm->actorName();
+                                                $cmWhen = $cm->formattedContactedAt();
+                                                $cmBadgeStyle = match ($cm->channel) {
+                                                    'not_picked' => 'background:#fff4e5;color:#b45309;',
+                                                    'chat' => 'background:#e7f0ff;color:#1d4ed8;',
+                                                    default => 'background:#e7f6ee;color:#0f7a3a;',
+                                                };
+                                            @endphp
+                                            <div class="{{ !$loop->first ? 'mt-2 pt-2 border-top' : '' }}">
+                                                <span class="badge rounded-pill" style="{{ $cmBadgeStyle }}font-weight:700;">{{ $cm->channelLabel() }}</span>
+                                                <span class="text-muted small ms-1">
+                                                    @if($cmActor !== '')
+                                                        · {{ $cmActor }}
+                                                    @endif
+                                                    @if($cmWhen !== '')
+                                                        · {{ $cmWhen }}
+                                                    @endif
+                                                    @if((int) $cm->superfone_call_id !== (int) $call->id)
+                                                        · <a href="{{ route('admin.calls.show', $cm->superfone_call_id) }}">{{ translate('Via_related_call') }} #{{ $cm->superfone_call_id }}</a>
+                                                    @endif
+                                                </span>
+                                                @if(filled($cm->remarks))
+                                                    <div class="small text-muted mt-1" style="white-space: pre-wrap;">{{ trim((string) $cm->remarks) }}</div>
+                                                @endif
+                                                @if($cm->hasAttachment())
+                                                    @php $cmAttachmentUrl = route('admin.calls.contact.attachment', $cm); @endphp
+                                                    <div class="mt-2">
+                                                        @if($cm->isAudioAttachment())
+                                                            <audio controls preload="metadata" class="w-100" style="height: 40px;" src="{{ $cmAttachmentUrl }}"></audio>
+                                                        @elseif($cm->isImageAttachment())
+                                                            <a href="{{ $cmAttachmentUrl }}" target="_blank" rel="noopener" class="d-inline-block">
+                                                                <img src="{{ $cmAttachmentUrl }}" alt="{{ $cm->attachment_original_name ?: translate('Attachment') }}" class="rounded border" style="max-height: 140px; max-width: 100%;">
+                                                            </a>
+                                                        @else
+                                                            <a href="{{ $cmAttachmentUrl }}" target="_blank" rel="noopener" class="small">
+                                                                {{ $cm->attachment_original_name ?: translate('View_attachment') }}
+                                                            </a>
+                                                        @endif
+                                                    </div>
+                                                @endif
+                                            </div>
+                                        @endforeach
+                                    </dd>
+                                @endif
+
                                 <dt class="col-sm-4">{{ translate('Duration') }}</dt>
                                 <dd class="col-sm-8">{{ $call->durationLabel() }}</dd>
 
@@ -102,6 +152,7 @@
                                     $canWrapCall = ! $call->trashed()
                                         && ! $isWrapped
                                         && (is_super_admin() || $call->employee_user_id === null || (string) $call->employee_user_id === $currentUserId);
+                                    $canRevertNotRelevant = ! $call->trashed() && $wrapupStatus === 'not_relevant';
                                     $wrappedByUser = $call->wrapupCompletedByUser;
                                     $wrappedByName = trim((string) (($wrappedByUser->first_name ?? '').' '.($wrappedByUser->last_name ?? '')));
                                     if ($wrappedByName === '' && $wrappedByUser) {
@@ -133,6 +184,55 @@
                                     @if($wrapupText !== '')
                                         <div class="small text-muted mt-1" style="white-space: pre-wrap;">{{ $wrapupText }}</div>
                                     @endif
+                                    @if($call->wrapup_reverted_at)
+                                        @php
+                                            $revertedByUser = $call->wrapupRevertedByUser;
+                                            $revertedByName = trim((string) (($revertedByUser->first_name ?? '').' '.($revertedByUser->last_name ?? '')));
+                                            if ($revertedByName === '' && $revertedByUser) {
+                                                $revertedByName = (string) ($revertedByUser->email ?: $revertedByUser->phone);
+                                            }
+                                        @endphp
+                                        <div class="small text-muted mt-2">
+                                            <span class="fw-medium">{{ translate('Reverted_from_not_relevant') }}</span>
+                                            @if($revertedByName !== '')
+                                                · {{ $revertedByName }}
+                                            @endif
+                                            · {{ $call->wrapup_reverted_at->timezone('Asia/Kolkata')->format('d M Y, h:i A') }}
+                                            @if(filled($call->wrapup_revert_reason))
+                                                <div class="mt-1" style="white-space: pre-wrap;">{{ translate('Revert_reason') }}: {{ $call->wrapup_revert_reason }}</div>
+                                            @endif
+                                        </div>
+                                    @endif
+                                    @if(!empty($call->wrapup_whatsapp_status) && $call->wrapup_whatsapp_status !== 'not_applicable')
+                                        @php
+                                            $waBadgeStyle = match ($call->wrapup_whatsapp_status) {
+                                                'sent', 'already_sent' => 'background:#e7f6ee;color:#0f7a3a;',
+                                                'failed' => 'background:#fee2e2;color:#b91c1c;',
+                                                default => 'background:#fff4e5;color:#b45309;',
+                                            };
+                                            $waBadgeLabel = match ($call->wrapup_whatsapp_status) {
+                                                'sent' => 'WhatsApp sent',
+                                                'already_sent' => 'WhatsApp already sent',
+                                                'failed' => 'WhatsApp failed',
+                                                'skipped' => 'WhatsApp skipped',
+                                                default => ucfirst((string) $call->wrapup_whatsapp_status),
+                                            };
+                                        @endphp
+                                        <div class="mt-2">
+                                            <span class="badge rounded-pill" style="{{ $waBadgeStyle }}font-weight:700;">{{ $waBadgeLabel }}</span>
+                                            @if($call->wrapup_whatsapp_sent_at)
+                                                <span class="text-muted small ms-1">· {{ $call->wrapup_whatsapp_sent_at->timezone('Asia/Kolkata')->format('d M Y, h:i A') }}</span>
+                                            @endif
+                                            @if(!empty($call->wrapup_whatsapp_body))
+                                                <div class="small text-muted mt-1" style="white-space: pre-wrap;">{{ $call->wrapup_whatsapp_body }}</div>
+                                            @elseif(!empty($call->wrapup_whatsapp_skip_reason))
+                                                <div class="small text-muted mt-1">{{ $call->wrapup_whatsapp_skip_reason }}</div>
+                                            @endif
+                                            @if(!empty($call->wrapup_whatsapp_error))
+                                                <div class="small text-danger mt-1">{{ $call->wrapup_whatsapp_error }}</div>
+                                            @endif
+                                        </div>
+                                    @endif
                                 </dd>
 
                                     <dt class="col-sm-4">{{ translate('Actions') }}</dt>
@@ -146,6 +246,14 @@
                                                         data-call-wrapup-modal="{{ route('admin.calls.wrap-up.modal', $call) }}"
                                                         data-call-wrapup-id="{{ $call->id }}">
                                                     {{ translate('Wrap_call') }}
+                                                </button>
+                                            @endif
+                                            @if($canRevertNotRelevant)
+                                                <button type="button"
+                                                        class="btn btn-outline-secondary calls-revert-wrapup-btn"
+                                                        data-bs-toggle="modal"
+                                                        data-bs-target="#call-revert-wrapup-modal">
+                                                    {{ translate('Revert_not_relevant') }}
                                                 </button>
                                             @endif
                                             @if($call->lead || $call->booking)
@@ -223,6 +331,84 @@
                     </div>
                 </div>
             </div>
+
+            <div class="card mt-3" id="call-change-history-card">
+                <div class="card-body">
+                    <div class="d-flex justify-content-between align-items-center mb-3">
+                        <h3 class="h5 mb-0">
+                            {{ translate('Change_History') }}
+                            <span class="badge rounded-pill bg-light text-dark border ms-1">{{ isset($callHistory) ? $callHistory->count() : 0 }}</span>
+                        </h3>
+                    </div>
+                    @if(isset($callHistory) && $callHistory->isNotEmpty())
+                        <div class="table-responsive">
+                            <table class="table table-sm align-middle mb-0">
+                                <thead class="table-light">
+                                    <tr>
+                                        <th style="width: 170px;">{{ translate('Time') }}</th>
+                                        <th style="width: 160px;">{{ translate('By') }}</th>
+                                        <th style="width: 160px;">{{ translate('Action') }}</th>
+                                        <th>{{ translate('Details') }}</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @foreach($callHistory as $entry)
+                                        @php
+                                            $d = is_array($entry['details'] ?? null) ? $entry['details'] : [];
+                                            $entryContact = $entry['contact'] ?? null;
+                                        @endphp
+                                        <tr>
+                                            <td class="text-nowrap small text-muted">{{ $entry['when'] }}</td>
+                                            <td class="small fw-medium">{{ $entry['actor'] }}</td>
+                                            <td class="text-nowrap">
+                                                <span class="badge rounded-pill" style="{{ $entry['badge_style'] }}font-weight:700;">{{ $entry['action_label'] }}</span>
+                                            </td>
+                                            <td class="small">
+                                                <div class="fw-medium">{{ $entry['summary'] }}</div>
+                                                @if(!empty($d['from']) && !empty($d['to']) && $d['from'] !== $d['to'])
+                                                    <div class="text-muted mt-1">{{ $d['from'] }} → {{ $d['to'] }}</div>
+                                                @elseif(!empty($d['from']) && empty($d['to']))
+                                                    <div class="text-muted mt-1">{{ translate('Previous') }}: {{ $d['from'] }}</div>
+                                                @endif
+                                                @if(!empty($d['reason']))
+                                                    <div class="text-muted mt-1" style="white-space: pre-wrap;">{{ translate('Reason') }}: {{ $d['reason'] }}</div>
+                                                @endif
+                                                @if(!empty($d['previous_reason']))
+                                                    <div class="text-muted mt-1" style="white-space: pre-wrap;">{{ translate('Marked_not_relevant_reason') }}: {{ $d['previous_reason'] }}</div>
+                                                @endif
+                                                @if(!empty($d['remarks']))
+                                                    <div class="text-muted mt-1" style="white-space: pre-wrap;">{{ translate('Remarks') }}: {{ $d['remarks'] }}</div>
+                                                @endif
+                                                @if(!empty($d['link_reason']))
+                                                    <div class="text-muted mt-1">{{ translate('Link_reason') }}: {{ ucfirst(str_replace('_', ' ', (string) $d['link_reason'])) }}</div>
+                                                @endif
+                                                @if(!empty($d['whatsapp_status']))
+                                                    <div class="text-muted mt-1">WhatsApp: {{ ucfirst(str_replace('_', ' ', (string) $d['whatsapp_status'])) }}</div>
+                                                @endif
+                                                @if(!empty($d['wrapup_reset']))
+                                                    <div class="text-muted mt-1">{{ translate('Wrap_up_reset_to_pending') }}</div>
+                                                @endif
+                                                @if($entryContact && $entryContact->hasAttachment())
+                                                    @php $histAttUrl = route('admin.calls.contact.attachment', $entryContact); @endphp
+                                                    <div class="mt-1">
+                                                        <a href="{{ $histAttUrl }}" target="_blank" rel="noopener">
+                                                            {{ $entryContact->attachment_original_name ?: translate('View_attachment') }}
+                                                        </a>
+                                                    </div>
+                                                @elseif(!empty($d['attachment']))
+                                                    <div class="text-muted mt-1">{{ translate('Attachment') }}: {{ $d['attachment'] }}</div>
+                                                @endif
+                                            </td>
+                                        </tr>
+                                    @endforeach
+                                </tbody>
+                            </table>
+                        </div>
+                    @else
+                        <p class="text-muted small mb-0">{{ translate('No_call_history_yet') }}</p>
+                    @endif
+                </div>
+            </div>
         </div>
     </div>
 
@@ -251,6 +437,51 @@
             </div>
         @endif
     @endcan
+
+    @if($canRevertNotRelevant)
+        <div class="modal fade" id="call-revert-wrapup-modal" tabindex="-1" aria-labelledby="call-revert-wrapup-modal-title" aria-hidden="true">
+            <div class="modal-dialog modal-dialog-centered">
+                <div class="modal-content">
+                    <form method="post" id="call-revert-wrapup-form" action="{{ route('admin.calls.wrap-up.revert', $call) }}">
+                        @csrf
+                        <div class="modal-header">
+                            <h5 class="modal-title" id="call-revert-wrapup-modal-title">{{ translate('Revert_not_relevant') }}</h5>
+                            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ translate('Close') }}"></button>
+                        </div>
+                        <div class="modal-body">
+                            <p class="small text-muted mb-2">
+                                {{ $call->customer_phone ?: ($call->cdr_uuid ?: ('#'.$call->id)) }} · {{ $call->formatIst('started_at') }}
+                            </p>
+                            @if(filled($call->wrapup_skip_reason))
+                                <div class="alert alert-light border py-2 px-3 small mb-3">
+                                    <span class="text-muted">{{ translate('Marked_not_relevant_reason') }}:</span>
+                                    <span class="fw-medium">{{ trim((string) $call->wrapup_skip_reason) }}</span>
+                                </div>
+                            @endif
+                            <div class="mb-0">
+                                <label class="form-label" for="call-revert-reason">{{ translate('Revert_reason') }} <span class="text-danger">*</span></label>
+                                <textarea name="revert_reason"
+                                          id="call-revert-reason"
+                                          class="form-control @error('revert_reason') is-invalid @enderror"
+                                          rows="3"
+                                          minlength="5"
+                                          maxlength="500"
+                                          required
+                                          placeholder="{{ translate('Enter_call_revert_reason') }}">{{ old('revert_reason') }}</textarea>
+                                @error('revert_reason')
+                                    <div class="invalid-feedback d-block">{{ $message }}</div>
+                                @enderror
+                            </div>
+                        </div>
+                        <div class="modal-footer">
+                            <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">{{ translate('Cancel') }}</button>
+                            <button type="submit" class="btn btn-warning">{{ translate('Revert_to_pending') }}</button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        </div>
+    @endif
 
     @if(is_super_admin())
         <div class="modal fade" id="call-delete-modal" tabindex="-1" aria-labelledby="call-delete-modal-title" aria-hidden="true">
@@ -294,5 +525,23 @@
         window.addEventListener('call-wrapup:updated', function () {
             window.location.reload();
         });
+
+        (function () {
+            var modalEl = document.getElementById('call-revert-wrapup-modal');
+            var reasonInput = document.getElementById('call-revert-reason');
+            if (!modalEl) return;
+
+            modalEl.addEventListener('shown.bs.modal', function () {
+                if (reasonInput) {
+                    reasonInput.focus();
+                }
+            });
+
+            @if($errors->has('revert_reason'))
+            if (window.bootstrap) {
+                bootstrap.Modal.getOrCreateInstance(modalEl).show();
+            }
+            @endif
+        })();
     </script>
 @endpush
