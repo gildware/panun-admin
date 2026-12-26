@@ -4,7 +4,6 @@ namespace Modules\WhatsAppModule\Services;
 
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Http;
-use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -58,6 +57,7 @@ class WhatsAppMessagePersistenceService
         }
 
         $contentType = strtolower(trim((string) $resp->header('Content-Type', '')));
+        $contentType = trim(explode(';', $contentType, 2)[0]);
         $ext = $hintExt ? strtolower(preg_replace('/[^a-z0-9]+/i', '', $hintExt)) : '';
         if ($ext === '' || strlen($ext) > 10) {
             $ext = '';
@@ -83,9 +83,7 @@ class WhatsAppMessagePersistenceService
         $dir = 'social_inbox_attachments/' . $ch;
         $name = Str::uuid()->toString() . '.' . $ext;
         $path = $dir . '/' . $name;
-        try {
-            Storage::disk('public')->put($path, $body);
-        } catch (\Throwable) {
+        if (!\Modules\WhatsAppModule\Support\WhatsAppConversationMedia::put($path, $body, $contentType !== '' ? $contentType : null)) {
             return null;
         }
 

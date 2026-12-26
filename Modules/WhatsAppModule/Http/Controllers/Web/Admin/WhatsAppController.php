@@ -710,7 +710,11 @@ class WhatsAppController extends Controller
                 }
                 // One WhatsAppMessage per attachment; caption only on the first media message
                 foreach ($files as $index => $file) {
-                    $path = $file->store('whatsapp_attachments', 'public');
+                    $path = \Modules\WhatsAppModule\Support\WhatsAppConversationMedia::storeUploadedFile($file);
+                    if ($path === null) {
+                        Toastr::error(translate('File upload failed. Please check S3 credentials.'));
+                        continue;
+                    }
                     $ext = strtolower($file->getClientOriginalExtension() ?: pathinfo($path, PATHINFO_EXTENSION));
                     $storedMediaType = strtoupper($this->whatsAppCloud->mediaTypeFromExtension($ext));
 
@@ -1375,10 +1379,9 @@ class WhatsAppController extends Controller
             }
 
             $mediaPath = $row['media_path'] ?? null;
-            $mediaUrl = null;
-            if ($mediaPath && Storage::disk('public')->exists($mediaPath)) {
-                $mediaUrl = asset('storage/' . ltrim($mediaPath, '/'));
-            }
+            $mediaUrl = \Modules\WhatsAppModule\Support\WhatsAppConversationMedia::url(
+                is_string($mediaPath) ? $mediaPath : null
+            );
 
             $rx = $row['reactions'] ?? null;
             if (is_string($rx) && $rx !== '') {
@@ -1572,6 +1575,55 @@ class WhatsAppController extends Controller
         $payload['messaging_window'] = $this->buildMessagingWindowPayloadForThreadPhone($phone);
 
         return response()->json($payload);
+    }
+
+    /**
+     * Stream a conversation attachment from R2 or the local public disk.
+     * Sniffs the real MIME type so legacy voice notes stored as .mp3 still play.
+     */
+    public function chatMedia(Request $request)
+    {
+        $this->authorize('whatsapp_chat_view');
+
+        $path = trim((string) $request->query('path', ''));
+        if (!\Modules\WhatsAppModule\Support\WhatsAppConversationMedia::isAllowedPath($path)) {
+            abort(404);
+        }
+
+        $contents = \Modules\WhatsAppModule\Support\WhatsAppConversationMedia::contents($path);
+        if ($contents === null || $contents === '') {
+            abort(404);
+        }
+
+        $mime = \Modules\WhatsAppModule\Support\WhatsAppConversationMedia::mimeFor($path, $contents);
+        $size = strlen($contents);
+        $headers = [
+            'Content-Type' => $mime,
+            'Content-Length' => (string) $size,
+            'Accept-Ranges' => 'bytes',
+            'Cache-Control' => 'private, max-age=86400',
+            'X-Content-Type-Options' => 'nosniff',
+        ];
+
+        $range = (string) $request->header('Range', '');
+        if ($range !== '' && preg_match('/bytes=(\d*)-(\d*)/', $range, $m)) {
+            $start = $m[1] === '' ? 0 : (int) $m[1];
+            $end = $m[2] === '' ? ($size - 1) : (int) $m[2];
+            if ($start > $end || $start >= $size) {
+                return response('', 416, [
+                    'Content-Range' => 'bytes */'.$size,
+                    'Accept-Ranges' => 'bytes',
+                ]);
+            }
+            $end = min($end, $size - 1);
+            $chunk = substr($contents, $start, $end - $start + 1);
+            $headers['Content-Length'] = (string) strlen($chunk);
+            $headers['Content-Range'] = 'bytes '.$start.'-'.$end.'/'.$size;
+
+            return response($chunk, 206, $headers);
+        }
+
+        return response($contents, 200, $headers);
     }
 
     /**
@@ -2243,11 +2295,7 @@ class WhatsAppController extends Controller
                 foreach ($messages as $row) {
                     $path = trim((string) ($row->media_path ?? ''));
                     if ($path !== '') {
-                        try {
-                            Storage::disk('public')->delete($path);
-                        } catch (\Throwable $e) {
-                            // ignore missing or unreadable files
-                        }
+                        \Modules\WhatsAppModule\Support\WhatsAppConversationMedia::delete($path);
                     }
                 }
 
