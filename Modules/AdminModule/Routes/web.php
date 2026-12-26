@@ -64,6 +64,8 @@ Route::group(['prefix' => 'admin', 'as' => 'admin.', 'namespace' => 'Web\Admin',
     Route::get('dashboard/business-system', [AdminController::class, 'businessSystem'])->name('dashboard.business-system');
     Route::get('dashboard/rank-marks-chart', [AdminController::class, 'rankMarksChart'])->name('dashboard.rank-marks-chart');
     Route::get('dashboard/progress-scope', [AdminController::class, 'progressScope'])->name('dashboard.progress-scope');
+    Route::get('dashboard/phone-lookup', [AdminController::class, 'quickPhoneLookup'])->name('dashboard.phone-lookup');
+    Route::get('dashboard/phone-suggest', [AdminController::class, 'quickPhoneSuggest'])->name('dashboard.phone-suggest');
     Route::get('workspace', [WorkspaceController::class, 'choose'])->name('workspace.choose');
     Route::get('workspace/{workspace}', [WorkspaceController::class, 'enter'])->name('workspace.enter');
     Route::get('dashboard', [AdminController::class, 'dashboard'])->name('dashboard');

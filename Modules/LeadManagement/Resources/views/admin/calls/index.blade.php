@@ -4,16 +4,16 @@
 
 @push('css_or_js')
     <style>
-        .calls-filter-bar { display: flex; align-items: flex-end; flex-wrap: nowrap; gap: 0.4rem; width: 100%; margin-bottom: 0; }
-        .calls-filter-field { display: flex; flex-direction: column; gap: 0.15rem; flex: 1 1 0; width: 0; min-width: 0; }
-        .calls-filter-field--search { flex: 1.6 1 0; }
-        .calls-filter-field--range { flex: 1.8 1 0; }
-        .calls-filter-field--direction { flex: 0 0 auto; width: auto; }
+        .calls-filter-bar { display: flex; align-items: flex-end; flex-wrap: wrap; gap: 0.5rem 0.4rem; width: 100%; margin-bottom: 0; }
+        .calls-filter-field { display: flex; flex-direction: column; gap: 0.15rem; flex: 1 1 100px; min-width: 96px; }
+        .calls-filter-field--search { flex: 1.5 1 155px; min-width: 145px; }
+        .calls-filter-field--range { flex: 1.7 1 244px; min-width: 240px; max-width: 340px; }
+        .calls-filter-field--direction { flex: 0 0 auto; min-width: 84px; }
         .calls-filter-field label { margin: 0; font-size: 0.68rem; font-weight: 600; line-height: 1.1; color: #6b7280; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
         .calls-filter-bar .form-control,
         .calls-filter-bar .form-select { height: 34px; width: 100%; min-width: 0; padding: 0.2rem 0.45rem; font-size: 0.78rem; }
         .calls-date-range { display: flex; align-items: center; gap: 0.25rem; min-width: 0; }
-        .calls-date-range .form-control { flex: 1 1 0; width: 0; }
+        .calls-date-range .form-control { flex: 1 1 116px; min-width: 112px; }
         .calls-date-range__sep { flex: 0 0 auto; color: #6b7280; font-size: 0.75rem; line-height: 1; }
         .calls-filter-bar .btn { flex: 0 0 auto; height: 34px; padding: 0 0.7rem; font-size: 0.78rem; white-space: nowrap; }
         .calls-sort-btn { width: 34px; padding: 0; display: inline-flex; align-items: center; justify-content: center; }
@@ -24,9 +24,9 @@
         .calls-filter-card .card-body { padding: 0.65rem 0.75rem; }
         .calls-list-card .card-body { padding: 0; }
         .calls-list-card { overflow: hidden; }
-        .calls-list-scroll { max-height: calc(100dvh - 16.5rem); overflow-x: auto; overflow-y: auto; }
+        .calls-list-scroll { max-height: calc(100dvh - 16.5rem); overflow-x: auto; overflow-y: auto; -webkit-overflow-scrolling: touch; }
         .calls-list-table thead th { position: sticky; top: 0; z-index: 2; background: #fff; box-shadow: inset 0 -1px 0 #e5e7eb; }
-        .calls-list-table { width: 100%; max-width: 100%; table-layout: fixed; font-size: 0.75rem; border-collapse: separate; border-spacing: 0; --bs-table-striped-bg: #f3f5f8; --bs-table-hover-bg: #e7eef6; }
+        .calls-list-table { width: 100%; max-width: none; table-layout: fixed; font-size: 0.75rem; border-collapse: separate; border-spacing: 0; --bs-table-striped-bg: #f3f5f8; --bs-table-hover-bg: #e7eef6; }
         .calls-list-table td.calls-mobile-break,
         .calls-list-table td.calls-card-line,
         .calls-card-only { display: none; }
@@ -58,18 +58,24 @@
             .calls-list-table thead th.calls-actions-cell,
             .calls-list-table tbody td.calls-actions-cell {
                 position: sticky;
-                right: 0;
+                inset-inline-end: 0;
                 background-clip: padding-box;
             }
             .calls-list-table thead th.calls-actions-cell {
                 z-index: 4;
                 background-color: #fff;
-                box-shadow: inset 1px 0 0 #e5e7eb;
+                box-shadow: inset 1px 0 0 #e5e7eb, inset 0 -1px 0 #e5e7eb;
             }
             .calls-list-table tbody td.calls-actions-cell {
                 z-index: 1;
                 background-color: #fff;
                 box-shadow: inset 1px 0 0 #e5e7eb;
+            }
+            .calls-list-scroll.is-scrollable-x:not(.is-scrolled-end) .calls-list-table thead th.calls-actions-cell {
+                box-shadow: inset 1px 0 0 #e5e7eb, inset 0 -1px 0 #e5e7eb, -8px 0 12px -8px rgba(15, 23, 42, 0.22);
+            }
+            .calls-list-scroll.is-scrollable-x:not(.is-scrolled-end) .calls-list-table tbody td.calls-actions-cell {
+                box-shadow: inset 1px 0 0 #e5e7eb, -8px 0 12px -8px rgba(15, 23, 42, 0.18);
             }
             .calls-list-table.table-striped > tbody > tr:nth-of-type(odd) > td.calls-actions-cell {
                 background-color: #f3f5f8;
@@ -232,6 +238,9 @@
         .call-pill--contact-phone { background: #e7f6ee; color: #0f7a3a; }
         .call-pill--contact-chat { background: #e7f0ff; color: #1d4ed8; }
         .call-pill--contact-not_picked { background: #fff4e5; color: #b45309; }
+        .call-pill--wrapup-pending { background: #fff4e5; color: #b45309; }
+        .call-pill--wrapup-wrapped { background: #e7f6ee; color: #0f7a3a; }
+        .call-pill--wrapup-not-relevant { background: #f1f3f5; color: #4b5563; }
         .calls-result-pills { display: inline-flex; flex-direction: column; align-items: flex-start; gap: 0.15rem; vertical-align: middle; max-width: 100%; }
         .calls-list-table.table > tbody > tr.calls-row--needs-callback > * {
             --bs-table-bg: #fff6f6;
@@ -300,7 +309,7 @@
         .calls-th-sort a .material-icons { font-size: 13px; }
         .calls-th-sort a:hover { color: #4b5563; }
         .calls-th-sort a.is-active { color: #111827; }
-        .calls-filter-actions { display: contents; }
+        .calls-filter-actions { display: inline-flex; align-items: center; gap: 0.4rem; flex: 0 0 auto; margin-inline-start: auto; }
         .calls-filter-toggle { display: none; }
 
         @media (max-width: 767px) {
@@ -348,6 +357,7 @@
                 flex: none;
                 width: auto;
                 min-width: 0;
+                max-width: none;
             }
             .calls-filter-field--search,
             .calls-filter-field--direction,
@@ -372,6 +382,7 @@
                 display: flex;
                 align-items: center;
                 gap: 0.4rem;
+                margin-inline-start: 0;
             }
             .calls-filter-actions > .btn { flex: 1 1 0; }
             .calls-bulk-bar { flex-wrap: wrap; align-items: flex-start; }
@@ -518,12 +529,14 @@
             .calls-card-more .material-icons { font-size: 18px; }
             .calls-list-table td[data-col="party"],
             .calls-list-table td[data-col="lead"],
-            .calls-list-table td[data-col="booking"] { flex: 1 0 100%; overflow: visible !important; white-space: normal !important; }
+            .calls-list-table td[data-col="booking"],
+            .calls-list-table td[data-col="wrapup"] { flex: 1 0 100%; overflow: visible !important; white-space: normal !important; }
             .calls-list-table td[data-col="party"] { order: 7; }
             .calls-list-table td[data-col="lead"] { order: 8; }
             .calls-list-table td[data-col="booking"] { order: 9; }
+            .calls-list-table td[data-col="wrapup"] { order: 10; }
             .calls-list-table.table > tbody > tr > td.calls-actions-cell {
-                order: 10;
+                order: 11;
                 flex: 1 0 100%;
                 display: grid !important;
                 grid-template-columns: repeat(auto-fit, minmax(7.4rem, 1fr));
@@ -596,7 +609,7 @@
             <div class="card calls-filter-card mb-3">
                 <div class="card-body">
             @php
-                $callsActiveFilters = collect(['q', 'outcome', 'agent', 'employee', 'matched', 'from', 'to', 'direction'])
+                $callsActiveFilters = collect(['q', 'outcome', 'agent', 'employee', 'matched', 'wrapup', 'from', 'to', 'direction'])
                     ->filter(fn ($key) => request()->filled($key))
                     ->count();
                 if ($showingDeleted) {
@@ -662,6 +675,15 @@
                         <option value="">{{ translate('All') }}</option>
                         <option value="yes" @selected(request('matched') === 'yes')>{{ translate('Matched') }}</option>
                         <option value="no" @selected(request('matched') === 'no')>{{ translate('Unmatched') }}</option>
+                    </select>
+                </div>
+                <div class="calls-filter-field">
+                    <label for="call-wrapup">{{ translate('Wrap_up') }}</label>
+                    <select id="call-wrapup" name="wrapup" class="form-select">
+                        <option value="">{{ translate('All') }}</option>
+                        <option value="pending" @selected(request('wrapup') === 'pending')>{{ translate('Pending') }}</option>
+                        <option value="wrapped" @selected(request('wrapup') === 'wrapped')>{{ translate('Wrapped') }}</option>
+                        <option value="not_relevant" @selected(request('wrapup') === 'not_relevant')>{{ translate('Not_relevant') }}</option>
                     </select>
                 </div>
                 <div class="calls-filter-field calls-filter-field--direction">
@@ -797,6 +819,7 @@
                             <col data-col="party">
                             <col data-col="lead">
                             <col data-col="booking">
+                            <col data-col="wrapup">
                             <col data-col="actions">
                         </colgroup>
                         <thead>
@@ -807,7 +830,7 @@
                                     'dir' => $order,
                                 ]));
                             };
-                            $callsColspan = (is_super_admin() && ! $showingDeleted) ? 12 : 11;
+                            $callsColspan = (is_super_admin() && ! $showingDeleted) ? 13 : 12;
                         @endphp
                         <tr>
                             @if(is_super_admin() && ! $showingDeleted)
@@ -828,6 +851,7 @@
                             <th data-col="party"><span class="calls-th"><span class="calls-th-label">{{ translate('Customer_or_Provider') }}</span> @include('leadmanagement::admin.calls._sort_icons', ['column' => 'party'])</span></th>
                             <th data-col="lead"><span class="calls-th"><span class="calls-th-label">{{ translate('Lead') }}</span> @include('leadmanagement::admin.calls._sort_icons', ['column' => 'lead'])</span></th>
                             <th data-col="booking"><span class="calls-th"><span class="calls-th-label">{{ translate('Booking') }}</span> @include('leadmanagement::admin.calls._sort_icons', ['column' => 'booking'])</span></th>
+                            <th data-col="wrapup"><span class="calls-th"><span class="calls-th-label">{{ translate('Wrap_up') }}</span></span></th>
                             <th class="calls-actions-cell" data-col="actions">{{ translate('Actions') }}</th>
                         </tr>
                         </thead>
@@ -1098,7 +1122,7 @@
             var failed = false;
             var listRequestId = 0;
             var noCallsLabel = @json($showingDeleted ? translate('No_deleted_calls') : translate('No_calls_yet'));
-            var callsColspan = {{ (is_super_admin() && ! $showingDeleted) ? 12 : 11 }};
+            var callsColspan = {{ (is_super_admin() && ! $showingDeleted) ? 13 : 12 }};
 
             var bindTips = function (root) {
                 if (!window.bootstrap || !bootstrap.Tooltip) return;
@@ -1310,6 +1334,10 @@
                 }, { passive: true });
                 if (!done) loadMore();
             }
+
+            window.addEventListener('call-wrapup:updated', function () {
+                refreshList();
+            });
         })();
 
         document.addEventListener('click', function (event) {
@@ -1569,11 +1597,14 @@
                 });
                 table.style.width = '';
                 table.style.tableLayout = '';
-                if (scroller) scroller.style.overflowX = '';
+                if (scroller) {
+                    scroller.style.overflowX = '';
+                    scroller.classList.remove('is-scrollable-x', 'is-scrolled-end');
+                }
             };
 
-            var storageKey = 'admin-calls-column-widths-v2';
-            var minFlex = 48;
+            var storageKey = 'admin-calls-column-widths-v3';
+            var minFlex = 72;
             var selectWidth = 32;
             var rtl = document.documentElement.getAttribute('dir') === 'rtl';
             var widths = [];
@@ -1594,19 +1625,36 @@
             var minFor = function (index) {
                 if (isSelect(index)) return selectWidth;
                 var key = colKey(index);
-                if (key === 'duration' || key === 'recording') return 52;
-                if (key === 'direction') return 88;
-                if (key === 'actions') return 168;
+                if (key === 'time') return 138;
+                if (key === 'direction') return 94;
+                if (key === 'phone') return 106;
+                if (key === 'employee') return 112;
+                if (key === 'result') return 106;
+                if (key === 'duration') return 88;
+                if (key === 'recording') return 96;
+                if (key === 'party') return 146;
+                if (key === 'lead') return 112;
+                if (key === 'booking') return 102;
+                if (key === 'wrapup') return 102;
+                if (key === 'actions') return 136;
                 return minFlex;
             };
 
             var maxFor = function (index) {
                 var key = colKey(index);
                 if (key === 'actions') return 560;
+                if (key === 'wrapup') return 150;
                 if (key === 'result' || key === 'party') return 320;
                 if (key === 'time' || key === 'phone' || key === 'employee') return 240;
-                if (key === 'duration' || key === 'recording') return 96;
+                if (key === 'duration' || key === 'recording') return 120;
                 return 280;
+            };
+
+            var syncScrollEdge = function () {
+                if (!scroller) return;
+                var maxScroll = scroller.scrollWidth - scroller.clientWidth;
+                var atEnd = maxScroll <= 1 || Math.abs(scroller.scrollLeft) >= maxScroll - 2;
+                scroller.classList.toggle('is-scrolled-end', atEnd);
             };
 
             var saveWidths = function () {
@@ -1646,10 +1694,14 @@
                     cols[index].style.width = px + 'px';
                     total += px;
                 });
+                var available = containerWidth();
+                var overflows = total > available + 1;
                 table.style.tableLayout = 'fixed';
-                table.style.width = Math.max(containerWidth(), total) + 'px';
+                table.style.width = overflows ? (total + 'px') : '100%';
                 if (scroller) {
-                    scroller.style.overflowX = total > containerWidth() + 1 ? 'auto' : 'hidden';
+                    scroller.style.overflowX = overflows ? 'auto' : 'hidden';
+                    scroller.classList.toggle('is-scrollable-x', overflows);
+                    syncScrollEdge();
                 }
             };
 
@@ -1719,10 +1771,6 @@
 
                 widths = next;
                 applyWidths();
-                if (sumWidths(widths) <= available + 1) {
-                    table.style.width = '100%';
-                    if (scroller) scroller.style.overflowX = 'hidden';
-                }
             };
 
             var measurePreferred = function () {
@@ -1735,9 +1783,10 @@
 
                 var measured = headers.map(function (th, index) {
                     if (isSelect(index)) return selectWidth;
+                    var key = colKey(index);
                     var max = Math.ceil(th.getBoundingClientRect().width);
                     table.querySelectorAll('tbody tr').forEach(function (row) {
-                        var cell = row.children[index];
+                        var cell = key ? row.querySelector('td[data-col="' + key + '"]') : row.children[index];
                         if (!cell || cell.colSpan > 1) return;
                         max = Math.max(max, Math.ceil(cell.getBoundingClientRect().width));
                     });
@@ -1818,8 +1867,6 @@
                         widths[index] = left;
                         widths[nextIndex] = pairTotal - left;
                         applyWidths();
-                        table.style.width = '100%';
-                        if (scroller) scroller.style.overflowX = 'hidden';
                     };
 
                     var onUp = function () {
@@ -1850,12 +1897,24 @@
                     widths[index] = fitted;
                     widths[nextIndex] = pairTotal - fitted;
                     applyWidths();
-                    table.style.width = '100%';
-                    if (scroller) scroller.style.overflowX = 'hidden';
                     userResized = true;
                     saveWidths();
                 });
             });
+
+            if (scroller) {
+                scroller.addEventListener('scroll', syncScrollEdge, { passive: true });
+                if (typeof ResizeObserver === 'function') {
+                    var lastObservedWidth = containerWidth();
+                    var resizeObserver = new ResizeObserver(function () {
+                        var currentWidth = containerWidth();
+                        if (Math.abs(currentWidth - lastObservedWidth) <= 1) return;
+                        lastObservedWidth = currentWidth;
+                        refit({ fromData: !userResized });
+                    });
+                    resizeObserver.observe(scroller);
+                }
+            }
 
             window.addEventListener('resize', function () {
                 refit({ fromData: !userResized });

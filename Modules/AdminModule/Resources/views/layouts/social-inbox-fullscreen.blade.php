@@ -418,6 +418,7 @@
 
 <script src="{{ asset('assets/admin-module/js/admin-ai-manager.js') }}?v={{ @filemtime(public_path('assets/admin-module/js/admin-ai-manager.js')) ?: time() }}"></script>
 @include('adminmodule::layouts.partials._ai-assistant-widget')
+@include('adminmodule::partials._quick-phone-lookup-fab')
 </body>
 
 </html>

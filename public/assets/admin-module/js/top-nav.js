@@ -551,6 +551,41 @@
 
     var utilityFitBound = false;
     var utilityFitScheduled = false;
+    var UTILITY_FIT_CLASSES = ['top-utility-short', 'top-utility-tight', 'top-utility-compact'];
+    var UTILITY_FIT_TIERS = [
+        [],
+        ['top-utility-short'],
+        ['top-utility-short', 'top-utility-tight'],
+        ['top-utility-compact']
+    ];
+
+    function setUtilityFitTier(chrome, classes) {
+        UTILITY_FIT_CLASSES.forEach(function (cls) {
+            chrome.classList.toggle(cls, classes.indexOf(cls) !== -1);
+        });
+    }
+
+    function utilityItemsOverflow(scroll) {
+        var scrollRect = scroll.getBoundingClientRect();
+        if (scrollRect.width <= 0) {
+            return false;
+        }
+        var children = scroll.children;
+        for (var i = 0; i < children.length; i++) {
+            var child = children[i];
+            if (child.offsetParent === null) {
+                continue;
+            }
+            var rect = child.getBoundingClientRect();
+            if (rect.width <= 0) {
+                continue;
+            }
+            if (rect.right > scrollRect.right + 1.5 || rect.left < scrollRect.left - 1.5) {
+                return true;
+            }
+        }
+        return (scroll.scrollWidth - scroll.clientWidth) > 2;
+    }
 
     function syncUtilityLabelFit() {
         var chrome = getChrome();
@@ -560,14 +595,20 @@
         }
 
         if (window.innerWidth < 992) {
-            chrome.classList.add('top-utility-compact');
+            setUtilityFitTier(chrome, ['top-utility-compact']);
             return;
         }
 
-        chrome.classList.remove('top-utility-compact');
-        var compact = (scroll.scrollWidth - scroll.clientWidth) > 1;
-        chrome.classList.toggle('top-utility-compact', compact);
+        for (var i = 0; i < UTILITY_FIT_TIERS.length; i++) {
+            var tier = UTILITY_FIT_TIERS[i];
+            setUtilityFitTier(chrome, tier);
+            if (i === UTILITY_FIT_TIERS.length - 1 || !utilityItemsOverflow(scroll)) {
+                return;
+            }
+        }
     }
+
+    window.pkSyncUtilityLabelFit = syncUtilityLabelFit;
 
     function scheduleUtilityLabelFit() {
         if (utilityFitScheduled) {
@@ -580,8 +621,29 @@
         });
     }
 
+    function observeUtilityChrome() {
+        var chrome = getChrome();
+        var bar = chrome ? chrome.querySelector('.top-utility-bar') : null;
+        var scroll = chrome ? chrome.querySelector('.top-utility-scroll') : null;
+        if (bar && bar.dataset.utilityFitObserved !== '1' && typeof ResizeObserver === 'function') {
+            bar.dataset.utilityFitObserved = '1';
+            new ResizeObserver(scheduleUtilityLabelFit).observe(bar);
+        }
+        if (scroll && scroll.dataset.utilityFitObserved !== '1' && typeof MutationObserver === 'function') {
+            scroll.dataset.utilityFitObserved = '1';
+            new MutationObserver(scheduleUtilityLabelFit).observe(scroll, {
+                subtree: true,
+                childList: true,
+                characterData: true,
+                attributes: true,
+                attributeFilter: ['style', 'class']
+            });
+        }
+    }
+
     function bindUtilityLabelFit() {
         syncUtilityLabelFit();
+        observeUtilityChrome();
         if (utilityFitBound) {
             return;
         }
@@ -592,21 +654,6 @@
         }
         if (document.fonts && document.fonts.ready) {
             document.fonts.ready.then(scheduleUtilityLabelFit).catch(function () {});
-        }
-        var chrome = getChrome();
-        var bar = chrome ? chrome.querySelector('.top-utility-bar') : null;
-        var scroll = chrome ? chrome.querySelector('.top-utility-scroll') : null;
-        if (bar && typeof ResizeObserver === 'function') {
-            new ResizeObserver(scheduleUtilityLabelFit).observe(bar);
-        }
-        if (scroll && typeof MutationObserver === 'function') {
-            new MutationObserver(scheduleUtilityLabelFit).observe(scroll, {
-                subtree: true,
-                childList: true,
-                characterData: true,
-                attributes: true,
-                attributeFilter: ['style', 'class']
-            });
         }
         window.setTimeout(scheduleUtilityLabelFit, 250);
         window.setTimeout(scheduleUtilityLabelFit, 1000);

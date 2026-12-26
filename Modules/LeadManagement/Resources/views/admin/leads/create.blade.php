@@ -31,7 +31,7 @@
                                             <label class="form-label">{{ translate('Phone_Number') }} *</label>
                                             <input type="text" class="form-control js-lead-create-phone" name="phone_number"
                                                    placeholder="{{ translate('Phone_Number') }} *"
-                                                   required value="{{ old('phone_number') }}">
+                                                   required value="{{ old('phone_number', request('phone')) }}">
                                             @error('phone_number')
                                                 <div class="text-danger small mt-1">{{ $message }}</div>
                                             @enderror

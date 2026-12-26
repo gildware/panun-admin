@@ -3,7 +3,7 @@
     $site_direction = session()->get('site_direction');
     $adminUsesTopNav = admin_uses_top_nav();
     $adminUsesPartialNav = admin_uses_partial_nav();
-    $adminAssetVersion = max(
+    $adminAssetVersion = '2026122701-' . (max(
         (int) @filemtime(public_path('assets/admin-module/css/style.css')),
         (int) @filemtime(public_path('assets/admin-module/css/dev.css')),
         (int) @filemtime(public_path('assets/admin-module/js/custom.js')),
@@ -13,8 +13,7 @@
         (int) @filemtime(public_path('assets/admin-module/js/admin-image-fallback.js')),
         (int) @filemtime(public_path('assets/admin-module/js/admin-global-search.js')),
         (int) @filemtime(public_path('assets/admin-module/js/bootstrap-jquery-modal-bridge.js')),
-        2026110320,
-    ) ?: time();
+    ) ?: time());
 @endphp
 <html lang="{{ str_replace('_', '-', app()->getLocale()) }}" dir="{{$site_direction}}">
 
@@ -83,7 +82,11 @@
       data-admin-img-placeholder="{{ admin_nav_placeholder() }}"
       data-admin-profile-placeholder="{{ admin_nav_placeholder('profile') }}"
       data-admin-logo-placeholder="{{ admin_nav_placeholder('logo') }}"
-      @if($adminUsesPartialNav) data-partial-nav="1"@endif>
+      @if($adminUsesPartialNav) data-partial-nav="1"@endif
+      @if(auth()->check() && Route::has('admin.calls.wrap-up.pending'))
+          data-call-wrapup-pending="{{ route('admin.calls.wrap-up.pending') }}"
+          data-call-wrapup-url="{{ url('/admin/calls/wrap-up') }}"
+      @endif>
 <script>
     localStorage.theme && document.querySelector('body').setAttribute("data-bs-theme", localStorage.theme);
     (function () {
@@ -1003,7 +1006,13 @@
 @include('whatsappmodule::admin.booking-whatsapp-send-prompt')
 
 <script src="{{ asset('assets/admin-module/js/admin-ai-manager.js') }}?v={{ @filemtime(public_path('assets/admin-module/js/admin-ai-manager.js')) ?: time() }}"></script>
+@if(auth()->check() && Route::has('admin.calls.wrap-up.pending'))
+    <div id="call-wrapup-modal-root"></div>
+    <link rel="stylesheet" href="{{ asset('assets/admin-module/css/call-wrapup.css') }}?v={{ @filemtime(public_path('assets/admin-module/css/call-wrapup.css')) ?: time() }}">
+    <script src="{{ asset('assets/admin-module/js/call-wrapup.js') }}?v={{ @filemtime(public_path('assets/admin-module/js/call-wrapup.js')) ?: time() }}"></script>
+@endif
 @include('adminmodule::layouts.partials._ai-assistant-widget')
+@include('adminmodule::partials._quick-phone-lookup-fab')
 
 </body>
 

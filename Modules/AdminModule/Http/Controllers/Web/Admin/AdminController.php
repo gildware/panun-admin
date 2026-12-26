@@ -35,6 +35,7 @@ use Modules\AdminModule\Services\AdminDashboardCache;
 use Modules\AdminModule\Services\EmployeeDashboardService;
 use Modules\AdminModule\Services\OperationsDashboardService;
 use Modules\AdminModule\Services\PeopleWorkspace;
+use Modules\AdminModule\Services\QuickPhoneLookupService;
 use Modules\AdminModule\Services\AdvanceSearch;
 use Modules\ServiceManagement\Entities\Service;
 use Modules\TransactionModule\Entities\Account;
@@ -142,6 +143,46 @@ class AdminController extends Controller
             'scope' => $scope,
             'dashboardEmployees' => $service->dashboardEmployeeOptions(),
             'hidden' => false,
+        ]);
+    }
+
+    public function quickPhoneLookup(Request $request, QuickPhoneLookupService $lookup): JsonResponse
+    {
+        $actor = auth()->user();
+        if (! $actor instanceof User) {
+            return response()->json(['message' => translate('Unauthorized')], 401);
+        }
+
+        $phone = trim((string) $request->query('phone', ''));
+        if ($phone === '') {
+            return response()->json([
+                'message' => translate('Enter_a_phone_number_to_search'),
+            ], 422);
+        }
+
+        try {
+            $data = $lookup->lookup($phone, $actor);
+
+            return response()->json(['data' => $data]);
+        } catch (\InvalidArgumentException $exception) {
+            return response()->json(['message' => $exception->getMessage()], 422);
+        }
+    }
+
+    public function quickPhoneSuggest(Request $request, QuickPhoneLookupService $lookup): JsonResponse
+    {
+        $actor = auth()->user();
+        if (! $actor instanceof User) {
+            return response()->json(['message' => translate('Unauthorized')], 401);
+        }
+
+        $q = trim((string) $request->query('q', ''));
+        if ($q === '') {
+            return response()->json(['data' => []]);
+        }
+
+        return response()->json([
+            'data' => $lookup->suggest($q, $actor, 8),
         ]);
     }
 

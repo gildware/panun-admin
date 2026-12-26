@@ -4,7 +4,7 @@
     #top-chrome-visibility-toggle.top-chrome-visibility-toggle {
         position: fixed !important;
         z-index: 1040 !important;
-        top: 0.4rem !important;
+        top: 0.425rem !important;
         left: 0.5rem !important;
         width: 2.15rem !important;
         height: 2.15rem !important;
@@ -46,9 +46,6 @@
     body.nav-top.top-chrome-hidden #top-chrome-visibility-toggle .top-chrome-visibility-icon--show {
         display: inline-flex !important;
         color: #ffffff !important;
-    }
-    body.nav-top .top-utility-bar {
-        padding-left: 3.15rem !important;
     }
 
     /* Hide behavior (also often missing from stale CDN top-nav.css). */
@@ -98,28 +95,100 @@
     body.top-nav-mobile-open #top-nav-mobile-toggle .top-nav-mobile-toggle-icon--open { display: none !important; }
     body.top-nav-mobile-open #top-nav-mobile-toggle .top-nav-mobile-toggle-icon--close { display: inline-flex !important; }
 
+    body.nav-top { --top-chrome-utility-height: 3rem; }
+    body.nav-top .top-utility-bar { min-height: 3rem; padding: 0.42rem 0.9375rem 0.42rem 3.2rem !important; gap: 0.65rem; }
+    body.nav-top .top-utility-scroll { overflow: visible !important; gap: 0.45rem; padding-block: 0; }
+    body.nav-top .top-utility-action-btn { height: 2.15rem; padding: 0 0.75rem; gap: 0.4rem; border: 1px solid rgba(255, 255, 255, 0.1); border-radius: 0.45rem; }
+    body.nav-top .top-utility-action-btn .material-icons,
+    body.nav-top .top-utility-action-btn .material-symbols-outlined { font-size: 1.2rem; }
+    body.nav-top .top-utility-action-btn .top-utility-label-short { display: none; }
+    body.nav-top .top-utility-action-btn .top-utility-label-full { display: inline; }
+    body.nav-top .top-chrome-mode-toggle,
+    body.nav-top .workspace-switch-btn,
+    body.nav-top .staff-header-status-pill--utility,
+    body.nav-top .top-utility-profile-btn { height: 2.15rem; }
+    body.nav-top .workspace-switch-btn { padding: 0 0.7rem 0 0.8rem; font-size: 0.875rem; overflow: hidden; max-width: 100%; }
+    body.nav-top .staff-header-status-pill--utility { font-size: 0.75rem; padding: 0 0.65rem; border-radius: 0.45rem !important; }
+    body.nav-top .top-utility-profile-avatar { width: 1.65rem; height: 1.65rem; }
+    body.nav-top .top-utility-user-wrap { margin-left: 0; flex-shrink: 0; }
+
+    @media only screen and (min-width: 992px) {
+        body.nav-top .top-chrome:not(.top-utility-compact) .top-utility-search-btn {
+            flex: 1 1 8rem;
+            min-width: 7rem;
+            max-width: 22rem;
+            justify-content: flex-start;
+            margin-right: auto;
+        }
+        body.nav-top .top-chrome:not(.top-utility-compact) .top-utility-action-btn--inline-count .count,
+        body.nav-top .top-chrome:not(.top-utility-compact) .top-utility-action-btn--inline-count.count-btn .count {
+            position: static !important;
+            top: auto !important;
+            right: auto !important;
+            inset-block-start: auto !important;
+            inset-inline-end: auto !important;
+            inline-size: auto !important;
+            block-size: 1.15rem !important;
+            min-width: 1.15rem;
+            height: 1.15rem;
+            padding: 0 0.32rem;
+            margin-left: 0.15rem !important;
+            font-size: 0.65rem;
+            line-height: 1;
+        }
+    }
+
+    body.nav-top .top-chrome.top-utility-short .top-utility-action-btn .top-utility-label-full { display: none !important; }
+    body.nav-top .top-chrome.top-utility-short .top-utility-action-btn .top-utility-label-short { display: inline !important; }
+    body.nav-top .top-chrome.top-utility-short .top-utility-action-btn { padding: 0 0.65rem; gap: 0.36rem; }
+    body.nav-top .top-chrome.top-utility-short .top-utility-profile-btn { max-width: 9.5rem; }
+
+    body.nav-top .top-chrome.top-utility-tight .top-utility-search-kbd,
+    body.nav-top .top-chrome.top-utility-tight .top-utility-profile-name,
+    body.nav-top .top-chrome.top-utility-tight .top-chrome-mode-label { display: none !important; }
+    body.nav-top .top-chrome.top-utility-tight .top-utility-scroll { gap: 0.3rem; }
+    body.nav-top .top-chrome.top-utility-tight .top-utility-action-btn { padding: 0 0.5rem; gap: 0.28rem; font-size: 0.78rem; }
+    body.nav-top .top-chrome.top-utility-tight .top-utility-search-btn { flex: 1 1 6rem; min-width: 5.5rem; }
+    body.nav-top .top-chrome.top-utility-tight .top-utility-brand-text { max-width: 6.5rem; }
+    body.nav-top .top-chrome.top-utility-tight .top-chrome-mode-toggle { width: 2.15rem; padding: 0; }
+    body.nav-top .top-chrome.top-utility-tight .top-utility-profile-btn { max-width: none; width: auto; padding: 0.2rem 0.45rem 0.2rem 0.22rem; gap: 0.25rem; }
+
+    body.nav-top .top-chrome.top-utility-compact .top-utility-scroll { gap: 0.35rem; justify-content: flex-end; }
+    body.nav-top .top-chrome.top-utility-compact .top-utility-action-btn .top-utility-btn-label,
+    body.nav-top .top-chrome.top-utility-compact .top-utility-action-btn .top-utility-label-full,
+    body.nav-top .top-chrome.top-utility-compact .top-utility-action-btn .top-utility-label-short,
     body.nav-top .top-chrome.top-utility-compact .top-utility-action-btn .d-lg-inline,
     body.nav-top .top-chrome.top-utility-compact .top-utility-search-label,
     body.nav-top .top-chrome.top-utility-compact .top-utility-search-kbd,
     body.nav-top .top-chrome.top-utility-compact .top-utility-profile-name { display: none !important; }
     body.nav-top .top-chrome.top-utility-compact .top-utility-action-btn,
-    body.nav-top .top-chrome.top-utility-compact .top-utility-search-btn { width: 2rem; min-width: 2rem; padding: 0; justify-content: center; overflow: visible; }
-    body.nav-top .top-chrome.top-utility-compact .top-utility-action-btn.dropdown-toggle { width: auto; min-width: 2.65rem; padding: 0 0.35rem; gap: 0.12rem; overflow: hidden; }
+    body.nav-top .top-chrome.top-utility-compact .top-utility-search-btn { flex: 0 0 auto; width: 2.15rem; min-width: 2.15rem; max-width: 2.15rem; margin-right: 0; padding: 0; justify-content: center; overflow: visible; }
+    body.nav-top .top-chrome.top-utility-compact .top-utility-action-btn .material-icons,
+    body.nav-top .top-chrome.top-utility-compact .top-utility-action-btn .material-symbols-outlined { font-size: 1.25rem; }
+    body.nav-top .top-chrome.top-utility-compact .top-utility-action-btn.dropdown-toggle { width: auto; min-width: 2.85rem; max-width: none; padding: 0 0.42rem; gap: 0.16rem; overflow: visible; }
     body.nav-top .top-chrome.top-utility-compact .top-utility-action-btn.dropdown-toggle::after { flex-shrink: 0; margin-left: 0.05rem; }
+    body.nav-top .top-chrome.top-utility-compact .top-utility-profile-btn { max-width: none; width: auto; padding: 0.2rem 0.45rem 0.2rem 0.22rem; gap: 0.25rem; }
     body.nav-top .top-chrome.top-utility-compact .top-utility-action-btn .count,
     body.nav-top .top-chrome.top-utility-compact .top-utility-action-btn.count-btn .count {
         position: absolute !important;
-        top: 0.05rem !important;
-        right: 0.05rem !important;
+        top: -0.22rem !important;
+        right: -0.22rem !important;
+        inset-block-start: -0.22rem !important;
+        inset-inline-end: -0.22rem !important;
+        inline-size: auto !important;
+        block-size: 1.05rem !important;
+        min-width: 1.05rem;
+        height: 1.05rem;
+        padding: 0 0.24rem;
+        line-height: 1;
         margin-left: 0 !important;
+        border: 1.5px solid var(--bs-primary, #25274d);
         z-index: 3;
     }
-    body.nav-top .workspace-switch-btn { overflow: hidden; max-width: 100%; }
-    body.nav-top .top-utility-user-wrap { margin-left: auto; flex-shrink: 0; }
     @media only screen and (max-width: 1023px) {
         body.nav-top .top-utility-more { display: block !important; }
         body.nav-top .top-utility-scroll { overflow: visible !important; }
-        body.nav-top .top-utility-more-panel { position: fixed !important; top: 3.15rem !important; right: 0.5rem !important; left: auto !important; }
+        body.nav-top .top-utility-more-panel { position: fixed !important; top: 3.35rem !important; right: 0.5rem !important; left: auto !important; }
     }
     @media only screen and (min-width: 768px) and (max-width: 1023px) {
         body.nav-top #top-chrome-mode-toggle,
@@ -163,13 +232,15 @@
         body.nav-top .top-utility-more { display: block !important; }
         body.nav-top .top-utility-scroll { overflow: visible !important; flex: 0 0 auto; }
         body.nav-top .top-utility-brand-wrap { flex: 1 1 auto; min-width: 0; }
+        body.nav-top .workspace-switch-btn { padding: 0 0.45rem; height: 2rem; font-size: 0.75rem; gap: 0.25rem; }
         body.nav-top .workspace-switch-btn > span:not(.workspace-switch-dot) { display: none !important; }
         body.nav-top .top-utility-search-label,
         body.nav-top .top-utility-action-btn .d-lg-inline,
         body.nav-top .top-utility-profile-name { display: none !important; }
         body.nav-top .top-utility-action-btn,
-        body.nav-top .top-utility-search-btn { width: 2rem; min-width: 2rem; padding: 0; justify-content: center; }
-        body.nav-top .top-utility-more-panel { position: fixed !important; top: 3.15rem !important; right: 0.5rem !important; left: auto !important; }
+        body.nav-top .top-utility-search-btn { width: 2.15rem; min-width: 2.15rem; max-width: 2.15rem; padding: 0; justify-content: center; }
+        body.nav-top .top-utility-profile-btn { width: 2.15rem; max-width: 2.15rem; padding: 0; justify-content: center; }
+        body.nav-top .top-utility-more-panel { position: fixed !important; top: 3.35rem !important; right: 0.5rem !important; left: auto !important; }
 
         body.nav-top .top-nav-bar { display: none !important; }
         body.nav-top.top-nav-mobile-open .top-nav-bar {
@@ -408,6 +479,41 @@
 
 (function () {
     var scheduled = false;
+    var FIT_CLASSES = ['top-utility-short', 'top-utility-tight', 'top-utility-compact'];
+    var FIT_TIERS = [
+        [],
+        ['top-utility-short'],
+        ['top-utility-short', 'top-utility-tight'],
+        ['top-utility-compact']
+    ];
+
+    function setTier(chrome, classes) {
+        FIT_CLASSES.forEach(function (cls) {
+            chrome.classList.toggle(cls, classes.indexOf(cls) !== -1);
+        });
+    }
+
+    function itemsOverflow(scroll) {
+        var scrollRect = scroll.getBoundingClientRect();
+        if (scrollRect.width <= 0) {
+            return false;
+        }
+        var children = scroll.children;
+        for (var i = 0; i < children.length; i++) {
+            var child = children[i];
+            if (child.offsetParent === null) {
+                continue;
+            }
+            var rect = child.getBoundingClientRect();
+            if (rect.width <= 0) {
+                continue;
+            }
+            if (rect.right > scrollRect.right + 1.5 || rect.left < scrollRect.left - 1.5) {
+                return true;
+            }
+        }
+        return (scroll.scrollWidth - scroll.clientWidth) > 2;
+    }
 
     function syncUtilityLabelFit() {
         var chrome = document.querySelector('.top-chrome');
@@ -416,13 +522,19 @@
             return;
         }
         if (window.innerWidth < 992) {
-            chrome.classList.add('top-utility-compact');
+            setTier(chrome, ['top-utility-compact']);
             return;
         }
-        chrome.classList.remove('top-utility-compact');
-        var compact = (scroll.scrollWidth - scroll.clientWidth) > 1;
-        chrome.classList.toggle('top-utility-compact', compact);
+        for (var i = 0; i < FIT_TIERS.length; i++) {
+            var tier = FIT_TIERS[i];
+            setTier(chrome, tier);
+            if (i === FIT_TIERS.length - 1 || !itemsOverflow(scroll)) {
+                return;
+            }
+        }
     }
+
+    window.pkSyncUtilityLabelFit = syncUtilityLabelFit;
 
     function scheduleUtilityLabelFit() {
         if (scheduled) {
@@ -435,8 +547,29 @@
         });
     }
 
+    function observeChrome() {
+        var chrome = document.querySelector('.top-chrome');
+        var bar = chrome ? chrome.querySelector('.top-utility-bar') : null;
+        var scroll = chrome ? chrome.querySelector('.top-utility-scroll') : null;
+        if (bar && bar.dataset.utilityFitObserved !== '1' && typeof ResizeObserver === 'function') {
+            bar.dataset.utilityFitObserved = '1';
+            new ResizeObserver(scheduleUtilityLabelFit).observe(bar);
+        }
+        if (scroll && scroll.dataset.utilityFitObserved !== '1' && typeof MutationObserver === 'function') {
+            scroll.dataset.utilityFitObserved = '1';
+            new MutationObserver(scheduleUtilityLabelFit).observe(scroll, {
+                subtree: true,
+                childList: true,
+                characterData: true,
+                attributes: true,
+                attributeFilter: ['style', 'class']
+            });
+        }
+    }
+
     function bindUtilityLabelFit() {
         syncUtilityLabelFit();
+        observeChrome();
         if (window.__pkUtilityLabelFitBound) {
             return;
         }
@@ -447,21 +580,6 @@
         }
         if (document.fonts && document.fonts.ready) {
             document.fonts.ready.then(scheduleUtilityLabelFit).catch(function () {});
-        }
-        var chrome = document.querySelector('.top-chrome');
-        var bar = chrome ? chrome.querySelector('.top-utility-bar') : null;
-        var scroll = chrome ? chrome.querySelector('.top-utility-scroll') : null;
-        if (bar && typeof ResizeObserver === 'function') {
-            new ResizeObserver(scheduleUtilityLabelFit).observe(bar);
-        }
-        if (scroll && typeof MutationObserver === 'function') {
-            new MutationObserver(scheduleUtilityLabelFit).observe(scroll, {
-                subtree: true,
-                childList: true,
-                characterData: true,
-                attributes: true,
-                attributeFilter: ['style', 'class']
-            });
         }
         window.setTimeout(scheduleUtilityLabelFit, 250);
         window.setTimeout(scheduleUtilityLabelFit, 1000);

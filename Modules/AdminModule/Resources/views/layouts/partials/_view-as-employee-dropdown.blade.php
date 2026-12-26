@@ -13,7 +13,7 @@
                 aria-expanded="false"
                 title="{{ translate('View_dashboard_as') }}">
             <span class="material-symbols-outlined">visibility</span>
-            <span class="d-none d-lg-inline">{{ translate('View_as') }}</span>
+            <span class="top-utility-btn-label d-none d-lg-inline">{{ translate('View_as') }}</span>
         </button>
         <div class="dropdown-menu dropdown-menu-end view-as-employee-menu py-2">
             <div class="px-3 pb-2 mb-1 border-bottom">

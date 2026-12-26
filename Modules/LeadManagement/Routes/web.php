@@ -179,6 +179,14 @@ Route::group([
 
     Route::group(['prefix' => 'calls', 'as' => 'calls.', 'middleware' => ['can:lead_view']], function () {
         Route::get('/', [SuperfoneCallController::class, 'index'])->name('index');
+        Route::get('wrap-up', [\Modules\LeadManagement\Http\Controllers\Web\Admin\CallWrapupController::class, 'index'])->name('wrap-up');
+        Route::get('wrap-up/pending', [\Modules\LeadManagement\Http\Controllers\Web\Admin\CallWrapupController::class, 'pending'])->name('wrap-up.pending');
+        Route::post('wrap-up/dismiss-all', [\Modules\LeadManagement\Http\Controllers\Web\Admin\CallWrapupController::class, 'dismissAll'])->name('wrap-up.dismiss-all');
+        Route::get('wrap-up/{call}/modal', [\Modules\LeadManagement\Http\Controllers\Web\Admin\CallWrapupController::class, 'modal'])->name('wrap-up.modal');
+        Route::post('wrap-up/{call}/pick', [\Modules\LeadManagement\Http\Controllers\Web\Admin\CallWrapupController::class, 'pick'])->name('wrap-up.pick');
+        Route::post('wrap-up/{call}/dismiss', [\Modules\LeadManagement\Http\Controllers\Web\Admin\CallWrapupController::class, 'dismiss'])->name('wrap-up.dismiss');
+        Route::get('wrap-up/{call}', [\Modules\LeadManagement\Http\Controllers\Web\Admin\CallWrapupController::class, 'show'])->name('wrap-up.show');
+        Route::post('wrap-up/{call}', [\Modules\LeadManagement\Http\Controllers\Web\Admin\CallWrapupController::class, 'store'])->name('wrap-up.store');
         Route::get('export', [SuperfoneCallController::class, 'export'])->name('export');
         Route::post('export', [SuperfoneCallController::class, 'exportDownload'])->name('export.download');
         Route::get('report', [SuperfoneCallController::class, 'report'])->name('report');

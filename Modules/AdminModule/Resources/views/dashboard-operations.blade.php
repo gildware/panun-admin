@@ -143,6 +143,8 @@
                 @include('adminmodule::partials._admin-dashboard-switcher', ['active' => 'operations'])
             </div>
 
+            @include('adminmodule::partials._quick-phone-lookup')
+
             @if(access_checker('dashboard'))
                 @php
                     $summary = $data['summary'] ?? [];

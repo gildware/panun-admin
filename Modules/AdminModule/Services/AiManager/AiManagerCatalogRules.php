@@ -547,7 +547,7 @@ class AiManagerCatalogRules
         $drafts = [];
         foreach ($rows as $call) {
             $remarks = DB::table('lead_followups')->where('id', $call->lead_followup_id)->value('remarks');
-            if (trim((string) $remarks) !== '') {
+            if (\Modules\LeadManagement\Services\CallWrapupService::remarksAreHuman(is_string($remarks) ? $remarks : null)) {
                 continue;
             }
             $drafts[] = new FindingDraft(
@@ -557,7 +557,7 @@ class AiManagerCatalogRules
                 (string) $call->id,
                 $call->employee_user_id ? (string) $call->employee_user_id : null,
                 (string) $rule['title'],
-                'An answered call longer than '.$seconds.' seconds has a follow-up with empty remarks.',
+                'An answered call longer than '.$seconds.' seconds has no human follow-up remarks.',
                 $rule['steps'],
                 route('admin.calls.show', $call->id),
                 'Visit call',

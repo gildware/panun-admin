@@ -172,10 +172,11 @@ class SuperfoneCallService
             $this->applyPayload($call, $payload, $event);
             $call->save();
             $this->matchLead($call);
-            $this->matchEmployee($call);
+            $this->assignEmployee($call);
             $call->save();
             $this->syncFollowup($call);
             $this->syncBookingFollowup($call);
+            app(CallWrapupService::class)->markRequiredIfFinished($call);
             $this->announceMissedCall = self::shouldNotifyMissed($previousOutcome, $call->outcome);
 
             return $call->fresh() ?? $call;
@@ -882,28 +883,60 @@ class SuperfoneCallService
         return LeadOpenStatusService::shouldCreateNewLead($hasAnyLead, $bookingCount > 0);
     }
 
-    public function linkToLead(SuperfoneCall $call, Lead $lead): SuperfoneCall
+    /**
+     * @param  array{confirmed?: bool, link_reason?: ?string, save_alternate_phone?: bool, actor_user_id?: ?string}  $linkOptions
+     */
+    public function linkToLead(SuperfoneCall $call, Lead $lead, array $linkOptions = []): SuperfoneCall
     {
-        return DB::transaction(function () use ($call, $lead) {
+        $guard = app(CallLinkGuardService::class)->assertCanLinkLead($call, $lead, $linkOptions);
+        $linkReason = trim((string) ($linkOptions['link_reason'] ?? ($guard['default_reason'] ?? '')));
+
+        return DB::transaction(function () use ($call, $lead, $guard, $linkReason, $linkOptions) {
             // Staff override: linking to a non-responsive lead always reopens it.
             if ($lead->isNonResponsive()) {
                 $lead = app(LeadOpenStatusService::class)->reopenNonResponsiveForInbound($lead, 'staff');
             }
 
+            if ($call->lead_id && (int) $call->lead_id !== (int) $lead->id) {
+                $this->deleteManagedLeadFollowup($call->lead_followup_id ? (int) $call->lead_followup_id : null);
+                $call->lead_followup_id = null;
+            }
+
+            if ($call->booking_followup_id) {
+                $this->deleteManagedBookingFollowup((int) $call->booking_followup_id);
+                $call->booking_followup_id = null;
+            }
+
             $call->manual_unmatched = false;
             $call->lead_id = $lead->id;
-            if (! $call->provider_id) {
+            $isProviderCall = (bool) $call->provider_id
+                || $linkReason === CallLinkGuardService::REASON_PROVIDER_FOR_CUSTOMER
+                || ($guard['suggested_called_party_type'] ?? null) === LeadFollowup::CALLED_PARTY_PROVIDER;
+
+            if ($isProviderCall) {
+                $call->called_party_type = LeadFollowup::CALLED_PARTY_PROVIDER;
+            } else {
                 $call->called_party_type = in_array($lead->lead_type, [Lead::TYPE_PROVIDER, Lead::TYPE_FUTURE_PROVIDER], true)
                     ? LeadFollowup::CALLED_PARTY_PROVIDER
                     : LeadFollowup::CALLED_PARTY_CUSTOMER;
             }
 
-            $digits = self::lastTenDigits($lead->phone_number);
-            if (! $call->customer_user_id && strlen($digits) >= 8) {
-                $customer = $this->findUserByPhoneDigits($digits, CUSTOMER_USER_TYPES);
-                if ($customer) {
-                    $call->customer_user_id = $customer->id;
+            if (! $isProviderCall) {
+                $digits = self::lastTenDigits($lead->phone_number);
+                if (! $call->customer_user_id && strlen($digits) >= 8) {
+                    $customer = $this->findUserByPhoneDigits($digits, CUSTOMER_USER_TYPES);
+                    if ($customer) {
+                        $call->customer_user_id = $customer->id;
+                    }
                 }
+            }
+
+            if ($linkReason === CallLinkGuardService::REASON_ALTERNATE_PHONE && ! empty($linkOptions['save_alternate_phone'])) {
+                app(CallLinkGuardService::class)->maybeSaveAlternatePhoneForLead(
+                    $call,
+                    $lead,
+                    isset($linkOptions['actor_user_id']) ? (string) $linkOptions['actor_user_id'] : null
+                );
             }
 
             $call->booking_id = null;
@@ -931,19 +964,51 @@ class SuperfoneCallService
         });
     }
 
-    public function linkToBooking(SuperfoneCall $call, string $bookingId): SuperfoneCall
+    /**
+     * @param  array{confirmed?: bool, link_reason?: ?string, save_alternate_phone?: bool, actor_user_id?: ?string}  $linkOptions
+     */
+    public function linkToBooking(SuperfoneCall $call, string $bookingId, array $linkOptions = []): SuperfoneCall
     {
         $booking = Booking::query()->find($bookingId);
         if (! $booking) {
             throw new \InvalidArgumentException('Booking was not found.');
         }
 
-        return DB::transaction(function () use ($call, $booking) {
+        $guard = app(CallLinkGuardService::class)->assertCanLinkBooking($call, $booking, $linkOptions);
+        $linkReason = trim((string) ($linkOptions['link_reason'] ?? ($guard['default_reason'] ?? '')));
+
+        return DB::transaction(function () use ($call, $booking, $guard, $linkReason, $linkOptions) {
+            if ($call->booking_id && (string) $call->booking_id !== (string) $booking->id) {
+                $this->deleteManagedBookingFollowup($call->booking_followup_id ? (int) $call->booking_followup_id : null);
+                $call->booking_followup_id = null;
+            }
+
+            if ($call->lead_id && ! $this->leadMatchesBooking((int) $call->lead_id, $booking)) {
+                $this->deleteManagedLeadFollowup($call->lead_followup_id ? (int) $call->lead_followup_id : null);
+                $call->lead_id = null;
+                $call->lead_followup_id = null;
+            }
+
             $call->manual_unmatched = false;
             $call->booking_id = $booking->id;
-            if (! $call->customer_user_id) {
+
+            $isProviderCall = (bool) $call->provider_id
+                || $linkReason === CallLinkGuardService::REASON_PROVIDER_FOR_CUSTOMER
+                || ($guard['suggested_called_party_type'] ?? null) === BookingFollowup::CALLED_PARTY_PROVIDER;
+            if ($isProviderCall) {
+                $call->called_party_type = BookingFollowup::CALLED_PARTY_PROVIDER;
+            } elseif (! $call->customer_user_id) {
                 $call->customer_user_id = $booking->customer_id;
             }
+
+            if ($linkReason === CallLinkGuardService::REASON_ALTERNATE_PHONE && ! empty($linkOptions['save_alternate_phone'])) {
+                app(CallLinkGuardService::class)->maybeSaveAlternatePhoneForBooking(
+                    $call,
+                    $booking,
+                    isset($linkOptions['actor_user_id']) ? (string) $linkOptions['actor_user_id'] : null
+                );
+            }
+
             $call->save();
             $this->syncBookingFollowup($call);
 
@@ -969,7 +1034,7 @@ class SuperfoneCallService
     }
 
     /**
-     * Leads and bookings already stored for this call's phone, including closed ones.
+     * Open leads and bookings matching this call's phone (plus relevant open customer leads for provider calls).
      *
      * @return array{leads: Collection, bookings: Collection}
      */
@@ -980,17 +1045,31 @@ class SuperfoneCallService
             ? $this->openLeadsByDigits($digits)
             : collect();
 
-        $customerId = $call->customer_user_id;
-        if (! $customerId && strlen($digits) >= 8) {
-            $customerId = $this->findUserByPhoneDigits($digits, CUSTOMER_USER_TYPES)?->id;
+        $providerId = $call->provider_id;
+        if (! $providerId && strlen($digits) >= 8) {
+            $providerId = $this->findProviderByDigits($digits)?->id;
+        }
+
+        $customerId = strlen($digits) >= 8
+            ? $this->findUserByPhoneDigits($digits, CUSTOMER_USER_TYPES)?->id
+            : ($providerId ? null : $call->customer_user_id);
+
+        if ($providerId) {
+            $providerLeads = app(CallLinkGuardService::class)->relevantCustomerLeadsForProvider($call);
+            if ($providerLeads->isNotEmpty()) {
+                $leads = $leads->merge($providerLeads)->unique('id')->take(12)->values();
+            }
         }
 
         $bookings = collect();
         if ($customerId) {
             $bookings = $bookings->merge($this->openBookingsDetailed('customer_id', (string) $customerId));
         }
-        if ($call->provider_id) {
-            $bookings = $bookings->merge($this->openBookingsDetailed('provider_id', (string) $call->provider_id));
+        if ($providerId) {
+            $bookings = $bookings->merge($this->openBookingsDetailed('provider_id', (string) $providerId));
+        }
+        if (strlen($digits) >= 8) {
+            $bookings = $bookings->merge($this->openBookingsByAddressDigits($digits));
         }
 
         return [
@@ -1001,13 +1080,20 @@ class SuperfoneCallService
 
     private function openLeadsByDigits(string $digits): Collection
     {
+        $keys = $this->phoneKeysIncludingAlternates($digits);
         $query = Lead::query()
             ->with('source:id,name')
-            ->where('lead_type', '!=', Lead::TYPE_INVALID)
+            ->where(function ($outer) use ($keys) {
+                foreach ($keys as $key) {
+                    $outer->orWhere(function ($inner) use ($key) {
+                        $this->wherePhoneEndsWith($inner, 'phone_number', $key);
+                    });
+                }
+            })
             ->orderByDesc('updated_at')
             ->orderByDesc('id')
             ->limit(12);
-        $this->wherePhoneEndsWith($query, 'phone_number', $digits);
+        app(LeadOpenStatusService::class)->restrictQueryToOpenLeads($query);
 
         return $query->get([
             'id',
@@ -1022,12 +1108,46 @@ class SuperfoneCallService
         ]);
     }
 
+    private function leadMatchesBooking(int $leadId, Booking $booking): bool
+    {
+        if ($booking->lead_id && (int) $booking->lead_id === $leadId) {
+            return true;
+        }
+
+        $lead = Lead::query()->find($leadId, ['id', 'phone_number']);
+        $leadDigits = $lead ? PartyPhoneDirectory::normalizeDigits($lead->phone_number) : null;
+        if ($leadDigits === null || ! $booking->customer_id) {
+            return false;
+        }
+
+        $customerPhones = app(PartyPhoneDirectory::class)->phonesForOwner(
+            PartyAlternatePhone::OWNER_CUSTOMER,
+            (string) $booking->customer_id
+        );
+
+        return in_array($leadDigits, $customerPhones, true);
+    }
+
+    private function deleteManagedBookingFollowup(?int $followupId): void
+    {
+        if (! $followupId) {
+            return;
+        }
+
+        $followup = BookingFollowup::query()->find($followupId);
+        if ($followup && ($followup->reason === 'Superfone call' || $this->remarksAreManaged($followup->remarks))) {
+            $followup->delete();
+        }
+    }
+
     private function openBookingsDetailed(string $column, string $id): Collection
     {
         return Booking::query()
             ->with([
                 'customer:id,first_name,last_name,phone',
                 'provider:id,company_name,contact_person_name',
+                'service_address:id,contact_person_number',
+                'lead:id,phone_number',
                 'category:id,name',
                 'subCategory:id,name',
             ])
@@ -1041,6 +1161,42 @@ class SuperfoneCallService
                 'booking_status',
                 'customer_id',
                 'provider_id',
+                'service_address_id',
+                'lead_id',
+                'category_id',
+                'sub_category_id',
+                'service_schedule',
+                'total_booking_amount',
+                'is_paid',
+                'created_at',
+            ]);
+    }
+
+    private function openBookingsByAddressDigits(string $digits): Collection
+    {
+        return Booking::query()
+            ->with([
+                'customer:id,first_name,last_name,phone',
+                'provider:id,company_name,contact_person_name',
+                'service_address:id,contact_person_number',
+                'lead:id,phone_number',
+                'category:id,name',
+                'subCategory:id,name',
+            ])
+            ->whereHas('service_address', function (\Illuminate\Database\Eloquent\Builder $address) use ($digits) {
+                $this->wherePhoneEndsWith($address, 'contact_person_number', $digits);
+            })
+            ->whereNotIn('booking_status', Booking::CLOSED_STATUSES_FOR_INBOUND_LEAD_MATCH)
+            ->orderByDesc('created_at')
+            ->limit(12)
+            ->get([
+                'id',
+                'readable_id',
+                'booking_status',
+                'customer_id',
+                'provider_id',
+                'service_address_id',
+                'lead_id',
                 'category_id',
                 'sub_category_id',
                 'service_schedule',
@@ -1300,7 +1456,8 @@ class SuperfoneCallService
         $call->loadMissing('provider');
         $remarks = $this->buildRemarks($call);
         $providerName = trim((string) ($call->provider?->company_name ?: $call->provider?->contact_person_name));
-        $party = $call->provider_id ? BookingFollowup::CALLED_PARTY_PROVIDER : BookingFollowup::CALLED_PARTY_CUSTOMER;
+        $isProviderCall = (bool) $call->provider_id || $call->called_party_type === BookingFollowup::CALLED_PARTY_PROVIDER;
+        $party = $isProviderCall ? BookingFollowup::CALLED_PARTY_PROVIDER : BookingFollowup::CALLED_PARTY_CUSTOMER;
         $when = $call->ended_at ?? $call->started_at ?? now();
         $attributes = [
             'booking_id' => $call->booking_id,
@@ -1308,7 +1465,7 @@ class SuperfoneCallService
             'followup_at' => $when,
             'reason' => 'Superfone call',
             'remarks' => $remarks,
-            'for' => $call->provider_id ? 'provider' : 'customer',
+            'for' => $isProviderCall ? 'provider' : 'customer',
             'status' => 'completed',
             'contact_channel' => BookingFollowup::CHANNEL_CALL,
             'called_party_type' => $party,
@@ -1345,23 +1502,36 @@ class SuperfoneCallService
         }
     }
 
+    public function assignEmployee(SuperfoneCall $call): void
+    {
+        $this->matchEmployee($call);
+    }
+
     private function matchEmployee(SuperfoneCall $call): void
     {
-        if ($call->employee_user_id || empty($call->staff_phone)) {
+        if ($call->employee_user_id) {
             return;
         }
 
-        $user = User::findByContactPhoneScoped($call->staff_phone, ADMIN_USER_TYPES);
-        $staffDigits = self::lastTenDigits($call->staff_phone);
-        if (! $user && strlen($staffDigits) >= 10 && DB::connection()->getDriverName() === 'mysql') {
-            $user = User::query()
-                ->whereIn('user_type', ADMIN_USER_TYPES)
-                ->whereRaw(
-                    "RIGHT(REGEXP_REPLACE(COALESCE(phone, ''), '[^0-9]', ''), 10) = ?",
-                    [$staffDigits]
-                )
-                ->first();
+        $user = null;
+        if (! empty($call->staff_phone)) {
+            $user = User::findByContactPhoneScoped($call->staff_phone, ADMIN_USER_TYPES);
+            $staffDigits = self::lastTenDigits($call->staff_phone);
+            if (! $user && strlen($staffDigits) >= 10 && DB::connection()->getDriverName() === 'mysql') {
+                $user = User::query()
+                    ->whereIn('user_type', ADMIN_USER_TYPES)
+                    ->whereRaw(
+                        "RIGHT(REGEXP_REPLACE(COALESCE(phone, ''), '[^0-9]', ''), 10) = ?",
+                        [$staffDigits]
+                    )
+                    ->first();
+            }
         }
+
+        if (! $user) {
+            $user = $this->findEmployeeByStaffName($call);
+        }
+
         if (! $user) {
             return;
         }
@@ -1370,6 +1540,33 @@ class SuperfoneCallService
         if (empty($call->staff_name)) {
             $call->staff_name = trim($user->first_name.' '.$user->last_name) ?: null;
         }
+    }
+
+    private function findEmployeeByStaffName(SuperfoneCall $call): ?User
+    {
+        $wanted = CallWrapupService::normalizeStaffName(
+            $call->staff_name ?: trim(($call->staff_first_name ?? '').' '.($call->staff_last_name ?? ''))
+        );
+        if ($wanted === '') {
+            return null;
+        }
+
+        $employees = User::query()
+            ->whereIn('user_type', ADMIN_USER_TYPES)
+            ->get(['id', 'first_name', 'last_name']);
+
+        $fullMatches = $employees->filter(function (User $user) use ($wanted) {
+            return CallWrapupService::normalizeStaffName(trim($user->first_name.' '.$user->last_name)) === $wanted;
+        })->values();
+        if ($fullMatches->count() === 1) {
+            return $fullMatches->first();
+        }
+
+        $firstMatches = $employees->filter(function (User $user) use ($wanted) {
+            return CallWrapupService::normalizeStaffName((string) $user->first_name) === $wanted;
+        })->values();
+
+        return $firstMatches->count() === 1 ? $firstMatches->first() : null;
     }
 
     private function syncFollowup(SuperfoneCall $call): void
@@ -1519,7 +1716,7 @@ class SuperfoneCallService
     {
         $remarks = trim((string) $remarks);
 
-        return $remarks === '' || str_starts_with($remarks, 'Superfone ');
+        return CallWrapupService::remarksAreAutoOnly($remarks);
     }
 
     private function shouldDownloadRecording(SuperfoneCall $call): bool

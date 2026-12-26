@@ -16,6 +16,7 @@
         : ($notificationExternalRecent ?? collect());
     $icon = $isInternal ? 'assignment_ind' : 'public';
     $title = $isInternal ? translate('Internal_Notifications') : translate('External_Notifications');
+    $shortTitle = $isInternal ? translate('Internal') : translate('External');
     $viewAllCategory = $category;
     $wrapperClass = $wrapperClass ?? 'notification update-notification pe--12';
     $toggleClass = $toggleClass ?? 'header-icon count-btn notification-icon';
@@ -33,7 +34,7 @@
                 title="{{ $title }}"
                 aria-label="{{ $title }}">
             <span class="material-symbols-outlined">{{ $icon }}</span>
-            <span class="d-none d-lg-inline">{{ $title }}</span>
+            <span class="top-utility-btn-label d-none d-lg-inline"><span class="top-utility-label-full">{{ $title }}</span><span class="top-utility-label-short">{{ $shortTitle }}</span></span>
             <span class="count" id="{{ $countId }}" style="display:{{ $unreadCount > 0 ? 'flex' : 'none' }};">{{ $unreadCount > 0 ? ($unreadCount > 99 ? '99+' : $unreadCount) : '' }}</span>
         </button>
     @else

@@ -17,6 +17,8 @@ use Modules\LeadManagement\Entities\LeadChangeLog;
 use Modules\LeadManagement\Entities\LeadComment;
 use Modules\LeadManagement\Entities\LeadTypeHistory;
 use Modules\LeadManagement\Entities\ProviderLeadStatus;
+use Modules\LeadManagement\Entities\SuperfoneCall;
+use Modules\LeadManagement\Services\CallWrapupService;
 use Modules\LeadManagement\Services\LeadOpenStatusService;
 use Modules\TaskBoardModule\Entities\TaskColumn;
 use Modules\TaskBoardModule\Entities\TaskTicket;
@@ -63,6 +65,7 @@ class OpenWorkService
         $this->mergeAssignedOpenLeads($byKey, $today, $now, $namesById);
         $this->mergeActiveBookings($byKey, $today, $now, $namesById);
         $this->mergePendingTasks($byKey, $today, $now, $namesById);
+        $this->mergeCallWrapups($byKey, $now, $namesById);
 
         $items = array_values($byKey);
 
@@ -422,6 +425,66 @@ class OpenWorkService
      * @param  array<string, array<string, mixed>>  $byKey
      * @param  array<string, string>  $namesById
      */
+    private function mergeCallWrapups(array &$byKey, Carbon $now, array $namesById): void
+    {
+        if (! Schema::hasTable('superfone_calls') || ! Schema::hasColumn('superfone_calls', 'wrapup_required_at')) {
+            return;
+        }
+
+        $wrapup = app(CallWrapupService::class);
+        $wrapup->remapUnmappedEmployeesCached();
+        foreach ($wrapup->pendingQueue() as $call) {
+            if (! $call instanceof SuperfoneCall) {
+                continue;
+            }
+
+            $ownerId = $call->employee_user_id ? (string) $call->employee_user_id : 'unassigned';
+            $ownerLabel = $ownerId === 'unassigned'
+                ? translate('Unassigned')
+                : ($namesById[$ownerId] ?? ($call->staff_name ?: translate('Unassigned')));
+            $openedRaw = $call->ended_at ?? $call->started_at;
+            $openedAt = $openedRaw
+                ? Carbon::parse($openedRaw->format('Y-m-d H:i:s'), 'Asia/Kolkata')
+                : $now->copy()->timezone('Asia/Kolkata');
+            $ageHours = max(0, (int) $openedAt->diffInHours(now('Asia/Kolkata')));
+            $requirements = $wrapup->requirements($call);
+            $missing = $wrapup->missingMessage($requirements['missing']);
+
+            $byKey['call:'.$call->id] = [
+                'key' => 'call:'.$call->id,
+                'type' => 'call',
+                'lead_type' => $call->lead?->lead_type,
+                'booking_status' => null,
+                'ref' => 'C-'.$call->id,
+                'name' => (string) ($call->customer_phone ?: translate('Call')),
+                'owner_id' => $ownerId,
+                'owner_label' => $ownerLabel,
+                'status' => translate('Finish_this_call'),
+                'status_tone' => 'warning',
+                'status_color' => null,
+                'details' => [
+                    $this->detailChip($call->outcomeLabel(), 'call'),
+                ],
+                'next_step' => translate('Finish_this_call'),
+                'next_hint' => $missing !== '' ? $missing : translate('This_call_is_not_finished_until_it_is_linked_and_updated'),
+                'last_comment' => '',
+                'last_handled_by' => '',
+                'last_handled_at' => null,
+                'age_hours' => $ageHours,
+                'followup_at' => $this->followupTimestamp($call->wrapup_required_at ?? $call->ended_at ?? $call->started_at),
+                'urgency' => $ageHours >= 2 ? 'high' : 'medium',
+                'is_overdue' => $ageHours >= 1,
+                'is_open' => true,
+                'url' => route('admin.dashboard'),
+                'score' => $this->score($ageHours >= 1, $ownerId === 'unassigned', $ageHours >= 2 ? 'high' : 'medium', $ageHours),
+            ];
+        }
+    }
+
+    /**
+     * @param  array<string, array<string, mixed>>  $byKey
+     * @param  array<string, string>  $namesById
+     */
     private function mergePendingTasks(array &$byKey, Carbon $today, Carbon $now, array $namesById): void
     {
         if (! Schema::hasTable('task_tickets')) {
@@ -515,6 +578,11 @@ class OpenWorkService
         }
         $leadIds = array_values(array_unique(array_filter($leadIds)));
         if ($leadIds === []) {
+            foreach ($items as &$item) {
+                $item['is_open'] = true;
+            }
+            unset($item);
+
             return;
         }
 

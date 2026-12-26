@@ -95,60 +95,65 @@
                                     @endif
                                 </dd>
 
+                                @php
+                                    $wrapupStatus = $call->wrapupStatus();
+                                    $isWrapped = $call->isWrappedUp();
+                                    $currentUserId = auth()->id() ? (string) auth()->id() : '';
+                                    $canWrapCall = ! $call->trashed()
+                                        && ! $isWrapped
+                                        && (is_super_admin() || $call->employee_user_id === null || (string) $call->employee_user_id === $currentUserId);
+                                    $wrappedByUser = $call->wrapupCompletedByUser;
+                                    $wrappedByName = trim((string) (($wrappedByUser->first_name ?? '').' '.($wrappedByUser->last_name ?? '')));
+                                    if ($wrappedByName === '' && $wrappedByUser) {
+                                        $wrappedByName = (string) ($wrappedByUser->email ?: $wrappedByUser->phone);
+                                    }
+                                    $wrapupText = $wrapupStatus === 'not_relevant'
+                                        ? trim((string) ($call->wrapup_skip_reason ?: ''))
+                                        : trim((string) ($call->wrapup_remarks ?: ''));
+                                @endphp
+                                <dt class="col-sm-4">{{ translate('Wrap_up') }}</dt>
+                                <dd class="col-sm-8">
+                                    @if($wrapupStatus === 'wrapped')
+                                        <span class="badge rounded-pill" style="background:#e7f6ee;color:#0f7a3a;font-weight:700;">{{ translate('Wrapped') }}</span>
+                                    @elseif($wrapupStatus === 'not_relevant')
+                                        <span class="badge rounded-pill" style="background:#f1f3f5;color:#4b5563;font-weight:700;">{{ translate('Not_relevant') }}</span>
+                                    @else
+                                        <span class="badge rounded-pill" style="background:#fff4e5;color:#b45309;font-weight:700;">{{ translate('Pending') }}</span>
+                                    @endif
+                                    @if($isWrapped)
+                                        <span class="text-muted small ms-1">
+                                            @if($wrappedByName !== '')
+                                                · {{ $wrappedByName }}
+                                            @endif
+                                            @if($call->wrapup_completed_at)
+                                                · {{ $call->wrapup_completed_at->timezone('Asia/Kolkata')->format('d M Y, h:i A') }}
+                                            @endif
+                                        </span>
+                                    @endif
+                                    @if($wrapupText !== '')
+                                        <div class="small text-muted mt-1" style="white-space: pre-wrap;">{{ $wrapupText }}</div>
+                                    @endif
+                                </dd>
+
                                     <dt class="col-sm-4">{{ translate('Actions') }}</dt>
                                     <dd class="col-sm-8 d-flex flex-wrap gap-2">
                                         @if($call->trashed())
                                             <span class="text-muted">{{ translate('Restore_to_edit_this_call') }}</span>
-                                        @elseif($call->lead || $call->booking)
-                                            <form method="post" action="{{ route('admin.calls.unmatch', $call) }}" class="d-inline" onsubmit="return confirm(@json(translate('Unmatch_this_call')));">
-                                                @csrf
-                                                <button type="submit" class="btn btn--danger calls-unmatch-btn">{{ translate('Unmatch') }}</button>
-                                            </form>
                                         @else
-                                        @php
-                                            $linkProvider = trim((string) ($call->provider->company_name ?? $call->provider->contact_person_name ?? ''));
-                                            $linkCustomer = trim((string) (($call->customer->first_name ?? '').' '.($call->customer->last_name ?? '')));
-                                            if ($call->provider) {
-                                                $linkParty = 'provider';
-                                                $linkPartyName = $linkProvider !== '' ? $linkProvider : translate('Provider');
-                                            } elseif ($call->customer) {
-                                                $linkParty = 'customer';
-                                                $linkPartyName = $linkCustomer !== '' ? $linkCustomer : translate('Customer');
-                                            } else {
-                                                $linkParty = 'none';
-                                                $linkPartyName = '';
-                                            }
-                                            $showReopenLead = $reopenLead ?? null;
-                                        @endphp
-                                        <button type="button"
-                                                class="btn btn--primary calls-link-lead-btn"
-                                                data-bs-toggle="modal"
-                                                data-bs-target="#call-link-lead-modal"
-                                                data-phone="{{ $call->customer_phone }}"
-                                                data-party="{{ $linkParty }}"
-                                                data-party-name="{{ $linkPartyName }}"
-                                                data-options-url="{{ route('admin.calls.link-options', $call) }}"
-                                                data-lead-action="{{ route('admin.calls.link', $call) }}"
-                                                data-booking-action="{{ route('admin.calls.booking', $call) }}"
-                                                @can('lead_add')
-                                                    @if(strlen((string) ($call->customer_phone_digits ?: '')) >= 8)
-                                                        data-create-lead-action="{{ route('admin.calls.create-lead', $call) }}"
-                                                        data-create-lead-phone="{{ $call->customer_phone }}"
-                                                    @endif
-                                                @endcan>
-                                            {{ translate('Link_call') }}
-                                        </button>
-                                        @if($showReopenLead)
-                                            @can('lead_update')
-                                                <form method="post" action="{{ route('admin.calls.reopen-link', $call) }}" class="d-inline" onsubmit="return confirm(@json(translate('Reopen_non_responsive_lead_and_link_call')));">
+                                            @if($canWrapCall)
+                                                <button type="button"
+                                                        class="btn btn--primary calls-link-lead-btn"
+                                                        data-call-wrapup-modal="{{ route('admin.calls.wrap-up.modal', $call) }}"
+                                                        data-call-wrapup-id="{{ $call->id }}">
+                                                    {{ translate('Wrap_call') }}
+                                                </button>
+                                            @endif
+                                            @if($call->lead || $call->booking)
+                                                <form method="post" action="{{ route('admin.calls.unmatch', $call) }}" class="d-inline" onsubmit="return confirm(@json(translate('Unmatch_this_call')));">
                                                     @csrf
-                                                    <input type="hidden" name="lead_id" value="{{ $showReopenLead->id }}">
-                                                    <button type="submit" class="btn btn-outline-secondary">{{ translate('Reopen') }} #{{ $showReopenLead->id }}</button>
+                                                    <button type="submit" class="btn btn--danger calls-unmatch-btn">{{ translate('Unmatch') }}</button>
                                                 </form>
-                                            @endcan
-                                        @endif
-                                        @endif
-                                        @unless($call->trashed())
+                                            @endif
                                             @can('lead_add')
                                                 @if(strlen((string) ($call->customer_phone_digits ?: '')) >= 8)
                                                     <button type="button"
@@ -169,7 +174,7 @@
                                                     <span class="material-icons" aria-hidden="true" style="font-size:18px;line-height:1;">delete</span>
                                                 </button>
                                             @endif
-                                        @endunless
+                                        @endif
                                     </dd>
 
                                 <dt class="col-sm-4">{{ translate('Call_id') }}</dt>
@@ -283,3 +288,11 @@
         </div>
     @endif
 @endsection
+
+@push('script')
+    <script>
+        window.addEventListener('call-wrapup:updated', function () {
+            window.location.reload();
+        });
+    </script>
+@endpush

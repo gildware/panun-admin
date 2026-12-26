@@ -300,6 +300,8 @@
             </div>
         @endif
 
+        @include('adminmodule::partials._quick-phone-lookup')
+
         {{-- Work queue: pending vs new to pick up --}}
         <div id="what-needs-attention" class="mb-3">
             <div class="work-queue-split">
