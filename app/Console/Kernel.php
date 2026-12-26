@@ -19,7 +19,12 @@ class Kernel extends ConsoleKernel
         $schedule->command('notifications:send-booking-reminders')->everyFiveMinutes();
         $schedule->command('notifications:send-lead-followup-reminders')->everyFiveMinutes();
         $schedule->command('bookings:record-followup-misses')->everyFiveMinutes();
-        $schedule->command('ai-manager:audit')->everyThirtyMinutes()->withoutOverlapping();
+        $schedule->command('ai-manager:audit --tier=fast')->everyFiveMinutes()->withoutOverlapping();
+        $schedule->command('ai-manager:audit --tier=standard')->everyThirtyMinutes()->withoutOverlapping();
+        $schedule->command('ai-manager:audit --tier=deep')->dailyAt('02:00')->timezone('Asia/Kolkata')->withoutOverlapping();
+        $schedule->command('ai-manager:escalate')->everyFifteenMinutes()->withoutOverlapping();
+        $schedule->command('ai-manager:digest --kind=employee')->dailyAt('09:30')->timezone('Asia/Kolkata')->withoutOverlapping();
+        $schedule->command('ai-manager:digest --kind=leaders')->dailyAt('10:00')->timezone('Asia/Kolkata')->withoutOverlapping();
         // Read-only check; logs a warning when provider phones drift (wrong format / duplicates).
         $schedule->command('providers:audit-phones')->weeklyOn(1, '09:00');
         $schedule->command('customers:audit-phones')->weeklyOn(1, '09:05');

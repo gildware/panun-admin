@@ -51,25 +51,19 @@
         width: fit-content;
     }
     .emp-dash .lane-boxes-row {
-        display: flex; flex-direction: row; flex-wrap: nowrap; gap: 8px;
-        align-items: stretch; overflow-x: auto; padding-bottom: 2px;
+        display: flex; flex-direction: row; flex-wrap: wrap; gap: 10px;
+        align-items: stretch; overflow-x: visible; padding-bottom: 2px;
     }
     .emp-dash .lane-boxes-row > .work-queue-box {
-        flex: 1 1 0; min-width: 240px;
+        flex: 1 1 calc(50% - 5px); min-width: min(100%, 340px);
         height: var(--wq-widget-height);
         min-height: var(--wq-widget-height);
         max-height: var(--wq-widget-height);
         align-self: stretch;
         box-sizing: border-box;
     }
-    @media (max-width: 992px) {
-        .emp-dash .lane-boxes-row { flex-wrap: wrap; overflow-x: visible; }
-        .emp-dash .lane-boxes-row > .work-queue-box {
-            flex: 1 1 calc(50% - 4px); min-width: min(100%, 280px);
-        }
-    }
-    @media (max-width: 576px) {
-        .emp-dash .lane-boxes-row > .work-queue-box { flex: 1 1 100%; }
+    @media (max-width: 1319px) {
+        .emp-dash .lane-boxes-row > .work-queue-box { flex: 1 1 100%; min-width: 100%; }
     }
     .emp-dash .work-queue-box {
         background: #fff; border: 1px solid #e5e7eb; border-radius: 8px; overflow: hidden;
@@ -108,18 +102,20 @@
     .emp-dash .work-queue-box-content {
         flex: 1 1 auto; display: flex; flex-direction: column; min-height: 0; overflow: hidden;
     }
-    .emp-dash .work-queue-table-wrap { flex: 1 1 auto; min-height: 0; overflow: auto; padding: 6px; }
+    .emp-dash .work-queue-table-wrap { flex: 1 1 auto; min-height: 0; overflow: auto; padding: 4px 6px 6px; }
     .emp-dash .work-queue-table {
-        width: 100%; border-collapse: collapse; font-size: 11px; table-layout: fixed;
+        width: 100%; border-collapse: separate; border-spacing: 0; font-size: 11px; table-layout: fixed;
     }
     .emp-dash .work-queue-table thead th {
         position: sticky; top: 0; z-index: 1;
         background: #f1f5f9; color: #64748b; font-size: 10px; font-weight: 700;
         text-transform: uppercase; letter-spacing: .02em;
-        padding: 5px 4px; border-bottom: 1px solid #e2e8f0; white-space: nowrap;
+        padding: 7px 10px; border-bottom: 1px solid #e2e8f0;
+        white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
     }
     .emp-dash .work-queue-table tbody td {
-        padding: 4px 4px; border-bottom: 1px solid #f1f5f9; vertical-align: middle;
+        padding: 8px 10px; border-bottom: 1px solid #f1f5f9; vertical-align: middle;
+        overflow: hidden;
     }
     .emp-dash .work-queue-table tbody tr:hover { background: #f8fafc; }
     .emp-dash .work-queue-table tbody tr.is-clickable { cursor: pointer; }
@@ -129,6 +125,25 @@
     .emp-dash .work-queue-table .col-amount { width: 34%; }
     .emp-dash .work-queue-table .col-booking-ref { width: 28%; }
     .emp-dash .work-queue-table .col-datetime { width: 38%; }
+    @media (max-width: 576px) {
+        .emp-dash .work-queue-table thead { display: none; }
+        .emp-dash .work-queue-table,
+        .emp-dash .work-queue-table tbody,
+        .emp-dash .work-queue-table tr,
+        .emp-dash .work-queue-table td {
+            display: block; width: 100% !important;
+        }
+        .emp-dash .work-queue-table tbody tr {
+            padding: 8px 6px; border-bottom: 1px solid #f1f5f9;
+        }
+        .emp-dash .work-queue-table tbody td {
+            padding: 2px 0; border-bottom: 0; overflow: visible;
+        }
+        .emp-dash .work-queue-table tbody td.col-name { margin-bottom: 4px; }
+        .emp-dash .work-queue-table .datetime-main {
+            overflow: visible; text-overflow: unset;
+        }
+    }
     .emp-dash .cell-primary {
         display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
         font-weight: 600; color: #111827; line-height: 1.35;
@@ -139,7 +154,10 @@
         font-size: 10px; color: #94a3b8; margin-top: 1px; line-height: 1.3;
         overflow: hidden; white-space: normal; word-break: break-word;
     }
-    .emp-dash .datetime-main { color: #475569; white-space: nowrap; font-size: 10px; }
+    .emp-dash .datetime-main {
+        display: block; color: #475569; white-space: nowrap; font-size: 10px;
+        overflow: hidden; text-overflow: ellipsis;
+    }
     .emp-dash .work-queue-empty {
         flex: 1 1 auto; display: flex; flex-direction: column; align-items: center; justify-content: center;
         min-height: 0; padding: 24px 16px; text-align: center; color: #94a3b8; font-size: 11px;

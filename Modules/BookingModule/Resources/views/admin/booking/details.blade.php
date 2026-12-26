@@ -446,6 +446,7 @@
                 @endphp
                 <div class="col-12 booking-detail-v2 booking-detail-v2--{{ $__detailStatusClass }}">
                     <div class="booking-detail-v2__wrap">
+                        @include('adminmodule::admin.ai-manager._record-banner')
                         @include('bookingmodule::admin.booking.partials._booking-detail-compact-topbar', ['booking' => $booking])
 
             @php

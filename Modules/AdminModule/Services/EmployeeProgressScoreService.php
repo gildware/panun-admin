@@ -42,6 +42,10 @@ class EmployeeProgressScoreService
 
     public const POINTS_HELPED_LEAD_UPDATE = 1;
 
+    public const POINTS_FINDINGS_RESOLVED_SLA = 2;
+
+    public const POINTS_OPEN_CRITICAL = 3;
+
     /** @var list<array{key: string, max_minutes: int|null, points: int, label: string}> */
     public const LATE_PENALTY_BUCKETS = [
         ['key' => 'late_1h', 'max_minutes' => 60, 'points' => 1, 'label' => 'Follow up late by ≤1 hour'],
@@ -96,6 +100,8 @@ class EmployeeProgressScoreService
         $legend[] = ['key' => 'helped_booking_followups', 'label' => translate('Progress_helped_booking_followups') ?? 'Booking follow-ups for others', 'points' => self::POINTS_HELPED_BOOKING_FOLLOWUP, 'sign' => '+'];
         $legend[] = ['key' => 'helped_booking_updates', 'label' => translate('Progress_helped_booking_updates') ?? 'Booking updates for others', 'points' => self::POINTS_HELPED_BOOKING_UPDATE, 'sign' => '+'];
         $legend[] = ['key' => 'helped_lead_updates', 'label' => translate('Progress_helped_lead_updates') ?? 'Lead updates for others', 'points' => self::POINTS_HELPED_LEAD_UPDATE, 'sign' => '+'];
+        $legend[] = ['key' => 'findings_resolved_sla', 'label' => 'AI Manager findings resolved within SLA', 'points' => self::POINTS_FINDINGS_RESOLVED_SLA, 'sign' => '+'];
+        $legend[] = ['key' => 'open_critical_findings', 'label' => 'Open critical AI Manager findings', 'points' => self::POINTS_OPEN_CRITICAL, 'sign' => '−'];
 
         return $legend;
     }
@@ -140,6 +146,7 @@ class EmployeeProgressScoreService
         $qualityByEmployee = $this->leadDataQuality->summarizeForEmployees($employeeIds, $periodStart, $periodEnd);
         $helpedByEmployee = $this->helpedOthersByEmployee($employeeIds, $periodStart, $periodEnd);
         $activeByEmployee = $this->activeAssignmentsByEmployee($employeeIds);
+        $complianceByEmployee = $this->aiManagerComplianceByEmployee($employeeIds, $periodStart, $periodEnd);
         $ranked = [];
 
         foreach ($employeeTotals as $employeeRow) {
@@ -159,6 +166,7 @@ class EmployeeProgressScoreService
                 $helpedByEmployee[$employeeId] ?? $this->emptyHelpedOthers(),
                 $activeByEmployee[$employeeId] ?? $this->emptyActiveAssignments(),
                 (int) ($outboundByEmployee[$employeeId] ?? 0),
+                $complianceByEmployee[$employeeId] ?? $this->emptyCompliance(),
             );
         }
 
@@ -205,6 +213,7 @@ class EmployeeProgressScoreService
         array $helpedOthers = [],
         array $activeAssignments = [],
         ?int $outboundEnquiriesOverride = null,
+        array $compliance = [],
     ): array {
         $bookingsCreated = $bookingsCreatedOverride ?? (int) ($employeeRow['bookings_created'] ?? 0);
         $bookingsCompleted = $bookingsCompletedOverride ?? (int) ($employeeRow['bookings_completed'] ?? 0);
@@ -326,6 +335,31 @@ class EmployeeProgressScoreService
         }
         foreach ($helpedMarks as $mark) {
             $helpedScore += (int) ($mark['points'] ?? 0);
+        }
+        $compliance = $compliance === [] ? $this->emptyCompliance() : $compliance;
+        $complianceMarks = [
+            $this->markLine(
+                'findings_resolved_sla',
+                'AI Manager findings resolved within SLA',
+                (int) ($compliance['resolved_sla'] ?? 0),
+                self::POINTS_FINDINGS_RESOLVED_SLA,
+                true,
+            ),
+            $this->markLine(
+                'open_critical_findings',
+                'Open critical AI Manager findings',
+                (int) ($compliance['open_critical'] ?? 0),
+                self::POINTS_OPEN_CRITICAL,
+                false,
+            ),
+        ];
+        foreach ($complianceMarks as $mark) {
+            if (! empty($mark['positive'])) {
+                $helpedScore += (int) ($mark['points'] ?? 0);
+            } else {
+                $penaltyScore += (int) ($mark['points'] ?? 0);
+            }
+            $marks[] = $mark;
         }
         $score = $quantityScore + $helpedScore + $penaltyScore;
 
@@ -1151,6 +1185,66 @@ class EmployeeProgressScoreService
     /**
      * @return array{key: string, label: string, count: int, unit_points: int, points: int, positive: bool}
      */
+    /**
+     * @return array{resolved_sla: int, open_critical: int}
+     */
+    private function emptyCompliance(): array
+    {
+        return ['resolved_sla' => 0, 'open_critical' => 0];
+    }
+
+    /**
+     * @param  list<string>  $employeeIds
+     * @return array<string, array{resolved_sla: int, open_critical: int}>
+     */
+    private function aiManagerComplianceByEmployee(array $employeeIds, Carbon $periodStart, Carbon $periodEnd): array
+    {
+        $counts = [];
+        foreach ($employeeIds as $employeeId) {
+            $counts[(string) $employeeId] = $this->emptyCompliance();
+        }
+        if ($employeeIds === [] || ! Schema::hasTable('ai_manager_findings')) {
+            return $counts;
+        }
+
+        $slaHours = max(1, (int) config('ai_manager.score.sla_hours', 24));
+        $resolved = DB::table('ai_manager_findings')
+            ->whereIn('owner_user_id', $employeeIds)
+            ->whereIn('status', ['resolved', 'auto_resolved'])
+            ->whereBetween('resolved_at', [$periodStart, $periodEnd])
+            ->whereNotNull('first_detected_at')
+            ->get(['owner_user_id', 'first_detected_at', 'resolved_at']);
+        foreach ($resolved as $row) {
+            $owner = (string) $row->owner_user_id;
+            if (! isset($counts[$owner])) {
+                continue;
+            }
+            if (Carbon::parse($row->resolved_at)->lte(Carbon::parse($row->first_detected_at)->addHours($slaHours))) {
+                $counts[$owner]['resolved_sla']++;
+            }
+        }
+
+        $openCritical = DB::table('ai_manager_findings')
+            ->whereIn('owner_user_id', $employeeIds)
+            ->where('severity', 'critical')
+            ->where(function ($q) {
+                $q->where('status', 'open')
+                    ->orWhere(function ($snoozed) {
+                        $snoozed->where('status', 'snoozed')->where('snoozed_until', '<=', now());
+                    });
+            })
+            ->select('owner_user_id', DB::raw('count(*) as total'))
+            ->groupBy('owner_user_id')
+            ->pluck('total', 'owner_user_id');
+        foreach ($openCritical as $owner => $total) {
+            if (isset($counts[(string) $owner])) {
+                $counts[(string) $owner]['open_critical'] = (int) $total;
+            }
+        }
+
+        return $counts;
+    }
+
     private function markLine(string $key, string $label, int $count, int $unitPoints, bool $positive): array
     {
         $points = $positive

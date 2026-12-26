@@ -359,7 +359,7 @@
                     @csrf
                     @method('PUT')
                     @if(!empty($inModal))<input type="hidden" name="in_modal" value="1">@endif
-                    <textarea name="remarks" class="form-control form-control-sm" rows="3" placeholder="{{ translate('Remarks') }}">{{ old('remarks', $lead->remarks) }}</textarea>
+                    <textarea name="remarks" class="form-control form-control-sm" rows="3" data-ai-focus="remarks" placeholder="{{ translate('Remarks') }}">{{ old('remarks', $lead->remarks) }}</textarea>
                     <div class="d-flex justify-content-end gap-2 mt-2">
                         <button type="button" class="btn btn--secondary btn-sm lead-card-cancel">{{ translate('Cancel') }}</button>
                         <button type="submit" class="btn btn--primary btn-sm">{{ translate('Update') }}</button>

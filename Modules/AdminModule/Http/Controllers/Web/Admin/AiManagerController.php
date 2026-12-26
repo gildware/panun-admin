@@ -4,11 +4,17 @@ namespace Modules\AdminModule\Http\Controllers\Web\Admin;
 
 use Illuminate\Contracts\Support\Renderable;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controller;
+use Modules\AdminModule\Entities\AiManagerDigest;
 use Modules\AdminModule\Entities\AiManagerFinding;
 use Modules\AdminModule\Services\AiManager\AiManagerAuditService;
+use Modules\AdminModule\Services\AiManager\AiManagerDashboardService;
+use Modules\AdminModule\Services\AiManager\AiManagerDigestService;
+use Modules\AdminModule\Services\AiManager\AiManagerFindingService;
+use Modules\AdminModule\Services\Assistant\AdminAssistantAccess;
 use Modules\UserManagement\Entities\User;
 
 class AiManagerController extends Controller
@@ -18,18 +24,26 @@ class AiManagerController extends Controller
         'booking' => ['booking', 'booking_followup'],
         'call' => ['call'],
         'provider' => ['provider'],
-        'whatsapp' => ['whatsapp_booking'],
+        'whatsapp' => ['whatsapp_booking', 'whatsapp_user'],
+        'task' => ['task_ticket'],
+        'customer' => ['customer'],
+        'intake' => ['web_request'],
     ];
 
     private const SORTS = ['severity', 'oldest', 'newest', 'recent', 'title', 'rule'];
 
-    private const STATUSES = ['open', 'resolved', 'all'];
+    private const STATUSES = ['open', 'snoozed', 'dismissed', 'resolved', 'all'];
 
     private const SEVERITIES = ['urgent', 'critical', 'high', 'medium', 'low'];
 
     private const AGES = ['hour', 'today', 'day', 'week', 'older_day', 'older_week'];
 
     private const PER_PAGE = [10, 25, 50];
+
+    public function __construct(
+        private readonly AiManagerFindingService $findings,
+        private readonly AiManagerDigestService $digests,
+    ) {}
 
     public function myIssues(Request $request): Renderable
     {
@@ -69,6 +83,46 @@ class AiManagerController extends Controller
             'employees' => $employees,
             'areas' => array_keys(self::AREAS),
             'activeFilterCount' => $this->activeFilterCount($filters),
+            'latestDigest' => $this->digests->latestFor($user),
+        ]);
+    }
+
+    public function digests(): Renderable
+    {
+        /** @var User $user */
+        $user = auth()->user();
+        abort_unless(\Illuminate\Support\Facades\Schema::hasTable('ai_manager_digests'), 404);
+        $query = AiManagerDigest::query()->orderByDesc('digest_date')->orderByDesc('created_at');
+        if ($user->user_type !== 'super-admin') {
+            $query->where('user_id', $user->id);
+        }
+
+        return view('adminmodule::admin.ai-manager.digests', [
+            'digests' => $query->with('user:id,first_name,last_name')->paginate(20),
+            'isSuper' => $user->user_type === 'super-admin',
+        ]);
+    }
+
+    public function showDigest(string $digest): Renderable
+    {
+        /** @var User $user */
+        $user = auth()->user();
+        $row = AiManagerDigest::query()->with('user:id,first_name,last_name')->findOrFail($digest);
+        abort_unless($user->user_type === 'super-admin' || (string) $row->user_id === (string) $user->id, 403);
+
+        return view('adminmodule::admin.ai-manager.digest-show', [
+            'digest' => $row,
+        ]);
+    }
+
+    public function dashboard(AiManagerDashboardService $dashboard): Renderable
+    {
+        /** @var User $user */
+        $user = auth()->user();
+        abort_unless($user && ($user->user_type === 'super-admin' || AdminAssistantAccess::seesTeamFindings($user)), 403);
+
+        return view('adminmodule::admin.ai-manager.dashboard', [
+            'dash' => $dashboard->build(),
         ]);
     }
 
@@ -82,6 +136,59 @@ class AiManagerController extends Controller
         return redirect()
             ->route('admin.ai-manager.my-issues', $this->queryParams($filters))
             ->with('success', 'Checked '.$result['rules'].' rules. '.$result['found'].' open issues, '.$result['resolved'].' closed.');
+    }
+
+    public function recordFindings(Request $request): JsonResponse
+    {
+        /** @var User $user */
+        $user = auth()->user();
+        $entityType = (string) $request->query('entity_type', '');
+        $entityId = (string) $request->query('entity_id', '');
+        $rows = $this->findings->forRecord($user, $entityType, $entityId);
+
+        return response()->json([
+            'ok' => true,
+            'count' => $rows->count(),
+            'issues' => $rows->map(fn (AiManagerFinding $finding) => $this->findings->present($finding))->all(),
+        ]);
+    }
+
+    public function snooze(Request $request, AiManagerFinding $finding): JsonResponse|RedirectResponse
+    {
+        /** @var User $user */
+        $user = auth()->user();
+        $data = $request->validate([
+            'preset' => 'nullable|in:hour,today,date',
+            'until' => 'nullable|string|max:40',
+        ]);
+        $this->findings->snooze($user, $finding, (string) ($data['preset'] ?? 'hour'), $data['until'] ?? null);
+
+        return $this->actionResponse($request, 'Issue snoozed.');
+    }
+
+    public function dismiss(Request $request, AiManagerFinding $finding): JsonResponse|RedirectResponse
+    {
+        /** @var User $user */
+        $user = auth()->user();
+        $data = $request->validate([
+            'reason' => 'required|string|min:3|max:500',
+        ]);
+        $this->findings->dismiss($user, $finding, (string) $data['reason']);
+
+        return $this->actionResponse($request, 'Issue dismissed.');
+    }
+
+    private function actionResponse(Request $request, string $message): JsonResponse|RedirectResponse
+    {
+        if ($request->expectsJson() || $request->ajax()) {
+            return response()->json([
+                'ok' => true,
+                'message' => $message,
+                'count' => $this->findings->openCount($request->user()),
+            ]);
+        }
+
+        return back()->with('success', $message);
     }
 
     private function visibleQuery(User $user, bool $isSuper): Builder
@@ -139,7 +246,13 @@ class AiManagerController extends Controller
      */
     private function applyFilters(Builder $query, array $filters, User $user, bool $isSuper): void
     {
-        if ($filters['status'] !== 'all') {
+        if ($filters['status'] === 'open') {
+            $query->currentlyOpen();
+        } elseif ($filters['status'] === 'snoozed') {
+            $query->where('status', 'snoozed')->where('snoozed_until', '>', now());
+        } elseif ($filters['status'] === 'resolved') {
+            $query->whereIn('status', ['resolved', 'auto_resolved']);
+        } elseif ($filters['status'] !== 'all') {
             $query->where('status', $filters['status']);
         }
 
@@ -178,7 +291,15 @@ class AiManagerController extends Controller
 
         if ($filters['q'] !== '') {
             $like = '%'.addcslashes($filters['q'], '%_\\').'%';
-            $query->where(function (Builder $inner) use ($like) {
+            $query->where(function (Builder $inner) use ($filters, $like) {
+                if (ctype_digit($filters['q'])) {
+                    $inner->where('entity_id', $filters['q'])
+                        ->orWhere('title', 'like', '%#'.addcslashes($filters['q'], '%_\\').'%')
+                        ->orWhere('problem', 'like', '%#'.addcslashes($filters['q'], '%_\\').'%');
+
+                    return;
+                }
+
                 $inner->where('title', 'like', $like)
                     ->orWhere('problem', 'like', $like)
                     ->orWhere('entity_id', 'like', $like)
@@ -207,7 +328,7 @@ class AiManagerController extends Controller
      */
     private function summary(Builder $visible): array
     {
-        $open = (clone $visible)->where('status', 'open');
+        $open = (clone $visible)->currentlyOpen();
         $areas = [];
         foreach (self::AREAS as $area => $types) {
             $areas[$area] = (clone $open)->whereIn('entity_type', $types)->count();

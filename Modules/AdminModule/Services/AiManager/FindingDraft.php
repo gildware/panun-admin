@@ -18,6 +18,7 @@ class FindingDraft
         public array $steps,
         public string $visitUrl,
         public string $visitLabel = 'Visit page',
+        public string $focusKey = '',
     ) {}
 
     public function fingerprint(): string

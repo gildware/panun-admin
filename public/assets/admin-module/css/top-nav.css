@@ -431,6 +431,7 @@ body.nav-top.open-aside-folded .main-area {
 
 .top-utility-scroll > .top-utility-user-wrap {
     margin-left: auto;
+    flex-shrink: 0;
 }
 
 .top-utility-scroll::-webkit-scrollbar {
@@ -662,9 +663,11 @@ body:not(.top-chrome-auto-hide) .top-chrome-mode-option--unpin {
     z-index: 2;
 }
 
+/* Inline counts only when action titles are visible. Compact icon
+   buttons keep the badge on the icon so it cannot spill into the next control. */
 @media only screen and (min-width: 992px) {
-    .top-utility-action-btn--inline-count .count,
-    .top-utility-action-btn--inline-count.count-btn .count {
+    .top-chrome:not(.top-utility-compact) .top-utility-action-btn--inline-count .count,
+    .top-chrome:not(.top-utility-compact) .top-utility-action-btn--inline-count.count-btn .count {
         position: static;
         top: auto;
         right: auto;
@@ -676,7 +679,7 @@ body:not(.top-chrome-auto-hide) .top-chrome-mode-option--unpin {
         flex-shrink: 0;
     }
 
-    .top-utility-action-btn--inline-count .header-unread-dot {
+    .top-chrome:not(.top-utility-compact) .top-utility-action-btn--inline-count .header-unread-dot {
         position: static;
         top: auto;
         right: auto;
@@ -2522,10 +2525,17 @@ body.workspace-choosing .top-nav-bar {
     background: rgba(255, 255, 255, .08);
     color: #fff;
     border-radius: 999px;
-    padding: 6px 14px;
+    padding: 6px 12px 6px 14px;
     font-size: 16px;
     font-weight: 700;
     line-height: 1.2;
+    overflow: hidden;
+    max-width: 100%;
+}
+
+.workspace-switch-btn::after {
+    flex-shrink: 0;
+    margin-left: 0.15rem;
 }
 
 .workspace-switch-btn:hover,
@@ -2544,4 +2554,393 @@ body.workspace-choosing .top-nav-bar {
 
 .workspace-switch-menu {
     min-width: 12rem;
+}
+
+.top-utility-more {
+    display: none;
+    position: relative;
+}
+
+.top-utility-more-btn {
+    width: 2rem;
+    padding: 0;
+    justify-content: center;
+}
+
+.top-utility-more-panel {
+    position: absolute;
+    top: calc(100% + 0.4rem);
+    right: 0;
+    z-index: 1080;
+    width: min(18.5rem, calc(100vw - 1rem));
+    padding: 0.55rem;
+    border: 1px solid #e5e7eb;
+    border-radius: 0.75rem;
+    background: #fff;
+    color: #1f2937;
+    box-shadow: 0 16px 40px rgba(16, 24, 40, 0.18);
+}
+
+.top-utility-more-panel[hidden] {
+    display: none !important;
+}
+
+.top-utility-more-section + .top-utility-more-section {
+    margin-top: 0.45rem;
+    padding-top: 0.45rem;
+    border-top: 1px solid #eef2f7;
+}
+
+.top-utility-more-heading {
+    margin: 0 0.35rem 0.4rem;
+    color: #64748b;
+    font-size: 0.68rem;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+}
+
+.top-utility-more-status {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem;
+}
+
+.top-utility-more-status .staff-presence-btn {
+    flex: 1;
+    border: 1px solid #e5e7eb;
+    border-radius: 0.5rem;
+    background: #fff;
+    color: #1f2937;
+    padding: 0.4rem 0.25rem;
+    font-size: 0.72rem;
+    font-weight: 700;
+}
+
+.top-utility-more-status .staff-presence-btn.active {
+    background: #ecfdf5;
+    border-color: #86efac;
+    color: #047857;
+}
+
+.top-utility-more-item {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    border: 0;
+    background: transparent;
+    color: #1f2937;
+    text-decoration: none;
+    text-align: left;
+    padding: 0.55rem 0.4rem;
+    border-radius: 0.5rem;
+    font-size: 0.84rem;
+    font-weight: 600;
+}
+
+.top-utility-more-item:hover,
+.top-utility-more-item:focus-visible {
+    background: #f4f6fb;
+    color: #1f2937;
+}
+
+.top-utility-more-label {
+    flex: 1;
+    min-width: 0;
+}
+
+.top-utility-more-view-as {
+    padding: 0.25rem 0.2rem 0.4rem;
+}
+
+.top-utility-more-view-as[hidden] {
+    display: none !important;
+}
+
+.top-utility-more-view-as .view-as-employee-list {
+    max-height: 12rem;
+    overflow-y: auto;
+}
+
+.top-utility-more-item .count,
+.top-utility-more-btn .count {
+    position: static;
+    min-width: 1rem;
+    height: 1rem;
+    padding: 0 0.25rem;
+    border-radius: 999px;
+    background: #ff6b6b;
+    color: #fff;
+    font-size: 0.625rem;
+    font-weight: 700;
+    display: none;
+    align-items: center;
+    justify-content: center;
+}
+
+.top-utility-more-btn .count {
+    position: absolute;
+    top: -0.15rem;
+    right: -0.15rem;
+}
+
+.top-utility-profile-avatar {
+    position: relative;
+    overflow: visible;
+}
+
+.top-utility-profile-avatar img {
+    border-radius: 50%;
+}
+
+.top-utility-profile-status {
+    position: absolute;
+    right: -1px;
+    bottom: -1px;
+    width: 0.55rem;
+    height: 0.55rem;
+    border-radius: 50%;
+    border: 2px solid #25274d;
+    background: #16a34a;
+}
+
+.top-utility-profile-status[data-presence-status="away"] { background: #d97706; }
+.top-utility-profile-status[data-presence-status="on_break"] { background: #0891b2; }
+.top-utility-profile-status[data-presence-status="offline"] { background: #64748b; }
+
+/* Compact icon mode is applied by JS only when titles would overflow. */
+.top-chrome.top-utility-compact .top-utility-action-btn .d-lg-inline,
+.top-chrome.top-utility-compact .top-utility-search-label,
+.top-chrome.top-utility-compact .top-utility-search-kbd,
+.top-chrome.top-utility-compact .top-utility-profile-name {
+    display: none !important;
+}
+
+.top-chrome.top-utility-compact .top-utility-action-btn,
+.top-chrome.top-utility-compact .top-utility-search-btn {
+    width: 2rem;
+    min-width: 2rem;
+    padding: 0;
+    justify-content: center;
+    overflow: visible;
+}
+
+.top-chrome.top-utility-compact .top-utility-action-btn--inline-count .count,
+.top-chrome.top-utility-compact .top-utility-action-btn--inline-count.count-btn .count,
+.top-chrome.top-utility-compact .top-utility-action-btn .count,
+.top-chrome.top-utility-compact .top-utility-action-btn.count-btn .count {
+    position: absolute;
+    top: 0.05rem;
+    right: 0.05rem;
+    inset-block-start: 0.05rem;
+    inset-inline-end: 0.05rem;
+    margin-left: 0;
+    min-width: 0.95rem;
+    height: 0.95rem;
+    padding: 0 0.15rem;
+    line-height: 0.95rem;
+    z-index: 3;
+}
+
+.top-chrome.top-utility-compact .top-utility-action-btn--inline-count .header-unread-dot,
+.top-chrome.top-utility-compact .top-utility-action-btn .header-unread-dot {
+    position: absolute;
+    top: 0.15rem;
+    right: 0.15rem;
+    inset-block-start: 0.15rem;
+    inset-inline-end: 0.15rem;
+    margin-left: 0;
+}
+
+.top-chrome.top-utility-compact .top-utility-action-btn.dropdown-toggle {
+    width: auto;
+    min-width: 2.65rem;
+    padding: 0 0.35rem;
+    gap: 0.12rem;
+    overflow: hidden;
+}
+
+.top-chrome.top-utility-compact .top-utility-action-btn.dropdown-toggle::after {
+    flex-shrink: 0;
+    margin-left: 0.05rem;
+}
+
+.top-chrome.top-utility-compact .top-utility-search-btn {
+    min-width: 2rem;
+}
+
+.top-chrome.top-utility-compact .top-utility-profile-btn {
+    max-width: 2.35rem;
+    padding: 0.15rem 0.35rem 0.15rem 0.15rem;
+}
+
+@media only screen and (max-width: 1023px) {
+    .top-utility-more {
+        display: block;
+    }
+
+    .top-utility-more-panel {
+        position: fixed;
+        top: calc(var(--top-chrome-utility-height, 2.75rem) + var(--top-chrome-impersonation-height, 0rem) + 0.35rem);
+        right: 0.5rem;
+        left: auto;
+    }
+
+    .top-utility-scroll {
+        overflow: visible;
+    }
+}
+
+@media only screen and (min-width: 768px) and (max-width: 1023px) {
+    .top-chrome-mode-toggle,
+    .top-utility-presence {
+        display: none !important;
+    }
+
+    .top-utility-brand-text {
+        max-width: 6.5rem;
+    }
+
+    .workspace-switch-btn {
+        max-width: 8.5rem;
+    }
+}
+
+@media only screen and (max-width: 767px) {
+    body.nav-top:not(.top-chrome-hidden) #top-chrome-visibility-toggle {
+        display: none !important;
+    }
+
+    body.nav-top .top-utility-bar {
+        display: flex;
+        padding: 0.4rem 0.5rem !important;
+        gap: 0.35rem;
+    }
+
+    .top-utility-brand-wrap {
+        flex: 1 1 auto;
+        min-width: 0;
+    }
+
+    .top-utility-brand-logo {
+        height: 1.2rem;
+        max-width: 7.1rem;
+    }
+
+    .top-utility-brand-text,
+    .top-utility-phone-overflow,
+    .top-utility-presence {
+        display: none !important;
+    }
+
+    .workspace-switch-btn {
+        max-width: none;
+        padding: 0.28rem 0.45rem;
+        font-size: 0.72rem;
+        gap: 0.25rem;
+    }
+
+    .workspace-switch-btn > span:not(.workspace-switch-dot) {
+        display: none;
+    }
+
+    .top-utility-scroll {
+        flex: 0 0 auto;
+        overflow: visible;
+    }
+
+    .top-utility-more {
+        display: block;
+    }
+
+    .top-utility-more-panel {
+        position: fixed;
+        top: calc(var(--top-chrome-utility-height, 2.75rem) + var(--top-chrome-impersonation-height, 0rem) + 0.35rem);
+        right: 0.5rem;
+        left: auto;
+    }
+
+    .top-utility-profile-btn {
+        max-width: 2rem;
+        padding: 0.1rem;
+    }
+}
+
+@media only screen and (max-width: 1519px) {
+    .top-nav-bar {
+        padding-left: 0.45rem;
+        padding-right: 0.45rem;
+    }
+
+    .top-nav-inner {
+        gap: 0.1rem;
+    }
+
+    .top-nav-trigger {
+        padding: 0.32rem 0.36rem;
+        font-size: 0.75rem;
+        gap: 0.1rem;
+    }
+
+    .top-nav-trigger .top-nav-icon-wrap,
+    .top-nav-trigger .material-symbols-outlined {
+        display: none;
+    }
+
+    .top-nav-trigger .material-icons,
+    .top-nav-trigger .expand-more-icon {
+        display: inline-flex;
+        font-size: 1rem;
+        line-height: 1;
+    }
+}
+
+@media only screen and (min-width: 1024px) and (max-width: 1519px) {
+    .top-nav-scroll {
+        overflow-x: auto;
+    }
+}
+
+@media only screen and (max-width: 767px) {
+    body.nav-top.top-nav-mobile-open .top-nav-trigger {
+        font-size: 0.95rem;
+        padding: 0.55rem 0.7rem;
+        gap: 0.15rem;
+    }
+
+    body.nav-top.top-nav-mobile-open .top-nav-trigger .material-icons,
+    body.nav-top.top-nav-mobile-open .top-nav-trigger .material-symbols-outlined,
+    body.nav-top.top-nav-mobile-open .top-nav-trigger .expand-more-icon {
+        display: inline-flex;
+    }
+}
+
+@media only screen and (min-width: 768px) and (max-width: 1023px) {
+    body.nav-top {
+        --top-chrome-nav-height: 4.85rem;
+    }
+
+    .top-nav-shell {
+        align-items: stretch;
+        min-height: 0;
+    }
+
+    .top-nav-scroll {
+        flex: 1 1 auto;
+        width: auto;
+        overflow: visible;
+    }
+
+    .top-nav-inner {
+        display: flex;
+        flex-wrap: wrap;
+        width: 100%;
+        max-width: 100%;
+    }
+
+    .top-nav-bar {
+        padding-top: 0.2rem;
+        padding-bottom: 0.2rem;
+    }
 }

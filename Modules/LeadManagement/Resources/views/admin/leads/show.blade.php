@@ -262,6 +262,8 @@
             </script>
         @endif
         
+            @include('adminmodule::admin.ai-manager._record-banner')
+
             <div class="row">
                 <div class="col-12 lead-detail-v2">
                     <div class="lead-detail-v2__wrap">
@@ -618,7 +620,7 @@
                                             @endif
                                             <div class="col-md-6">
                                                 <label class="form-label">{{ translate('Zone') }}</label>
-                                                <select name="zone_id" id="lead-zone-select" class="form-control zone-tree-select">
+                                                <select name="zone_id" id="lead-zone-select" class="form-control zone-tree-select" data-ai-focus="zone_id">
                                                     <option value="">{{ translate('Select_Zone') }}</option>
                                                     @include('zonemanagement::admin.partials._zone-select-options', [
                                                         'zoneTreeOptions' => $zoneTreeOptions,
@@ -636,7 +638,7 @@
                                             </div>
                                             <div class="col-md-6">
                                                 <label class="form-label">{{ translate('Category') }}</label>
-                                                <select name="service_category" id="lead-category-select" class="form-control js-select js-select-manual" disabled>
+                                                <select name="service_category" id="lead-category-select" class="form-control js-select js-select-manual" data-ai-focus="service_category" disabled>
                                                     <option value="">{{ translate('Select_Category') }}</option>
                                                 </select>
                                             </div>
@@ -660,7 +662,7 @@
                                             </div>
                                             <div class="col-md-6">
                                                 <label class="form-label">{{ translate('Estimated_Date_Time_of_Service') }}</label>
-                                                <input type="datetime-local" name="estimated_service_at" class="form-control" value="{{ $estAt }}">
+                                                <input type="datetime-local" name="estimated_service_at" class="form-control" data-ai-focus="estimated_service_at" value="{{ $estAt }}">
                                             </div>
                                             <div class="col-md-6">
                                                 <label class="form-label">{{ translate('Estimated_Service_Value') }} ({{ translate('optional') }})</label>
@@ -4504,13 +4506,6 @@
 
         $(function () {
             bindDeleteLeadProofModal();
-            $('form[action$="/type"]').on('submit', function () {
-                var $btn = $(this).find('button[type="submit"]');
-                if ($btn.prop('disabled')) {
-                    return false;
-                }
-                $btn.prop('disabled', true);
-            });
         });
     })(jQuery);
     </script>

@@ -6,8 +6,6 @@ use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Modules\AdminModule\Entities\AiManagerFinding;
-use Modules\AdminModule\Entities\UserNotification;
-use Modules\AdminModule\Services\AdminInboxNotificationService;
 use Modules\BookingModule\Entities\Booking;
 use Modules\LeadManagement\Entities\Lead;
 use Modules\LeadManagement\Entities\SuperfoneCall;
@@ -18,14 +16,17 @@ class AiManagerAuditService
 {
     public function __construct(
         private readonly LeadOpenStatusService $openLeads,
-        private readonly AdminInboxNotificationService $inbox,
+        private readonly AiManagerNotifier $notifier,
+        private readonly AiManagerCatalogRules $catalog,
     ) {}
 
     /**
-     * @return array{found: int, resolved: int, rules: int}
+     * @return array{found: int, resolved: int, rules: int, duration_ms?: int, dry_run?: bool, matches?: array<string, int>}
      */
-    public function run(): array
+    public function run(?string $tier = null, bool $dryRun = false, ?string $onlyRule = null): array
     {
+        AiManagerSettings::apply();
+
         if (! config('ai_manager.enabled') || ! Schema::hasTable('ai_manager_findings')) {
             return ['found' => 0, 'resolved' => 0, 'rules' => 0];
         }
@@ -34,31 +35,55 @@ class AiManagerAuditService
         $found = 0;
         $resolved = 0;
         $rulesRun = 0;
+        $matches = [];
+        $slowMs = (int) config('ai_manager.audit.slow_ms', 20000);
 
         foreach (config('ai_manager.rules', []) as $ruleKey => $rule) {
-            if (! ($rule['enabled'] ?? false)) {
+            if ($onlyRule !== null && $onlyRule !== '' && $ruleKey !== $onlyRule) {
+                continue;
+            }
+            if (! ($rule['enabled'] ?? false) && $onlyRule === null) {
+                continue;
+            }
+            $ruleTier = (string) ($rule['tier'] ?? 'standard');
+            if ($tier !== null && $tier !== '' && $tier !== 'all' && $ruleTier !== $tier) {
                 continue;
             }
 
             $ruleStarted = microtime(true);
             try {
                 $drafts = $this->detect($ruleKey, $rule);
+                $matches[$ruleKey] = count($drafts);
+                if ($dryRun) {
+                    $found += count($drafts);
+                    $rulesRun++;
+                    continue;
+                }
                 $seen = [];
                 foreach ($drafts as $draft) {
                     $this->upsert($draft);
                     $seen[] = $draft->fingerprint();
                     $found++;
                 }
-                $resolved += $this->resolveMissing($ruleKey, $seen);
+                $closed = $this->resolveMissing($ruleKey, $seen);
+                $resolved += $closed;
                 $rulesRun++;
+                $duration = (int) ((microtime(true) - $ruleStarted) * 1000);
                 DB::table('ai_manager_runs')->insert([
                     'rule_key' => $ruleKey,
                     'found' => count($drafts),
-                    'resolved' => 0,
-                    'duration_ms' => (int) ((microtime(true) - $ruleStarted) * 1000),
+                    'resolved' => $closed,
+                    'duration_ms' => $duration,
                     'created_at' => now(),
                     'updated_at' => now(),
                 ]);
+                if ($duration >= $slowMs) {
+                    \Illuminate\Support\Facades\Log::channel('ai_manager')->warning('AI Manager rule was slow', [
+                        'rule' => $ruleKey,
+                        'duration_ms' => $duration,
+                    ]);
+                    $this->notifier->notifyOps($ruleKey, 'slow', $duration.' ms');
+                }
             } catch (\Throwable $e) {
                 DB::table('ai_manager_runs')->insert([
                     'rule_key' => $ruleKey,
@@ -69,14 +94,31 @@ class AiManagerAuditService
                     'created_at' => now(),
                     'updated_at' => now(),
                 ]);
+                \Illuminate\Support\Facades\Log::channel('ai_manager')->error('AI Manager rule failed', [
+                    'rule' => $ruleKey,
+                    'error' => $e->getMessage(),
+                ]);
+                $this->notifier->notifyOps($ruleKey, 'failed', substr($e->getMessage(), 0, 180));
             }
         }
+
+        $duration = (int) ((microtime(true) - $started) * 1000);
+        \Illuminate\Support\Facades\Log::channel('ai_manager')->info('AI Manager audit finished', [
+            'tier' => $tier ?: 'all',
+            'dry_run' => $dryRun,
+            'found' => $found,
+            'resolved' => $resolved,
+            'rules' => $rulesRun,
+            'duration_ms' => $duration,
+        ]);
 
         return [
             'found' => $found,
             'resolved' => $resolved,
             'rules' => $rulesRun,
-            'duration_ms' => (int) ((microtime(true) - $started) * 1000),
+            'duration_ms' => $duration,
+            'dry_run' => $dryRun,
+            'matches' => $matches,
         ];
     }
 
@@ -100,7 +142,7 @@ class AiManagerAuditService
             'booking.followup_overdue' => $this->bookingFollowupsOverdue($ruleKey, $rule),
             'whatsapp.draft_stale' => $this->whatsappDrafts($ruleKey, $rule),
             'whatsapp.old_drafts' => $this->whatsappOldDrafts($ruleKey, $rule),
-            default => [],
+            default => $this->catalog->detect($ruleKey, $rule),
         };
     }
 
@@ -144,9 +186,11 @@ class AiManagerAuditService
     {
         $hours = (int) ($rule['hours'] ?? 1);
         $drafts = [];
+        $criticalHours = (int) ($rule['critical_hours'] ?? 24);
         foreach ($this->openLeadQuery()->whereNotNull('next_followup_at')->where('next_followup_at', '<', now()->subHours($hours))->limit(300)->get() as $lead) {
             $due = Carbon::parse($lead->next_followup_at)->timezone(config('app.timezone'))->format('d M Y, g:i A');
-            $drafts[] = $this->leadDraft($key, $rule, $lead, 'The follow-up was due '.$due.' and has not been done.');
+            $severity = Carbon::parse($lead->next_followup_at)->lt(now()->subHours($criticalHours)) ? 'critical' : null;
+            $drafts[] = $this->leadDraft($key, $rule, $lead, 'The follow-up was due '.$due.' and has not been done.', null, $severity);
         }
 
         return $drafts;
@@ -204,6 +248,14 @@ class AiManagerAuditService
     private function customerLeadsMissingFields(string $key, array $rule): array
     {
         $drafts = [];
+        $required = $rule['fields'] ?? ['zone_id', 'area_id', 'service_category', 'estimated_service_at', 'remarks'];
+        $labels = [
+            'zone_id' => 'zone',
+            'area_id' => 'area',
+            'service_category' => 'service category',
+            'estimated_service_at' => 'expected service date',
+            'remarks' => 'remarks',
+        ];
         $leads = $this->openLeadQuery()->where('lead_type', 'customer')->limit(300)->get();
         foreach ($leads as $lead) {
             $data = DB::table('lead_type_histories')
@@ -213,15 +265,24 @@ class AiManagerAuditService
                 ->value('data');
             $fields = is_string($data) ? (json_decode($data, true) ?: []) : [];
             $missing = [];
-            foreach (['zone_id' => 'zone', 'area_id' => 'area', 'service_category' => 'service category', 'estimated_service_at' => 'expected service date'] as $column => $label) {
-                if (empty($fields[$column])) {
-                    $missing[] = $label;
+            foreach ((array) $required as $column) {
+                $column = (string) $column;
+                $value = $column === 'remarks' ? $lead->remarks : ($fields[$column] ?? null);
+                if (empty($value)) {
+                    $missing[] = $labels[$column] ?? $column;
                 }
             }
             if ($missing === []) {
                 continue;
             }
-            $drafts[] = $this->leadDraft($key, $rule, $lead, 'Missing: '.implode(', ', $missing).'.');
+            $focus = match (true) {
+                in_array('zone', $missing, true) => 'zone_id',
+                in_array('area', $missing, true) => 'area_id',
+                in_array('service category', $missing, true) => 'service_category',
+                in_array('remarks', $missing, true) => 'remarks',
+                default => 'estimated_service_at',
+            };
+            $drafts[] = $this->leadDraft($key, $rule, $lead, 'Missing: '.implode(', ', $missing).'.', $focus);
         }
 
         return $drafts;
@@ -266,13 +327,13 @@ class AiManagerAuditService
     /**
      * @param  array<string, mixed>  $rule
      */
-    private function leadDraft(string $key, array $rule, Lead $lead, string $problem): FindingDraft
+    private function leadDraft(string $key, array $rule, Lead $lead, string $problem, ?string $focusKey = null, ?string $severity = null): FindingDraft
     {
         $name = trim((string) $lead->name) ?: 'Lead #'.$lead->id;
 
         return new FindingDraft(
             $key,
-            (string) $rule['severity'],
+            $severity ?: (string) $rule['severity'],
             'lead',
             (string) $lead->id,
             $this->humanOwner($lead->handled_by),
@@ -281,6 +342,7 @@ class AiManagerAuditService
             $rule['steps'],
             $this->leadUrl($lead),
             'Visit lead',
+            AiManagerFocus::forRule($key, $focusKey),
         );
     }
 
@@ -304,8 +366,9 @@ class AiManagerAuditService
                 (string) $rule['title'],
                 $name.' has been waiting for review since '.Carbon::parse($provider->created_at)->format('d M Y').'.',
                 $rule['steps'],
-                route('admin.provider.onboarding_request'),
+                route('admin.provider.onboarding_details', $provider->id),
                 'Visit onboarding',
+                AiManagerFocus::forRule($key),
             );
         }
 
@@ -320,11 +383,15 @@ class AiManagerAuditService
     {
         $minutes = (int) ($rule['minutes'] ?? 30);
         $drafts = [];
+        $criticalMinutes = (int) ($rule['critical_minutes'] ?? 120);
         $calls = SuperfoneCall::query()->awaitingCallback()->where('started_at', '<', now()->subMinutes($minutes))->limit(200)->get();
         foreach ($calls as $call) {
+            $severity = $call->started_at && Carbon::parse($call->started_at)->lt(now()->subMinutes($criticalMinutes))
+                ? 'critical'
+                : (string) $rule['severity'];
             $drafts[] = new FindingDraft(
                 $key,
-                (string) $rule['severity'],
+                $severity,
                 'call',
                 (string) $call->id,
                 $call->employee_user_id ? (string) $call->employee_user_id : null,
@@ -333,6 +400,7 @@ class AiManagerAuditService
                 $rule['steps'],
                 route('admin.calls.show', $call->id),
                 'Visit call',
+                AiManagerFocus::forRule($key),
             );
         }
 
@@ -366,6 +434,7 @@ class AiManagerAuditService
                 $rule['steps'],
                 route('admin.calls.show', $call->id),
                 'Visit call',
+                AiManagerFocus::forRule($key),
             );
         }
 
@@ -415,8 +484,9 @@ class AiManagerAuditService
                 (string) $rule['title'],
                 ($row->readable_id ?: 'Booking').': the '.($row->for ?: 'scheduled').' follow-up was due '.Carbon::parse($row->date)->format('d M, g:i A').'.',
                 $rule['steps'],
-                route('admin.booking.details', $row->booking_id),
+                route('admin.booking.details', [$row->booking_id, 'web_page' => 'followups']),
                 'Visit booking',
+                AiManagerFocus::forRule($key),
             );
         }
 
@@ -439,6 +509,7 @@ class AiManagerAuditService
             $rule['steps'],
             route('admin.booking.details', $booking->id),
             'Visit booking',
+            AiManagerFocus::forRule($key),
         );
     }
 
@@ -518,30 +589,7 @@ class AiManagerAuditService
         $existing = AiManagerFinding::query()->where('fingerprint', $draft->fingerprint())->first();
         $now = now();
 
-        if (! $existing) {
-            $finding = AiManagerFinding::query()->create([
-                'rule_key' => $draft->ruleKey,
-                'severity' => $draft->severity,
-                'entity_type' => $draft->entityType,
-                'entity_id' => $draft->entityId,
-                'fingerprint' => $draft->fingerprint(),
-                'owner_user_id' => $draft->ownerUserId,
-                'title' => $draft->title,
-                'problem' => $draft->problem,
-                'fix_steps' => $draft->steps,
-                'visit_url' => $draft->visitUrl,
-                'visit_label' => $draft->visitLabel,
-                'status' => 'open',
-                'first_detected_at' => $now,
-                'last_detected_at' => $now,
-            ]);
-            $this->notify($finding);
-
-            return;
-        }
-
-        $reopened = in_array($existing->status, ['resolved', 'auto_resolved'], true);
-        $existing->fill([
+        $payload = [
             'severity' => $draft->severity,
             'owner_user_id' => $draft->ownerUserId,
             'title' => $draft->title,
@@ -549,17 +597,49 @@ class AiManagerAuditService
             'fix_steps' => $draft->steps,
             'visit_url' => $draft->visitUrl,
             'visit_label' => $draft->visitLabel,
-            'status' => 'open',
+            'focus_key' => $draft->focusKey !== '' ? $draft->focusKey : AiManagerFocus::forRule($draft->ruleKey),
             'last_detected_at' => $now,
-            'resolved_at' => null,
-        ]);
+        ];
+
+        if (! $existing) {
+            $finding = AiManagerFinding::query()->create($payload + [
+                'rule_key' => $draft->ruleKey,
+                'entity_type' => $draft->entityType,
+                'entity_id' => $draft->entityId,
+                'fingerprint' => $draft->fingerprint(),
+                'status' => 'open',
+                'first_detected_at' => $now,
+            ]);
+            $this->notifier->notifyFinding($finding);
+
+            return;
+        }
+
+        $previousSeverity = (string) $existing->severity;
+        $keepQuiet = $existing->status === 'dismissed'
+            || ($existing->status === 'snoozed' && $existing->snoozed_until && $existing->snoozed_until->isFuture());
+        $reopened = in_array($existing->status, ['resolved', 'auto_resolved'], true)
+            || ($existing->status === 'snoozed' && ($existing->snoozed_until === null || $existing->snoozed_until->lte($now)));
+
+        $existing->fill($payload);
+        if (! $keepQuiet) {
+            $existing->status = 'open';
+            $existing->resolved_at = null;
+            $existing->resolved_by = null;
+            $existing->dismiss_reason = null;
+            $existing->snoozed_until = null;
+        }
         if ($reopened) {
             $existing->notified_at = null;
+            $existing->notified_severity = null;
+            $existing->notify_deferred_at = null;
+            $existing->escalated_at = null;
+            $existing->escalation_level = 0;
         }
         $existing->save();
 
-        if ($existing->notified_at === null) {
-            $this->notify($existing);
+        if ($existing->status === 'open') {
+            $this->notifier->notifyFinding($existing, $previousSeverity);
         }
     }
 
@@ -568,7 +648,7 @@ class AiManagerAuditService
      */
     private function resolveMissing(string $ruleKey, array $seen): int
     {
-        $query = AiManagerFinding::query()->where('rule_key', $ruleKey)->where('status', 'open');
+        $query = AiManagerFinding::query()->where('rule_key', $ruleKey)->whereIn('status', ['open', 'snoozed', 'dismissed']);
         if ($seen !== []) {
             $query->whereNotIn('fingerprint', $seen);
         }
@@ -576,37 +656,9 @@ class AiManagerAuditService
         return $query->update([
             'status' => 'auto_resolved',
             'resolved_at' => now(),
+            'snoozed_until' => null,
             'updated_at' => now(),
         ]);
     }
 
-    private function notify(AiManagerFinding $finding): void
-    {
-        $body = $finding->problem.' '.implode(' ', $finding->fix_steps ?? []);
-        $owner = trim((string) $finding->owner_user_id);
-
-        if ($owner !== '' && $owner !== '0') {
-            $this->inbox->notifyUser(
-                $owner,
-                UserNotification::TYPE_AI_MANAGER,
-                $finding->title,
-                $body,
-                $finding->visit_url,
-                'ai_manager_finding',
-                $finding->id,
-            );
-        } else {
-            $this->inbox->notifyAllAdmins(
-                UserNotification::TYPE_AI_MANAGER,
-                $finding->title,
-                $body,
-                $finding->visit_url,
-                'ai_manager_finding',
-                $finding->id,
-            );
-        }
-
-        $finding->notified_at = now();
-        $finding->save();
-    }
 }

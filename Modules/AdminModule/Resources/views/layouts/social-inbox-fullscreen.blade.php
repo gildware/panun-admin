@@ -37,6 +37,7 @@
 
     <link rel="stylesheet" href="{{ asset('assets/admin-module') }}/css/style.css?v={{ $adminAssetVersion }}"/>
     <link rel="stylesheet" href="{{ asset('assets/admin-module') }}/css/dev.css?v={{ $adminAssetVersion }}"/>
+    <link rel="stylesheet" href="{{ asset('assets/admin-module/css/admin-ai-manager.css') }}?v={{ @filemtime(public_path('assets/admin-module/css/admin-ai-manager.css')) ?: time() }}"/>
     <link rel="stylesheet" href="{{ asset('assets/common') }}/css/common.css"/>
     <link rel="stylesheet" href="{{ asset('assets/common') }}/plugins/cropperjs/cropper.min.css"/>
     <link rel="stylesheet" href="{{ asset('assets/common') }}/css/image-crop-upload.css?v={{ @filemtime(public_path('assets/common/css/image-crop-upload.css')) ?: time() }}"/>
@@ -180,6 +181,9 @@
         let data = response && response.data ? response.data : null;
         if (!data) {
             return;
+        }
+        if (window.aiAssistSetCount && typeof data.ai_manager_open_count !== 'undefined') {
+            window.aiAssistSetCount(data.ai_manager_open_count);
         }
         var msgEl = document.getElementById("message_count");
         if (msgEl) {
@@ -411,6 +415,9 @@
 @include('adminmodule::layouts.partials._admin-notification-scripts')
 
 @stack('script')
+
+<script src="{{ asset('assets/admin-module/js/admin-ai-manager.js') }}?v={{ @filemtime(public_path('assets/admin-module/js/admin-ai-manager.js')) ?: time() }}"></script>
+@include('adminmodule::layouts.partials._ai-assistant-widget')
 </body>
 
 </html>

@@ -46,6 +46,14 @@ $app = Application::configure(basePath: dirname(__DIR__))
         $schedule->command('voice:whatsapp-followup-auto-dispatch')
             ->everyFiveMinutes()
             ->withoutOverlapping(15);
+        $fastMinutes = max(1, (int) config('ai_manager.audit.fast_minutes', 5));
+        $standardMinutes = max(1, (int) config('ai_manager.audit.standard_minutes', 30));
+        $schedule->command('ai-manager:audit --tier=fast')->cron('*/'.$fastMinutes.' * * * *')->withoutOverlapping();
+        $schedule->command('ai-manager:audit --tier=standard')->cron('*/'.$standardMinutes.' * * * *')->withoutOverlapping();
+        $schedule->command('ai-manager:audit --tier=deep')->dailyAt((string) config('ai_manager.audit.deep_at', '02:00'))->timezone((string) config('ai_manager.timezone', 'Asia/Kolkata'))->withoutOverlapping();
+        $schedule->command('ai-manager:escalate')->everyFifteenMinutes()->withoutOverlapping();
+        $schedule->command('ai-manager:digest --kind=employee')->dailyAt((string) config('ai_manager.digest.employee_at', '09:30'))->timezone((string) config('ai_manager.timezone', 'Asia/Kolkata'))->withoutOverlapping();
+        $schedule->command('ai-manager:digest --kind=leaders')->dailyAt((string) config('ai_manager.digest.leaders_at', '10:00'))->timezone((string) config('ai_manager.timezone', 'Asia/Kolkata'))->withoutOverlapping();
     })
     ->withMiddleware(function (Middleware $middleware) {
         // Traefik/Dokploy terminates TLS; trust forwarded proto/host.

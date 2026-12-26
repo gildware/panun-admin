@@ -113,6 +113,13 @@ return [
         'emergency' => [
             'path' => storage_path('logs/laravel.log'),
         ],
+
+        'ai_manager' => [
+            'driver' => 'daily',
+            'path' => storage_path('logs/ai-manager.log'),
+            'level' => 'info',
+            'days' => 14,
+        ],
     ],
 
 ];

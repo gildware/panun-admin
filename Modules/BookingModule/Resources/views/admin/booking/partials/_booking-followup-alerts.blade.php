@@ -6,7 +6,7 @@
     @foreach(['customer' => translate('Customer'), 'provider' => translate('Provider')] as $partyKey => $partyLabel)
         @php $partyMeta = $followupDetailMeta[$partyKey] ?? null; @endphp
         @if(!empty($partyMeta['has_pending']) && !empty($partyMeta['followup']?->date))
-            <div class="booking-followup-alert booking-followup-alert--{{ !empty($partyMeta['is_overdue']) ? 'missed' : 'pending' }}" role="alert">
+            <div class="booking-followup-alert booking-followup-alert--{{ !empty($partyMeta['is_overdue']) ? 'missed' : 'pending' }}" role="alert" data-ai-focus="booking_followup">
                 <div class="booking-followup-alert__content">
                     <span class="material-icons booking-followup-alert__icon">{{ !empty($partyMeta['is_overdue']) ? 'error' : 'schedule' }}</span>
                     <div>

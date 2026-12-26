@@ -11,6 +11,7 @@ use Illuminate\Http\Request;
 use Illuminate\Routing\Controller;
 use Modules\AdminModule\Entities\UserNotification;
 use Modules\AdminModule\Services\AdminInboxNotificationService;
+use Modules\AdminModule\Services\AiManager\AiManagerDigestService;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
 class NotificationController extends Controller
@@ -58,6 +59,7 @@ class NotificationController extends Controller
 
         return view('adminmodule::admin.notifications.show', [
             'notification' => $notification,
+            'digest' => app(AiManagerDigestService::class)->fromNotification($notification->reference_type, $notification->reference_id),
         ]);
     }
 
@@ -86,6 +88,7 @@ class NotificationController extends Controller
             'html' => view('adminmodule::admin.partials._notification-detail-content', [
                 'notification' => $notification,
                 'inModal' => true,
+                'digest' => app(AiManagerDigestService::class)->fromNotification($notification->reference_type, $notification->reference_id),
             ])->render(),
         ]);
     }

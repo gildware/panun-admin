@@ -1,0 +1,66 @@
+{
+  "categories": [
+    {
+      "slug": "waterproofing",
+      "filename": "waterproofing.png",
+      "prompt": "Category icon: house exterior wall and roof with a coating roller applying waterproofing, and a water droplet bouncing off the coated roof. Must read as waterproofing a building, not a shield badge or plant pot. Flat filled vector mobile app icon. Solid dark navy blue #1A233A shapes only on pure white background. Bold minimalist geometric style like Urban Company app icons. No text, no gradients, no shadows, centered."
+    },
+    {
+      "slug": "terrace-exterior-waterproofing",
+      "filename": "terrace-exterior-waterproofing.png",
+      "prompt": "Category icon: side view of a simple house with a completely flat rooftop terrace and short parapet walls, a water droplet on the flat roof, and a coating roller. The roof must be flat, not sloped. Must look like a house terrace, not a table or picture frame. Flat filled vector mobile app icon. Solid dark navy blue #1A233A shapes only on pure white background. Bold minimalist geometric style like Urban Company app icons. No text, no gradients, no shadows, centered."
+    },
+    {
+      "slug": "bathroom-wet-area-waterproofing",
+      "filename": "bathroom-wet-area-waterproofing.png",
+      "prompt": "Category icon: bathroom wet corner with tiled shower wall, shower head, floor drain, and a water droplet. Flat filled vector mobile app icon. Solid dark navy blue #1A233A shapes only on pure white background. Bold minimalist geometric style like Urban Company app icons. No text, no gradients, no shadows, centered."
+    },
+    {
+      "slug": "water-tank-waterproofing",
+      "filename": "water-tank-waterproofing.png",
+      "prompt": "Category icon: classic Indian rooftop overhead cylindrical plastic water tank with round lid, short stand, inlet pipe, and a water droplet. Smooth cylinder body, never a soccer ball or geodesic pattern. Flat filled vector mobile app icon. Solid dark navy blue #1A233A shapes only on pure white background. Bold minimalist geometric style like Urban Company app icons. No text, no gradients, no shadows, centered."
+    },
+    {
+      "slug": "damp-seepage-treatment",
+      "filename": "damp-seepage-treatment.png",
+      "prompt": "Category icon: interior plastered wall with dark damp seepage stains and water dripping down the wall, plus a small repair trowel. Must look like a leaking damp wall, not a magnifying glass. Flat filled vector mobile app icon. Solid dark navy blue #1A233A shapes only on pure white background. Bold minimalist geometric style like Urban Company app icons. No text, no gradients, no shadows, centered."
+    }
+  ],
+  "variants": [
+    {
+      "service_slug": "terrace-waterproofing",
+      "filename": "terrace-waterproofing-book-inspection.png",
+      "prompt": "Variation icon for terrace waterproofing: clipboard with checklist and magnifying glass site inspection icon. Flat filled vector mobile app icon. Solid dark navy blue #1A233A shapes only on pure white background. Bold minimalist geometric style like Urban Company app icons. No text, no gradients, no shadows, centered."
+    },
+    {
+      "service_slug": "balcony-waterproofing",
+      "filename": "balcony-waterproofing-book-inspection.png",
+      "prompt": "Variation icon for balcony waterproofing: clipboard with checklist and magnifying glass site inspection icon. Flat filled vector mobile app icon. Solid dark navy blue #1A233A shapes only on pure white background. Bold minimalist geometric style like Urban Company app icons. No text, no gradients, no shadows, centered."
+    },
+    {
+      "service_slug": "bathroom-waterproofing",
+      "filename": "bathroom-waterproofing-book-inspection.png",
+      "prompt": "Variation icon for bathroom waterproofing: clipboard with checklist and magnifying glass site inspection icon. Flat filled vector mobile app icon. Solid dark navy blue #1A233A shapes only on pure white background. Bold minimalist geometric style like Urban Company app icons. No text, no gradients, no shadows, centered."
+    },
+    {
+      "service_slug": "water-tank-waterproofing-service",
+      "filename": "water-tank-waterproofing-service-book-inspection.png",
+      "prompt": "Variation icon for water tank waterproofing: clipboard with checklist and magnifying glass site inspection icon. Flat filled vector mobile app icon. Solid dark navy blue #1A233A shapes only on pure white background. Bold minimalist geometric style like Urban Company app icons. No text, no gradients, no shadows, centered."
+    },
+    {
+      "service_slug": "waterproofing-inspection",
+      "filename": "waterproofing-inspection-book-inspection.png",
+      "prompt": "Variation icon for waterproofing inspection: clipboard with checklist and magnifying glass site inspection icon. Flat filled vector mobile app icon. Solid dark navy blue #1A233A shapes only on pure white background. Bold minimalist geometric style like Urban Company app icons. No text, no gradients, no shadows, centered."
+    },
+    {
+      "service_slug": "wall-seepage-treatment",
+      "filename": "wall-seepage-treatment-book-inspection.png",
+      "prompt": "Variation icon for wall seepage treatment: clipboard with checklist and magnifying glass site inspection icon. Flat filled vector mobile app icon. Solid dark navy blue #1A233A shapes only on pure white background. Bold minimalist geometric style like Urban Company app icons. No text, no gradients, no shadows, centered."
+    },
+    {
+      "service_slug": "waterproofing-repair",
+      "filename": "waterproofing-repair-book-inspection.png",
+      "prompt": "Variation icon for waterproofing repair: clipboard with checklist and magnifying glass site inspection icon. Flat filled vector mobile app icon. Solid dark navy blue #1A233A shapes only on pure white background. Bold minimalist geometric style like Urban Company app icons. No text, no gradients, no shadows, centered."
+    }
+  ]
+}

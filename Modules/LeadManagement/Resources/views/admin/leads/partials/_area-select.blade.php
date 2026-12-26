@@ -23,6 +23,7 @@
 <select name="{{ $areaFieldName }}"
         id="{{ $areaSelectId }}"
         class="form-control lead-area-select js-select-manual"
+        data-ai-focus="area_id"
         data-placeholder="{{ translate('Select_or_type_to_add_area') }}"
         @if($areaMultiple) multiple @endif>
     @unless($areaMultiple)

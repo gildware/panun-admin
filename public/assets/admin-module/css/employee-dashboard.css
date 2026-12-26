@@ -79,25 +79,19 @@
     border-color: #43466e; box-shadow: 0 0 0 2px rgba(67, 70, 110, .1);
 }
 .emp-dash .lane-boxes-row {
-    display: flex; flex-direction: row; flex-wrap: nowrap; gap: 8px;
-    align-items: stretch; overflow-x: auto; padding-bottom: 2px;
+    display: flex; flex-direction: row; flex-wrap: wrap; gap: 10px;
+    align-items: stretch; overflow-x: visible; padding-bottom: 2px;
 }
 .emp-dash .lane-boxes-row > .work-queue-box {
-    flex: 1 1 0; min-width: 240px;
+    flex: 1 1 calc(50% - 5px); min-width: min(100%, 340px);
     height: var(--wq-widget-height);
     min-height: var(--wq-widget-height);
     max-height: var(--wq-widget-height);
     align-self: stretch;
     box-sizing: border-box;
 }
-@media (max-width: 992px) {
-    .emp-dash .lane-boxes-row { flex-wrap: wrap; overflow-x: visible; }
-    .emp-dash .lane-boxes-row > .work-queue-box {
-        flex: 1 1 calc(50% - 4px); min-width: min(100%, 280px);
-    }
-}
-@media (max-width: 576px) {
-    .emp-dash .lane-boxes-row > .work-queue-box { flex: 1 1 100%; }
+@media (max-width: 1319px) {
+    .emp-dash .lane-boxes-row > .work-queue-box { flex: 1 1 100%; min-width: 100%; }
 }
 .emp-dash .work-queue-box {
     background: #fff; border: 1px solid #e5e7eb; border-radius: 8px; overflow: hidden;
@@ -158,32 +152,67 @@
 .emp-dash .work-queue-box-content {
     flex: 1 1 auto; display: flex; flex-direction: column; min-height: 0; overflow: hidden;
 }
-.emp-dash .work-queue-table-wrap { flex: 1 1 auto; min-height: 0; overflow: auto; }
+.emp-dash .work-queue-table-wrap { flex: 1 1 auto; min-height: 0; overflow: auto; padding: 4px 6px 6px; }
 .emp-dash .work-queue-table {
-    width: 100%; border-collapse: collapse; font-size: 11px; table-layout: fixed;
+    width: 100%; border-collapse: separate; border-spacing: 0; font-size: 11px; table-layout: fixed;
 }
 .emp-dash .work-queue-table thead th {
     position: sticky; top: 0; z-index: 1;
     background: #f1f5f9; color: #64748b; font-size: 10px; font-weight: 700;
     text-transform: uppercase; letter-spacing: .02em;
-    padding: 5px 4px; border-bottom: 1px solid #e2e8f0; white-space: nowrap;
+    padding: 7px 10px; border-bottom: 1px solid #e2e8f0;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .emp-dash .work-queue-table tbody td {
-    padding: 4px 4px; border-bottom: 1px solid #f1f5f9; vertical-align: top;
+    padding: 8px 10px; border-bottom: 1px solid #f1f5f9; vertical-align: top;
+    overflow: hidden;
 }
 .emp-dash .work-queue-table tbody tr:hover { background: #f8fafc; }
 .emp-dash .work-queue-table tbody tr.is-overdue { background: rgba(254, 226, 226, .35); }
-.emp-dash .work-queue-table .col-name { width: 30%; }
-.emp-dash .work-queue-table .col-assignee { width: 16%; }
-.emp-dash .work-queue-table .col-type { width: 14%; }
-.emp-dash .work-queue-table .col-datetime { width: 24%; }
-.emp-dash .work-queue-table .col-urgency { width: 16%; }
+.emp-dash .work-queue-table .col-name { width: 26%; }
+.emp-dash .work-queue-table .col-assignee { width: 22%; }
+.emp-dash .work-queue-table .col-type { width: 15%; }
+.emp-dash .work-queue-table .col-datetime { width: 23%; }
+.emp-dash .work-queue-table .col-urgency { width: 14%; }
+.emp-dash .work-queue-table:not(:has(.col-assignee)) .col-name { width: 34%; }
+.emp-dash .work-queue-table:not(:has(.col-assignee)) .col-type { width: 18%; }
+.emp-dash .work-queue-table:not(:has(.col-assignee)) .col-datetime { width: 30%; }
+.emp-dash .work-queue-table:not(:has(.col-assignee)) .col-urgency { width: 18%; }
+.emp-dash .work-queue-table:not(:has(.col-urgency)):not(:has(.col-assignee)) .col-name { width: 34%; }
+.emp-dash .work-queue-table:not(:has(.col-urgency)):not(:has(.col-assignee)) .col-type { width: 22%; }
+.emp-dash .work-queue-table:not(:has(.col-urgency)):not(:has(.col-assignee)) .col-datetime { width: 44%; }
+.emp-dash .work-queue-table:has(.col-assignee):not(:has(.col-urgency)) .col-name { width: 28%; }
+.emp-dash .work-queue-table:has(.col-assignee):not(:has(.col-urgency)) .col-assignee { width: 22%; }
+.emp-dash .work-queue-table:has(.col-assignee):not(:has(.col-urgency)) .col-type { width: 18%; }
+.emp-dash .work-queue-table:has(.col-assignee):not(:has(.col-urgency)) .col-datetime { width: 32%; }
+@media (max-width: 576px) {
+    .emp-dash .work-queue-table thead { display: none; }
+    .emp-dash .work-queue-table,
+    .emp-dash .work-queue-table tbody,
+    .emp-dash .work-queue-table tr,
+    .emp-dash .work-queue-table td {
+        display: block; width: 100% !important;
+    }
+    .emp-dash .work-queue-table tbody tr {
+        padding: 8px 6px; border-bottom: 1px solid #f1f5f9;
+    }
+    .emp-dash .work-queue-table tbody td {
+        padding: 2px 0; border-bottom: 0; overflow: visible;
+    }
+    .emp-dash .work-queue-table tbody td.col-name { margin-bottom: 4px; }
+    .emp-dash .work-queue-table .assignee-pill,
+    .emp-dash .work-queue-table .type-pill,
+    .emp-dash .work-queue-table .urgency-pill,
+    .emp-dash .work-queue-table .datetime-main {
+        max-width: none; overflow: visible; text-overflow: unset;
+    }
+}
 .emp-dash .assignee-pill {
     display: inline-block; max-width: 100%;
-    padding: 2px 5px; border-radius: 999px;
+    padding: 2px 6px; border-radius: 999px;
     background: #eef0f6; color: #43466e;
-    font-size: 9px; font-weight: 600;
-    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    font-size: 10px; font-weight: 600; line-height: 1.3;
+    white-space: normal; overflow: visible; word-break: break-word;
 }
 .emp-dash .work-queue-row-link {
     display: block; text-decoration: none; color: inherit; min-width: 0;
@@ -201,12 +230,16 @@
 }
 .emp-dash .type-pill {
     display: inline-block; max-width: 100%;
-    padding: 2px 5px; border-radius: 999px;
+    padding: 2px 6px; border-radius: 999px;
     background: var(--wq-tone-soft, var(--wq-brand-soft));
     color: var(--wq-tone-header-text, var(--wq-brand));
-    font-size: 9px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    font-size: 10px; font-weight: 600; line-height: 1.3;
+    white-space: normal; overflow: visible; word-break: break-word;
 }
-.emp-dash .datetime-main { color: #475569; white-space: nowrap; font-size: 10px; }
+.emp-dash .datetime-main {
+    display: block; color: #475569; white-space: nowrap; font-size: 10px;
+    overflow: hidden; text-overflow: ellipsis;
+}
 .emp-dash .urgency-pill {
     display: inline-block; padding: 2px 6px; border-radius: 999px;
     font-size: 9px; font-weight: 700; text-transform: capitalize; white-space: nowrap;
@@ -1851,4 +1884,25 @@
 .emp-dash .progress-shell-body.emp-progress-report .rank-item .progress-metric-info-btn,
 .emp-dash .progress-shell-body.emp-progress-report .rank-marks .progress-metric-info-btn {
     display: inline-flex;
+}
+
+.emp-dash,
+.emp-dash .progress-shell,
+.emp-dash .progress-card,
+.emp-dash .progress-card-body,
+.emp-dash .team-rank-table-wrap {
+    max-width: 100%;
+    min-width: 0;
+}
+
+.emp-dash .progress-card--rank,
+.emp-dash .progress-card--quality,
+.emp-dash .progress-card--quantity {
+    overflow: hidden;
+}
+
+.emp-dash .team-rank-table-wrap {
+    overflow-x: auto;
+    overflow-y: auto;
+    width: 100%;
 }

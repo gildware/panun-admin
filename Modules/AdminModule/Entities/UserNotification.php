@@ -278,7 +278,7 @@ class UserNotification extends Model
             self::TYPE_TIMESHEET_SUBMITTED, self::TYPE_TIMESHEET_DECIDED => translate('View_timesheet'),
             self::TYPE_DOCUMENT_SUBMITTED, self::TYPE_DOCUMENT_DECIDED => translate('View_document'),
             self::TYPE_MISSED_CALL => translate('View_call'),
-            self::TYPE_AI_MANAGER => 'Visit page',
+            self::TYPE_AI_MANAGER => str_contains((string) $this->action_url, '/ai-manager/digests') ? 'Open digest' : 'Visit page',
             default => translate('View_Details'),
         };
     }

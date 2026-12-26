@@ -47,6 +47,15 @@ class AdminBusinessAiToolExecutor
      */
     public function execute(string $name, array|\stdClass $args): array
     {
+        if (! \Modules\AdminModule\Services\Assistant\AdminAssistantAccess::executorCallAllowed($name)) {
+            return [
+                'ok' => false,
+                'error' => 'not_allowed',
+                'tool' => $name,
+                'message' => 'This tool is not available for your role.',
+            ];
+        }
+
         try {
             return $this->dispatch($name, $this->normalizeArgs($args));
         } catch (\Throwable $e) {

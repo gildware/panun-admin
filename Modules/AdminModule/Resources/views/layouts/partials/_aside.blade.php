@@ -10,7 +10,6 @@ $cancelled_by_customer_menu_count = $menuCounts['cancelled_by_customer'];
 $pending_providers = $menuCounts['pending_providers'];
 $pending_showcase_items = $menuCounts['pending_showcase_items'];
 $pending_profile_changes = $menuCounts['pending_profile_changes'];
-$denied_providers = $menuCounts['denied_providers'];
 $logo = getBusinessSettingsImageFullPath(key: 'business_logo', settingType: 'business_information', path: 'business/', defaultPath: 'assets/placeholder.png');
 ?>
 
@@ -743,7 +742,7 @@ $logo = getBusinessSettingsImageFullPath(key: 'business_logo', settingType: 'bus
                        class="{{request()->is('admin/provider/onboarding*')?'active-menu':''}}">
                         <span class="material-icons" title="{{translate('Onboarding_Request')}}">description</span>
                         <span class="link-title">{{translate('Onboarding_Request')}} <span
-                                class="count">{{$pending_providers + $denied_providers}}</span></span>
+                                class="count">{{$pending_providers}}</span></span>
                     </a>
                 </li>
                 <li>

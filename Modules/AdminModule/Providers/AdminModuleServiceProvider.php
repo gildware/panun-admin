@@ -26,6 +26,11 @@ class AdminModuleServiceProvider extends ServiceProvider
      */
     public function boot()
     {
+        try {
+            \Modules\AdminModule\Services\AiManager\AiManagerSettings::apply();
+        } catch (\Throwable) {
+        }
+
         $this->registerTranslations();
         $this->registerConfig();
         $this->registerViews();
@@ -40,6 +45,9 @@ class AdminModuleServiceProvider extends ServiceProvider
                 \Modules\AdminModule\Console\WorkflowGateTestCommand::class,
                 \Modules\AdminModule\Console\AccruePeopleLeaveCommand::class,
                 \Modules\AdminModule\Console\AiManagerAuditCommand::class,
+                \Modules\AdminModule\Console\AiManagerEscalateCommand::class,
+                \Modules\AdminModule\Console\AiManagerDigestCommand::class,
+                \Modules\AdminModule\Console\AssistantBuildCatalogCommand::class,
                 \Modules\AdminModule\Console\BuildLeadQualificationCourseCommand::class,
                 \Modules\AdminModule\Console\BuildServiceProviderAgreementCourseCommand::class,
             ]);

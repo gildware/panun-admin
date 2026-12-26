@@ -21,6 +21,8 @@ use Modules\AdminModule\Http\Controllers\Web\Admin\SystemMaintenanceController;
 use Modules\AdminModule\Http\Controllers\Web\Admin\SystemLogsController;
 use Modules\AdminModule\Http\Controllers\Web\Admin\AdminBusinessAiController;
 use Modules\AdminModule\Http\Controllers\Web\Admin\AiManagerController;
+use Modules\AdminModule\Http\Controllers\Web\Admin\AiManagerSettingsController;
+use Modules\AdminModule\Http\Controllers\Web\Admin\AdminAssistantController;
 use Modules\AdminModule\Http\Controllers\Web\Admin\AdminPinnedNavController;
 use Modules\AdminModule\Http\Controllers\Web\Admin\NotificationController;
 use Modules\AdminModule\Http\Controllers\Web\Admin\StaffPresenceController;
@@ -79,7 +81,27 @@ Route::group(['prefix' => 'admin', 'as' => 'admin.', 'namespace' => 'Web\Admin',
     Route::get('open-work', [OpenWorkController::class, 'index'])->name('open-work.index');
 
     Route::get('ai-manager/my-issues', [AiManagerController::class, 'myIssues'])->name('ai-manager.my-issues');
+    Route::get('ai-manager/dashboard', [AiManagerController::class, 'dashboard'])->name('ai-manager.dashboard');
+    Route::get('ai-manager/settings', [AiManagerSettingsController::class, 'edit'])->name('ai-manager.settings');
+    Route::post('ai-manager/settings', [AiManagerSettingsController::class, 'save'])->name('ai-manager.settings.save');
+    Route::post('ai-manager/settings/reset', [AiManagerSettingsController::class, 'reset'])->name('ai-manager.settings.reset');
+    Route::post('ai-manager/settings/dry-run', [AiManagerSettingsController::class, 'dryRun'])->name('ai-manager.settings.dry-run');
+    Route::post('ai-manager/settings/rebuild-catalog', [AiManagerSettingsController::class, 'rebuildCatalog'])->name('ai-manager.settings.rebuild');
+    Route::get('ai-manager/digests', [AiManagerController::class, 'digests'])->name('ai-manager.digests');
+    Route::get('ai-manager/digests/{digest}', [AiManagerController::class, 'showDigest'])->name('ai-manager.digests.show');
     Route::post('ai-manager/run', [AiManagerController::class, 'run'])->name('ai-manager.run');
+    Route::get('ai-manager/record-findings', [AiManagerController::class, 'recordFindings'])->name('ai-manager.record-findings');
+    Route::post('ai-manager/findings/{finding}/snooze', [AiManagerController::class, 'snooze'])->name('ai-manager.findings.snooze');
+    Route::post('ai-manager/findings/{finding}/dismiss', [AiManagerController::class, 'dismiss'])->name('ai-manager.findings.dismiss');
+
+    Route::middleware(['can:ai_assistant_view'])->prefix('assistant')->as('assistant.')->group(function () {
+        Route::get('messages', [AdminAssistantController::class, 'messages'])->name('messages');
+        Route::post('chat', [AdminAssistantController::class, 'chat'])->name('chat');
+        Route::post('reset', [AdminAssistantController::class, 'reset'])->name('reset');
+        Route::get('findings', [AdminAssistantController::class, 'findings'])->name('findings');
+        Route::get('find', [AdminAssistantController::class, 'find'])->name('find');
+        Route::get('context', [AdminAssistantController::class, 'context'])->name('context');
+    });
 
     Route::get('workflow/stuck', [WorkflowStepController::class, 'stuckIndex'])->middleware(['can:lead_view'])->name('workflow.stuck');
     Route::post('workflow/steps/toggle', [WorkflowStepController::class, 'toggle'])->name('workflow.steps.toggle');

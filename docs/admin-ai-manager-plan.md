@@ -7,6 +7,121 @@ An AI assistant inside the admin panel that does two jobs:
 
 ---
 
+## 0. Current progress — read this first
+
+Last updated: 26 Dec 2026. Work so far is **local only**. Do not deploy, and do not notify live staff, unless the user asks.
+
+**Start the next chat from here.** Another session should read this section, then section 8 for the phase list, then the files named below.
+
+### Status
+
+| Phase | Status | Notes |
+| --- | --- | --- |
+| Phase 0 | Done locally | Open Work now calls `mergePendingTasks()`. Missed booking follow-ups notify the owner. Production queue switch to `database` was not done. |
+| Phase 1 | Done locally | Audit, My Issues, bell notifications, settings tables, and the settings reader are in. |
+| Phase 2 | Done locally | Floating assistant, Find, how-to links, role-scoped tools, and permission-aware page search. Last local retest failures were fixed. |
+| Phase 3 | Done locally | Record-page banners, Fix with `?focus=`, snooze/dismiss, Next Steps Fix buttons. |
+| Phase 4 | Done locally | Digests, escalation, quiet hours, and rate caps. WhatsApp digest stays off. |
+| Phase 5 | Done locally | Remaining rules, settings UI, dashboard, employee score, and dismiss-reason tuning. |
+
+### Confirmed decisions
+
+- All admin employees can use the assistant. Tools stay limited by role.
+- Staff alerts are admin bell plus FCM only. No WhatsApp to staff for now.
+- Safe write actions wait for an explicit Confirm click. None of those write tools are built yet.
+- LLM is Gemini.
+- Every threshold, rule, and hour is a setting. Defaults live in `config/ai_manager.php`. Saved values override them on the next run.
+
+### What is built
+
+Phase 1 files:
+
+- `Modules/AdminModule/Database/Migrations/2026_12_26_000100_create_ai_manager_tables.php`
+- `Modules/AdminModule/Entities/AiManagerFinding.php`
+- `Modules/AdminModule/Services/AiManager/AiManagerAuditService.php`
+- `Modules/AdminModule/Console/AiManagerAuditCommand.php` (`ai-manager:audit`, every 30 minutes)
+- `config/ai_manager.php`
+- `Modules/AdminModule/Http/Controllers/Web/Admin/AiManagerController.php`
+- `Modules/AdminModule/Resources/views/admin/ai-manager/my-issues.blade.php`
+- Page: `/admin/ai-manager/my-issues`
+
+Rules currently running: 45, listed in `config/ai_manager.php`. Local audit last found 30 open matches. Existing keys kept their original names, including `lead.no_followup` and `whatsapp.draft_stale`.
+
+Phase 2 files:
+
+- Widget: `Modules/AdminModule/Resources/views/layouts/partials/_ai-assistant-widget.blade.php`
+- JS/CSS: `public/assets/admin-module/js/admin-ai-assistant.js`, `public/assets/admin-module/css/admin-ai-assistant.css`
+- `Modules/AdminModule/Http/Controllers/Web/Admin/AdminAssistantController.php`
+- `Modules/AdminModule/Services/AdminAssistantGeminiRunner.php`
+- `Modules/AdminModule/Services/AdminAssistantSessionService.php`
+- `Modules/AdminModule/Services/Assistant/AdminAssistantAccess.php`
+- `Modules/AdminModule/Services/Assistant/AdminKnowledgeService.php`
+- `Modules/AdminModule/Services/Assistant/AdminAssistantKbService.php`
+- `Modules/AdminModule/Services/Assistant/AdminAssistantToolService.php`
+- `config/admin_assistant.php`
+- How-to guides: `resources/assistant-kb/*.md`
+- Routes under `admin/assistant/*`, gated by `ai_assistant_view`
+- Rebuild page catalog: `php artisan assistant:build-catalog`
+
+Phase 2 behavior already working locally:
+
+- Widget sits outside `<turbo-frame id="admin-main">`. Ctrl+J opens it. Badge uses `ai_manager_open_count`.
+- Employee tools: find page, record link, how-to, explain current page, my findings, next steps.
+- Team lead adds team findings and employee activity. Super-admin also gets the existing Talk With AI tools.
+- Find hides pages the employee cannot open, including Settings workspace pages that return 403.
+- Find searches every workspace the user can enter, including HR timesheets, leave, payslips, training, accounts, marketing, and settings.
+- Find keeps the main page for queries such as `all leads` and `task board`.
+- How-to and chat links use readable labels such as Create lead and All Leads.
+- Next Steps already calls `WorkflowNextStepService` for the current lead or booking.
+
+### Phase 3, done locally
+
+1. Issue banner on lead, booking, customer, and provider detail pages.
+2. **Fix** opens the record and highlights the field with `?focus=`.
+3. Snooze (1 hour or today) and dismiss with a reason.
+4. Next Steps tab lists record issues and Fix buttons on pending steps.
+
+### Phase 4, done locally
+
+1. Owner alerts wait for working hours, skip medium and low items, and respect presence plus a 10-per-hour cap. Held items go to the next digest.
+2. High issues escalate after 4 hours and critical issues after 30 minutes. With no Team Lead locally, escalation goes to super-admins. Items still open after 24 hours are marked for the super-admin digest.
+3. Employee digest at 09:30 IST and team-lead / super-admin digest at 10:00 IST. Gemini writes the summary, with a plain-text fallback. Pages: `/admin/ai-manager/digests`.
+4. WhatsApp digest is built but off until a template is configured.
+5. Commands: `php artisan ai-manager:escalate` and `php artisan ai-manager:digest --kind=employee|leaders`. Both support `--dry-run`. Digest also supports `--force` and `--user=`.
+
+The live scheduler is `bootstrap/app.php`. Phase 4 local check sent digests only to the logged-in super-admin.
+
+### Phase 5, done locally
+
+1. The rest of the rule catalog is in, for 45 rules. Fast, standard, and deep tiers run from `bootstrap/app.php`. `php artisan ai-manager:audit` supports `--tier=`, `--rule=`, and `--dry-run`.
+2. Settings page: `/admin/ai-manager/settings`, 8 tabs, change history, per-tab reset, and a dry-run button per rule. Route `admin.ai-manager.settings`. Gate `ai_manager_settings_update`.
+3. Dashboard: `/admin/ai-manager/dashboard` for super-admin or a team lead. Open counts, resolve time, gaps, 14-day trend, dismiss-reason tuning, recent runs, and tokens today.
+4. Employee score adds +2 per finding resolved within 24 hours and −3 per open critical finding.
+5. Token budget warns at 80% and pauses assistant chat at 100%. Automatic checks keep running. Failed or slow runs log to the `ai_manager` channel and alert super-admins during working hours.
+6. Write-action tools are still not built. The Actions tab only stores confirm-before-execute settings.
+
+Phase 5 local check: settings save and reset wrote history, a rules dry-run returned matches, the knowledge base has 11 guides, and My Issues showed 30 open findings. Quiet hours held new finding pushes.
+
+### Local check notes
+
+- App root: `panun-admin`. Local URL: `http://127.0.0.1:8000`.
+- Logged-in browser user used in testing: super-admin Kamran Maqbool.
+- Junior Employee used for permission checks does not have Settings access. That employee must not see Message templates, WhatsApp AI support, or Meta events in Find.
+- Local data used in earlier tests: lead 21 phone `9353294014`, booking `DEMO-0005`. Local DB had no team lead, and no customers, calls, or tasks, so those record links could only be checked as not found.
+- Phase 3 customer banner was checked with a temporary local customer, then that customer and the temporary findings were deleted.
+- `ai_assistant_view` uses `auth()->user()`. A tinker check must `auth()->login()` first.
+- Gemini thought signatures must be replayed. Empty tool args must encode as `{}`, not `[]`.
+- After page-catalog changes, run `php artisan assistant:build-catalog`.
+- Timesheet, leave, payslips, and training pages must show in Find even when the user is in Operations. Junior Employee must see Timesheet and must not see Timesheet settings.
+
+### Other files
+
+- Design plan: this file.
+- Readable proposal: `ai-manager-proposal.html` in the workspace root.
+- UI mock: `ai-manager-demo.html` in the workspace root.
+
+---
+
 ## 1. What already exists (build on it, don't duplicate)
 
 | Area | Existing piece | Path |
@@ -336,29 +451,29 @@ An AI assistant inside the admin panel that does two jobs:
 
 ## 8. Delivery phases
 
-**Phase 0 — Groundwork (1–2 days)**
+**Phase 0 — Groundwork (1–2 days)** — done locally, except the production queue switch
 - Switch production to `QUEUE_CONNECTION=database` with a supervised `queue:work` (or a cron-driven `queue:work --stop-when-empty` on Hostinger).
 - Fix `OpenWorkService::build()` so it calls `mergePendingTasks()`.
 - Add owner notification to `BookingFollowupMissedRecorder`. (This becomes a rule later, but it's a quick win now.)
 
-**Phase 1 — Audit Engine MVP (1–1.5 weeks)**
+**Phase 1 — Audit Engine MVP (1–1.5 weeks)** — done locally
 - Migrations, the `AuditRule` interface, `AiManagerAuditService`, `OwnerResolver`, the `ai-manager:audit` command and schedule.
 - `config/ai_manager.php` defaults, the `AiManagerSettings` reader and settings tables. Every rule reads its limits from settings from day one; the settings UI comes in Phase 5.
 - About 15 highest-value rules: `lead.unassigned`, `lead.no_followup_scheduled`, `lead.followup_overdue`, `lead.never_contacted`, `lead.customer_missing_fields`, `lead.booked_without_booking`, `booking.unassigned`, `booking.no_provider_near_schedule`, `booking.no_followup_scheduled`, `booking.followup_overdue`, `booking.accepted_past_schedule`, `call.awaiting_callback`, `whatsapp.human_waiting`, `whatsapp.draft_booking_stale`, `task.overdue`.
 - Inbox notifications plus a simple "My Issues" page (`/admin/ai-manager/my-issues`).
 - Feature tests per rule (factory data → expected finding → fix → auto-resolved).
 
-**Phase 2 — Floating assistant + Navigator (1 week)**
+**Phase 2 — Floating assistant + Navigator (1 week)** — done locally
 - Widget, `AdminAssistantController`, `AdminKnowledgeService`, the KB markdown seed, and the navigation/link/findings tools.
 - Role tool profiles and per-tool Gate checks, and moving access out of the settings workspace.
 
-**Phase 3 — Guided fixing (4–5 days)**
+**Phase 3 — Guided fixing (4–5 days)** — done locally
 - Record-page banners, `?focus=` field highlighting, the Next Steps tab wired to `WorkflowNextStepService`, and snooze/dismiss.
 
-**Phase 4 — Digests and escalation (4–5 days)**
+**Phase 4 — Digests and escalation (4–5 days)** — done locally
 - Daily employee and team-lead digests written by the LLM, the escalation ladder, quiet hours and rate caps, plus the optional WhatsApp template digest.
 
-**Phase 5 — Remaining rules, settings UI, dashboard (1 week)**
+**Phase 5 — Remaining rules, settings UI, dashboard (1 week)** — done locally
 - The rest of the rule catalog, the full settings page (section 7.1, all 8 tabs), the AI Manager dashboard, the employee score integration, and tuning from dismiss reasons.
 
 ---

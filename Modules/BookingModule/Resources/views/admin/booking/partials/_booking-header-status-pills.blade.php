@@ -16,7 +16,7 @@
                 $__ongoingBlockedMessage .= ' ('.$__ongoingBlockedScheduleDate.')';
             }
         @endphp
-        <div class="booking-header__status-actions" id="booking-status-overview-actions">
+        <div class="booking-header__status-actions" id="booking-status-overview-actions" data-ai-focus="booking_status">
             @include('bookingmodule::admin.booking.partials._booking-customer-non-responsive-action', ['booking' => $booking])
             @forelse ($__adminNextStatuses as $__nextSt)
                 @php
@@ -118,7 +118,7 @@
             @endif
         </div>
     @elseif($__overviewShowReopenInCard ?? false)
-        <div class="booking-header__status-actions" id="booking-status-overview-actions">
+        <div class="booking-header__status-actions" id="booking-status-overview-actions" data-ai-focus="booking_status">
             @include('bookingmodule::admin.booking.partials._booking-customer-non-responsive-action', ['booking' => $booking])
             <button type="button" class="status-pill status-pill--warning" data-bs-toggle="modal"
                 data-bs-target="#bookingReopenModal--{{ $booking->id }}">

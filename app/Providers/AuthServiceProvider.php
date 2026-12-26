@@ -511,6 +511,24 @@ class AuthServiceProvider extends ServiceProvider
 
             return $user && app(PeopleWorkspace::class)->isHr($user);
         });
+
+        Gate::define('ai_assistant_view', function () {
+            $user = auth()->user();
+
+            return $user && in_array($user->user_type, ['super-admin', 'admin-employee'], true);
+        });
+
+        Gate::define('ai_manager_settings_update', function () {
+            $user = auth()->user();
+            if (! $user) {
+                return false;
+            }
+            if ($user->user_type === 'super-admin') {
+                return true;
+            }
+
+            return $this->checkAccess('ai_manager_settings', 'can_update');
+        });
     }
 
     private function checkAccess($sectionName, $action): bool

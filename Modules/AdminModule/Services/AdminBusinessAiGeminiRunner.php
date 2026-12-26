@@ -457,16 +457,7 @@ class AdminBusinessAiGeminiRunner
                 break;
             }
 
-            $modelParts = [];
-            foreach ($turn['calls'] as $c) {
-                $modelParts[] = [
-                    'functionCall' => [
-                        'name' => $c['name'],
-                        'args' => (object) ($c['args'] ?? []),
-                    ],
-                ];
-            }
-            $contents[] = ['role' => 'model', 'parts' => $modelParts];
+            $contents[] = ['role' => 'model', 'parts' => $this->gemini->modelPartsFromTurn($turn)];
 
             $userParts = [];
             foreach ($turn['calls'] as $c) {
@@ -481,12 +472,7 @@ class AdminBusinessAiGeminiRunner
                     $this->toolExecutor->execute((string) $c['name'], $args)
                 );
                 $toolResultsBag[] = ['name' => (string) $c['name'], 'result' => $result];
-                $userParts[] = [
-                    'functionResponse' => [
-                        'name' => $c['name'],
-                        'response' => $result,
-                    ],
-                ];
+                $userParts[] = $this->gemini->functionResponsePart($c, is_array($result) ? $result : ['result' => $result]);
             }
             $contents[] = ['role' => 'user', 'parts' => $userParts];
             $hadToolResults = true;
@@ -659,10 +645,8 @@ class AdminBusinessAiGeminiRunner
                 $toolResultsBag[] = ['name' => $toolName, 'result' => $result];
             }
             $modelParts[] = [
-                'functionCall' => [
-                    'name' => $toolName,
-                    'args' => (object) $toolArgs,
-                ],
+                'name' => $toolName,
+                'args' => $toolArgs,
             ];
             $userParts[] = [
                 'functionResponse' => [
@@ -676,7 +660,7 @@ class AdminBusinessAiGeminiRunner
             return false;
         }
 
-        $contents[] = ['role' => 'model', 'parts' => $modelParts];
+        $contents[] = ['role' => 'model', 'parts' => $this->gemini->syntheticModelFunctionCalls($modelParts)];
         $contents[] = ['role' => 'user', 'parts' => $userParts];
 
         return true;
@@ -713,12 +697,10 @@ class AdminBusinessAiGeminiRunner
         $toolResultsBag[] = ['name' => $name, 'result' => $result];
         $contents[] = [
             'role' => 'model',
-            'parts' => [[
-                'functionCall' => [
-                    'name' => $name,
-                    'args' => (object) $args,
-                ],
-            ]],
+            'parts' => $this->gemini->syntheticModelFunctionCalls([[
+                'name' => $name,
+                'args' => $args,
+            ]]),
         ];
         $contents[] = [
             'role' => 'user',

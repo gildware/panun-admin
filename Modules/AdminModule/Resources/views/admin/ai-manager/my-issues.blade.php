@@ -4,6 +4,7 @@
 
 @push('css_or_js')
 <style>
+    .ai-issues-page { padding-bottom: 84px; }
     .ai-issues-page h2 { font-size: 1.25rem; margin: 0; }
     .ai-issues-page .ai-issues-lead { font-size: 12px; color: #64748b; margin: 2px 0 0; }
     .ai-issues-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 10px; }
@@ -42,6 +43,9 @@
         'call' => 'Calls',
         'provider' => 'Providers',
         'whatsapp' => 'WhatsApp',
+        'task' => 'Tasks',
+        'customer' => 'Customers',
+        'intake' => 'Intake',
     ];
     $entityLabels = [
         'lead' => 'Lead',
@@ -50,6 +54,10 @@
         'call' => 'Call',
         'provider' => 'Provider',
         'whatsapp_booking' => 'WhatsApp',
+        'whatsapp_user' => 'WhatsApp',
+        'task_ticket' => 'Task',
+        'customer' => 'Customer',
+        'web_request' => 'Request',
     ];
     $severityLabels = [
         'critical' => 'Critical',
@@ -102,6 +110,16 @@
         <div>
             <h2>My Issues</h2>
             <p class="ai-issues-lead">Each issue has a page to open and steps to fix it.</p>
+            @if(!empty($latestDigest))
+                <p class="ai-issues-lead">
+                    <a href="{{ route('admin.ai-manager.digests.show', $latestDigest->id) }}">Open latest digest</a>
+                    ·
+                    <a href="{{ route('admin.ai-manager.digests') }}">All digests</a>
+                </p>
+            @endif
+            @if($isSuper || is_team_lead())
+                <p class="ai-issues-lead"><a href="{{ route('admin.ai-manager.dashboard') }}">Open dashboard</a></p>
+            @endif
         </div>
         <div class="ai-issues-actions">
             <form method="GET" action="{{ route('admin.ai-manager.my-issues') }}" id="ai-issues-employee-form">
@@ -166,19 +184,34 @@
     </div>
 
     @forelse($findings as $finding)
+        @php
+            $findingService = app(\Modules\AdminModule\Services\AiManager\AiManagerFindingService::class);
+            $isOpen = $finding->isCurrentlyOpen();
+            $canAct = auth()->user() && $findingService->canAct(auth()->user(), $finding) && $isOpen;
+            $statusLabel = match ($finding->status) {
+                'snoozed' => $isOpen ? 'Open' : 'Snoozed',
+                'dismissed' => 'Dismissed',
+                'resolved', 'auto_resolved' => 'Resolved',
+                default => 'Open',
+            };
+        @endphp
         <div class="card ai-issue-card">
             <div class="card-body">
                 <div class="ai-issue-top">
                     <div>
                         <span class="badge {{ in_array($finding->severity, ['high', 'critical'], true) ? 'bg-danger' : 'bg-warning text-dark' }}">{{ $severityLabels[$finding->severity] ?? ucfirst($finding->severity) }}</span>
-                        @if($finding->status !== 'open')
-                            <span class="badge bg-success">Resolved</span>
+                        @if(! $isOpen)
+                            <span class="badge {{ $finding->status === 'dismissed' ? 'bg-secondary' : 'bg-success' }}">{{ $statusLabel }}</span>
                         @endif
                         <strong class="ms-1">{{ $finding->title }}</strong>
                     </div>
                     <span class="text-muted" style="font-size:12px;">
-                        @if($finding->status === 'resolved' && $finding->resolved_at)
+                        @if(in_array($finding->status, ['resolved', 'auto_resolved'], true) && $finding->resolved_at)
                             Fixed {{ $finding->resolved_at->diffForHumans() }}
+                        @elseif($finding->status === 'snoozed' && $finding->snoozed_until && ! $isOpen)
+                            Snoozed until {{ $finding->snoozed_until->timezone(config('app.timezone'))->format('d M, g:i A') }}
+                        @elseif($finding->status === 'dismissed')
+                            Dismissed{{ $finding->dismiss_reason ? ': '.$finding->dismiss_reason : '' }}
                         @else
                             Open {{ $finding->first_detected_at?->diffForHumans() }}
                         @endif
@@ -198,7 +231,26 @@
                             <li>{{ $step }}</li>
                         @endforeach
                     </ol>
-                    <a class="btn btn-sm btn-primary" href="{{ $finding->visit_url }}">{{ $finding->visit_label ?: 'Visit page' }}</a>
+                    <div class="ai-issue-actions">
+                        <a class="btn btn-sm btn-primary ai-fix-link" href="{{ $findingService->fixUrl($finding) }}" data-ai-fix="{{ $findingService->focusKey($finding) }}">Fix</a>
+                        @if($canAct)
+                            <form method="POST" action="{{ route('admin.ai-manager.findings.snooze', $finding) }}" class="ai-inline-form">
+                                @csrf
+                                <input type="hidden" name="preset" value="hour">
+                                <button type="submit" class="btn btn-sm btn-outline-secondary">Snooze 1h</button>
+                            </form>
+                            <form method="POST" action="{{ route('admin.ai-manager.findings.snooze', $finding) }}" class="ai-inline-form">
+                                @csrf
+                                <input type="hidden" name="preset" value="today">
+                                <button type="submit" class="btn btn-sm btn-outline-secondary">Snooze today</button>
+                            </form>
+                            <form method="POST" action="{{ route('admin.ai-manager.findings.dismiss', $finding) }}" class="ai-inline-form ai-dismiss-form">
+                                @csrf
+                                <input type="hidden" name="reason" value="">
+                                <button type="submit" class="btn btn-sm btn-outline-secondary">Dismiss</button>
+                            </form>
+                        @endif
+                    </div>
                 </div>
             </div>
         </div>
@@ -242,6 +294,8 @@
                 <label for="ai-issues-status">Status</label>
                 <select id="ai-issues-status" name="status" class="form-control">
                     <option value="open" @selected($filters['status'] === 'open')>Open</option>
+                    <option value="snoozed" @selected($filters['status'] === 'snoozed')>Snoozed</option>
+                    <option value="dismissed" @selected($filters['status'] === 'dismissed')>Dismissed</option>
                     <option value="resolved" @selected($filters['status'] === 'resolved')>Resolved</option>
                     <option value="all" @selected($filters['status'] === 'all')>All</option>
                 </select>

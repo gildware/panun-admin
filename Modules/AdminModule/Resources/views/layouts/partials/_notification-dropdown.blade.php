@@ -20,9 +20,10 @@
     $wrapperClass = $wrapperClass ?? 'notification update-notification pe--12';
     $toggleClass = $toggleClass ?? 'header-icon count-btn notification-icon';
     $isTopChrome = $isTopChrome ?? false;
+    $itemClass = trim(($isTopChrome ? 'dropdown top-utility-item' : $wrapperClass) . ' ' . ($itemClass ?? ''));
 @endphp
 
-<div class="{{ $isTopChrome ? 'dropdown top-utility-item' : $wrapperClass }}">
+<div class="{{ $itemClass }}">
     @if($isTopChrome)
         <button type="button"
                 class="top-utility-action-btn top-utility-action-btn--inline-count position-relative {{ $toggleClass }}"

@@ -14,7 +14,7 @@
     $currentHeaderPresence = $headerPresenceService->resolveDisplayStatus(auth()->user());
 @endphp
 
-<div class="top-chrome">
+<div class="top-chrome top-utility-compact">
     @if(is_impersonating())
         @php
             $impersonatorUser = impersonator();
@@ -77,7 +77,7 @@
             @include('adminmodule::layouts.partials._workspace-switcher')
         </div>
         <div class="top-utility-scroll">
-            <div class="dropdown top-utility-item top-utility-presence">
+            <div class="dropdown top-utility-item top-utility-presence top-utility-phone-overflow">
                 <button type="button"
                         id="staff-header-status-pill"
                         class="staff-header-status-pill staff-header-status-pill--utility {{ $headerPresenceService->statusPillClass($currentHeaderPresence) }} dropdown-toggle border-0 rounded align-items-center d-inline-flex gap-1"
@@ -127,7 +127,7 @@
 
             @if(admin_workspace() === 'operations')
             <a href="{{ route('admin.chat.staff') }}"
-               class="top-utility-action-btn top-utility-action-btn--inline-count position-relative"
+               class="top-utility-action-btn top-utility-action-btn--inline-count position-relative top-utility-phone-overflow"
                @if(admin_uses_partial_nav()) data-turbo-frame="admin-main" data-turbo-action="advance" @endif
                title="{{ translate('Staff_Conversation') }}"
                aria-label="{{ translate('Staff_Conversation') }}">
@@ -137,7 +137,7 @@
             </a>
 
             <a href="{{ route('admin.chat.support', ['filter' => 'all']) }}"
-               class="top-utility-action-btn top-utility-action-btn--inline-count position-relative"
+               class="top-utility-action-btn top-utility-action-btn--inline-count position-relative top-utility-phone-overflow"
                @if(admin_uses_partial_nav()) data-turbo-frame="admin-main" data-turbo-action="advance" @endif
                title="{{ translate('Support_Messages') }}"
                aria-label="{{ translate('Support_Messages') }}">
@@ -148,7 +148,7 @@
 
             @can('whatsapp_chat_view')
                 <a href="{{ route('admin.whatsapp.conversations.index', ['channel' => 'whatsapp', 'tab' => 'chats']) }}"
-                   class="top-utility-action-btn top-utility-action-btn--inline-count position-relative"
+                   class="top-utility-action-btn top-utility-action-btn--inline-count position-relative top-utility-phone-overflow"
                    @if(admin_uses_partial_nav()) data-turbo-frame="admin-main" data-turbo-action="advance" @endif
                    title="{{ translate('WhatsApp') }}"
                    aria-label="{{ translate('WhatsApp') }}">
@@ -167,6 +167,7 @@
             @include('adminmodule::layouts.partials._notification-dropdown', [
                 'category' => \Modules\AdminModule\Entities\UserNotification::CATEGORY_EXTERNAL,
                 'isTopChrome' => true,
+                'itemClass' => 'top-utility-phone-overflow top-utility-external-item',
             ])
             @endif
 
@@ -174,6 +175,109 @@
                 'category' => \Modules\AdminModule\Entities\UserNotification::CATEGORY_INTERNAL,
                 'isTopChrome' => true,
             ])
+
+            <div class="top-utility-item top-utility-more">
+                <button type="button"
+                        id="top-utility-more-toggle"
+                        class="top-utility-action-btn top-utility-more-btn"
+                        aria-expanded="false"
+                        aria-controls="top-utility-more-panel"
+                        title="{{ translate('More') }}"
+                        aria-label="{{ translate('More') }}">
+                    <span class="material-symbols-outlined">more_horiz</span>
+                    <span class="count" id="top-utility-more-count" style="display:none;"></span>
+                </button>
+                <div class="top-utility-more-panel" id="top-utility-more-panel" hidden>
+                    <div class="top-utility-more-section">
+                        <div class="top-utility-more-heading">{{ translate('Your_Status') }}</div>
+                        <div class="top-utility-more-status">
+                            <button type="button" class="staff-presence-btn {{ $currentHeaderPresence === 'online' ? 'active' : '' }}" data-status="online">{{ translate('Online') }}</button>
+                            <button type="button" class="staff-presence-btn {{ $currentHeaderPresence === 'away' ? 'active' : '' }}" data-status="away">{{ translate('Busy') }}</button>
+                            <button type="button" class="staff-presence-btn {{ $currentHeaderPresence === 'on_break' ? 'active' : '' }}" data-status="on_break">{{ translate('On_Break') }}</button>
+                        </div>
+                    </div>
+                    @if(admin_workspace() === 'operations')
+                    <div class="top-utility-more-section">
+                        <div class="top-utility-more-heading">{{ translate('Messages') }}</div>
+                        @can('whatsapp_chat_view')
+                        <a href="{{ route('admin.whatsapp.conversations.index', ['channel' => 'whatsapp', 'tab' => 'chats']) }}"
+                           class="top-utility-more-item"
+                           @if(admin_uses_partial_nav()) data-turbo-frame="admin-main" data-turbo-action="advance" @endif>
+                            <span class="wa-header-whatsapp-icon" style="color:#25D366;" aria-hidden="true">
+                                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.435 9.884-9.881 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413z"/></svg>
+                            </span>
+                            <span class="top-utility-more-label">{{ translate('WhatsApp') }}</span>
+                            <span class="count js-more-badge" data-source="whatsapp_unread_count"></span>
+                        </a>
+                        @endcan
+                        <a href="{{ route('admin.chat.staff') }}"
+                           class="top-utility-more-item"
+                           @if(admin_uses_partial_nav()) data-turbo-frame="admin-main" data-turbo-action="advance" @endif>
+                            <span class="material-symbols-outlined">chat</span>
+                            <span class="top-utility-more-label">{{ translate('Staff_Conversation') }}</span>
+                            <span class="count js-more-badge" data-source="staff_message_count"></span>
+                        </a>
+                        <a href="{{ route('admin.chat.support', ['filter' => 'all']) }}"
+                           class="top-utility-more-item"
+                           @if(admin_uses_partial_nav()) data-turbo-frame="admin-main" data-turbo-action="advance" @endif>
+                            <span class="material-symbols-outlined">support_agent</span>
+                            <span class="top-utility-more-label">{{ translate('Support_Messages') }}</span>
+                            <span class="count js-more-badge" data-source="support_message_count"></span>
+                        </a>
+                    </div>
+                    @endif
+                    <div class="top-utility-more-section">
+                        <div class="top-utility-more-heading">{{ translate('Admin') }}</div>
+                        @if(can_impersonate_employees() && ($impersonatableEmployees ?? collect())->isNotEmpty())
+                        <button type="button" class="top-utility-more-item" data-more-expand="top-utility-more-view-as" aria-expanded="false">
+                            <span class="material-symbols-outlined">visibility</span>
+                            <span class="top-utility-more-label">{{ translate('View_as') }}</span>
+                        </button>
+                        <div class="top-utility-more-view-as" id="top-utility-more-view-as" hidden>
+                            <input type="search"
+                                   class="form-control form-control-sm js-view-as-employee-search"
+                                   placeholder="{{ translate('search_here') }}"
+                                   autocomplete="off">
+                            <div class="view-as-employee-list">
+                                @foreach(($impersonatableEmployees ?? collect()) as $employee)
+                                    @php
+                                        $employeeName = trim($employee->first_name.' '.$employee->last_name);
+                                        $employeeRole = $employee->roles->first()?->role_name ?? '';
+                                        $searchText = strtolower($employeeName.' '.$employee->email.' '.$employeeRole);
+                                    @endphp
+                                    <a href="{{ route('admin.employee.impersonate', $employee->id) }}"
+                                       class="top-utility-more-item js-view-as-employee-item"
+                                       data-search="{{ $searchText }}"
+                                       data-turbo="false">
+                                        <span class="top-utility-more-label">{{ $employeeName }}</span>
+                                    </a>
+                                @endforeach
+                                <div class="js-view-as-employee-empty px-2 py-2 small text-muted d-none">
+                                    {{ translate('no_data_available') }}
+                                </div>
+                            </div>
+                        </div>
+                        @endif
+                        @if(\Modules\AdminModule\Entities\UserNotification::typesForWorkspace(admin_workspace(), \Modules\AdminModule\Entities\UserNotification::CATEGORY_EXTERNAL) !== [])
+                        <a href="{{ route('admin.notifications.index', ['category' => \Modules\AdminModule\Entities\UserNotification::CATEGORY_EXTERNAL]) }}"
+                           class="top-utility-more-item"
+                           @if(admin_uses_partial_nav()) data-turbo-frame="admin-main" data-turbo-action="advance" @endif>
+                            <span class="material-symbols-outlined">public</span>
+                            <span class="top-utility-more-label">{{ translate('External_Notifications') }}</span>
+                            <span class="count js-more-badge" data-source="notification_external_count"></span>
+                        </a>
+                        @endif
+                        <button type="button" class="top-utility-more-item" data-more-click="#top-chrome-mode-toggle">
+                            <span class="material-icons">push_pin</span>
+                            <span class="top-utility-more-label" id="top-utility-more-pin-label">{{ translate('Unpin_header') }}</span>
+                        </button>
+                        <button type="button" class="top-utility-more-item" data-more-click="#top-chrome-visibility-toggle">
+                            <span class="material-icons">menu_open</span>
+                            <span class="top-utility-more-label">{{ translate('Hide_header') }}</span>
+                        </button>
+                    </div>
+                </div>
+            </div>
 
             <div class="dropdown top-utility-user-wrap">
                 <button type="button"
@@ -189,6 +293,7 @@
                              onerror="this.onerror=null;this.src=this.dataset.fallback||'{{ $profilePlaceholder }}'"
                              class="js-nav-img-fallback"
                              alt="{{ translate('profile_image') }}">
+                        <span class="top-utility-profile-status" data-presence-status="{{ $currentHeaderPresence }}" aria-hidden="true"></span>
                     </span>
                     <span class="top-utility-profile-name d-none d-md-inline">{{ Str::limit($profileName, 20) }}</span>
                 </button>
@@ -204,6 +309,14 @@
                         <div class="media-body">
                             <h5 class="card-title mb-0">{{ Str::limit(auth()->user()?->first_name, 20) }}</h5>
                             <span class="card-text">{{ Str::limit(auth()->user()?->email, 20) }}</span>
+                        </div>
+                    </div>
+                    <div class="px-3 py-2 d-md-none">
+                        <div class="small text-muted mb-2">{{ translate('Your_Status') }}</div>
+                        <div class="top-utility-more-status">
+                            <button type="button" class="staff-presence-btn {{ $currentHeaderPresence === 'online' ? 'active' : '' }}" data-status="online">{{ translate('Online') }}</button>
+                            <button type="button" class="staff-presence-btn {{ $currentHeaderPresence === 'away' ? 'active' : '' }}" data-status="away">{{ translate('Busy') }}</button>
+                            <button type="button" class="staff-presence-btn {{ $currentHeaderPresence === 'on_break' ? 'active' : '' }}" data-status="on_break">{{ translate('On_Break') }}</button>
                         </div>
                     </div>
                     <a class="dropdown-item admin-logout" data-turbo="false">

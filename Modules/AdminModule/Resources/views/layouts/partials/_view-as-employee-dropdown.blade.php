@@ -3,8 +3,9 @@
 @endphp
 
 @if(can_impersonate_employees() && $impersonatableEmployees->isNotEmpty())
-    <div class="dropdown top-utility-item">
+    <div class="dropdown top-utility-item top-utility-phone-overflow">
         <button type="button"
+                id="top-utility-view-as-toggle"
                 class="top-utility-action-btn dropdown-toggle border-0"
                 data-bs-toggle="dropdown"
                 data-bs-offset="0,6"
@@ -70,7 +71,7 @@
                             return;
                         }
 
-                        const menu = input.closest('.view-as-employee-menu');
+                        const menu = input.closest('.view-as-employee-menu, .top-utility-more-view-as');
                         if (!menu) {
                             return;
                         }

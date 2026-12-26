@@ -11,7 +11,7 @@
                 'href' => route('admin.provider.onboarding_request', ['status' => 'onboarding']),
                 'label' => translate('Onboarding_Request'),
                 'active' => request()->is('admin/provider/onboarding*'),
-                'count' => $pending_providers + $denied_providers,
+                'count' => $pending_providers,
             ])
             @include('adminmodule::layouts.partials.top-nav._link', [
                 'href' => route('admin.provider.showcase_approval', ['status' => 'pending']),

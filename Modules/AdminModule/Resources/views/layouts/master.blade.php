@@ -50,6 +50,7 @@
     <link rel="stylesheet" href="{{asset('assets/admin-module')}}/css/style.css?v={{$adminAssetVersion}}"/>
     <link rel="stylesheet" href="{{ asset('assets/chatting-module/css/staff-chat-entity-badges.css') }}?v={{ @filemtime(public_path('assets/chatting-module/css/staff-chat-entity-badges.css')) ?: time() }}"/>
     <link rel="stylesheet" href="{{asset('assets/admin-module')}}/css/dev.css?v={{$adminAssetVersion}}"/>
+    <link rel="stylesheet" href="{{ asset('assets/admin-module/css/admin-ai-manager.css') }}?v={{ @filemtime(public_path('assets/admin-module/css/admin-ai-manager.css')) ?: time() }}"/>
     @if($adminUsesTopNav)
         <link rel="stylesheet" href="{{asset('assets/admin-module')}}/css/top-nav.css?v={{$adminAssetVersion}}"/>
         @include('adminmodule::layouts.partials._top-chrome-critical')
@@ -502,6 +503,9 @@
         if (!data) {
             return;
         }
+        if (window.aiAssistSetCount && typeof data.ai_manager_open_count !== 'undefined') {
+            window.aiAssistSetCount(data.ai_manager_open_count);
+        }
         var staffCountEl = document.getElementById("staff_message_count");
         if (staffCountEl) {
             var staffMsgCount = parseInt(data.staff_unread_messages, 10);
@@ -646,6 +650,9 @@
         }
         document.querySelectorAll('.staff-presence-btn').forEach(function (btn) {
             btn.classList.toggle('active', btn.getAttribute('data-status') === data.presence_status);
+        });
+        document.querySelectorAll('.top-utility-profile-status').forEach(function (dot) {
+            dot.setAttribute('data-presence-status', data.presence_status || '');
         });
     };
 
@@ -833,6 +840,9 @@
 @endunless
 
 @include('whatsappmodule::admin.booking-whatsapp-send-prompt')
+
+<script src="{{ asset('assets/admin-module/js/admin-ai-manager.js') }}?v={{ @filemtime(public_path('assets/admin-module/js/admin-ai-manager.js')) ?: time() }}"></script>
+@include('adminmodule::layouts.partials._ai-assistant-widget')
 
 </body>
 

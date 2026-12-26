@@ -92,3 +92,4 @@
 </div>
 
 @include('providermanagement::admin.provider.partials._suspension-alert', ['provider' => $provider])
+@include('adminmodule::admin.ai-manager._record-banner')
