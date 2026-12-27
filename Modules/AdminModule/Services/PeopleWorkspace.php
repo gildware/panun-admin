@@ -19,6 +19,8 @@ use Modules\AdminModule\Entities\PeopleLeaveRequest;
 use Modules\AdminModule\Entities\PeopleLeaveType;
 use Modules\AdminModule\Entities\PeoplePayslip;
 use Modules\AdminModule\Entities\PeopleProfile;
+use Modules\AdminModule\Entities\PeopleShiftOverride;
+use Modules\AdminModule\Entities\PeopleShiftWeeklySchedule;
 use Modules\AdminModule\Entities\PeopleTimesheet;
 use Modules\AdminModule\Entities\PeopleTimesheetSetting;
 use Modules\AdminModule\Entities\PeopleTimesheetTask;
@@ -39,6 +41,12 @@ class PeopleWorkspace
 
     /** @var array<string, array<string, true>> */
     private array $markedWeekOffDates = [];
+
+    /** @var array<string, array<string, array{is_off: bool, minutes: int}>> */
+    private array $rosterWeeklySchedules = [];
+
+    /** @var array<string, array<string, array{is_off: bool, minutes: int, note: ?string}>> */
+    private array $rosterShiftOverrides = [];
 
     public const DOCUMENT_TITLES = [
         'Aadhaar',
@@ -469,11 +477,11 @@ class PeopleWorkspace
                 && (bool) ($saved[$key]['half'] ?? false)
                 && ! ($saved[$key]['locked'] ?? false)
                 && $this->timesheetDayIsOpen($date, $today)
-                && ! $this->dayMeetsMinimum($saved[$key], $user);
+                && ! $this->dayMeetsMinimum($saved[$key], $user, $date);
 
             return $halfStillOpen;
         }
-        if (isset($holidays[$key])) {
+        if (isset($holidays[$key]) && ! $this->isRosterWorkingOverride($date, $user)) {
             return false;
         }
         if ($this->isWeekOff($date, $user)) {
@@ -516,15 +524,43 @@ class PeopleWorkspace
     /**
      * Hours a working day must reach before this employee can submit it.
      * A configured 0 uses the standard day: 8 full time, 4 part time.
+     * When a date is provided and the employee has a shorter rostered shift
+     * (e.g. a 5h Saturday shift or custom date override) without an explicit
+     * per-employee min_hours_override, the required minimum adapts to that shift.
      */
-    public function requiredDayHours(?User $user = null): float
+    public function requiredDayHours(?User $user = null, ?CarbonInterface $date = null): float
     {
         $configured = $this->minTimesheetHours($user);
-        if ($configured > 0) {
-            return $configured;
+        $base = $configured > 0
+            ? $configured
+            : ($this->isPartTime($user) ? 4.0 : 8.0);
+
+        if ($user !== null && $date !== null && ! $this->hasExplicitMinHoursOverride($user)) {
+            $rosterMinutes = $this->rosterScheduledMinutesForDate($user, $date);
+            if ($rosterMinutes !== null && $rosterMinutes > 0) {
+                $rosterHours = round($rosterMinutes / 60, 1);
+                if ($rosterHours < $base) {
+                    return $rosterHours;
+                }
+            }
         }
 
-        return $this->isPartTime($user) ? 4.0 : 8.0;
+        return $base;
+    }
+
+    private function hasExplicitMinHoursOverride(User $user): bool
+    {
+        $profile = $user->relationLoaded('peopleProfile')
+            ? $user->peopleProfile
+            : PeopleProfile::query()->where('user_id', $user->id)->first();
+        if (! $profile) {
+            return false;
+        }
+        $attributes = $profile->getAttributes();
+
+        return array_key_exists('min_hours_override', $attributes)
+            && $attributes['min_hours_override'] !== null
+            && $attributes['min_hours_override'] !== '';
     }
 
     public function timesheetRowIsOvertime(array $row): bool
@@ -553,15 +589,15 @@ class PeopleWorkspace
         return round($total, 2);
     }
 
-    public function dayMeetsMinimum(array $entry, ?User $user = null): bool
+    public function dayMeetsMinimum(array $entry, ?User $user = null, ?CarbonInterface $date = null): bool
     {
-        return $this->timesheetEntryHours($entry) + 0.001 >= $this->requiredDayHours($user);
+        return $this->timesheetEntryHours($entry) + 0.001 >= $this->requiredDayHours($user, $date);
     }
 
-    /** Calendar day used for timesheet open / pending rules. */
+    /** Calendar day used for timesheet open / pending rules (IST, matching Shift Roster & Tracking). */
     public function timesheetToday(): Carbon
     {
-        return now()->startOfDay();
+        return now(EmployeeShiftService::TIMEZONE)->startOfDay();
     }
 
     /**
@@ -799,6 +835,18 @@ class PeopleWorkspace
     public function weekOffDays(?User $user = null): array
     {
         if ($user) {
+            $weekly = $this->rosterWeeklyScheduleFor($user);
+            if ($weekly !== []) {
+                $off = [];
+                foreach (self::DAY_KEYS as $key) {
+                    if (! empty($weekly[$key]['is_off'])) {
+                        $off[] = $key;
+                    }
+                }
+
+                return $off;
+            }
+
             $profile = $user->relationLoaded('peopleProfile')
                 ? $user->peopleProfile
                 : PeopleProfile::query()->where('user_id', $user->id)->first();
@@ -809,6 +857,190 @@ class PeopleWorkspace
         }
 
         return $this->companyWeekOff();
+    }
+
+    /**
+     * Per-weekday recurring shift rows from `people_shift_weekly_schedules` for one user.
+     *
+     * @return array<string, array{is_off: bool, minutes: int}>
+     */
+    public function rosterWeeklyScheduleFor(User $user): array
+    {
+        $id = (string) $user->id;
+        if (array_key_exists($id, $this->rosterWeeklySchedules)) {
+            return $this->rosterWeeklySchedules[$id];
+        }
+
+        $map = [];
+        if (Schema::hasTable('people_shift_weekly_schedules')) {
+            $rows = PeopleShiftWeeklySchedule::query()
+                ->where('user_id', $id)
+                ->get(['day_of_week', 'is_off', 'shift_slots']);
+            foreach ($rows as $row) {
+                $dk = strtolower((string) $row->day_of_week);
+                if (! in_array($dk, self::DAY_KEYS, true)) {
+                    continue;
+                }
+                $isOff = (bool) $row->is_off;
+                $slots = $isOff ? [] : EmployeeShiftService::normalizeSlots($row->shift_slots);
+                $map[$dk] = [
+                    'is_off' => $isOff,
+                    'minutes' => $isOff ? 0 : EmployeeShiftService::slotsTotalMinutes($slots),
+                ];
+            }
+        }
+
+        return $this->rosterWeeklySchedules[$id] = $map;
+    }
+
+    /**
+     * Date-specific shift override from `people_shift_overrides` for one user on one date.
+     *
+     * @return ?array{is_off: bool, minutes: int, note: ?string}
+     */
+    public function rosterOverrideForDate(User $user, CarbonInterface $date): ?array
+    {
+        $id = (string) $user->id;
+        if (! array_key_exists($id, $this->rosterShiftOverrides)) {
+            $map = [];
+            if (Schema::hasTable('people_shift_overrides')) {
+                $rows = PeopleShiftOverride::query()
+                    ->where('user_id', $id)
+                    ->get(['shift_date', 'is_off', 'start_time', 'end_time', 'shift_slots', 'note']);
+                foreach ($rows as $row) {
+                    if (! $row->shift_date) {
+                        continue;
+                    }
+                    $isOff = (bool) $row->is_off;
+                    $slots = $isOff ? [] : $row->resolvedSlots();
+                    $map[$row->shift_date->toDateString()] = [
+                        'is_off' => $isOff,
+                        'minutes' => $isOff ? 0 : EmployeeShiftService::slotsTotalMinutes($slots),
+                        'note' => $row->note ? (string) $row->note : null,
+                    ];
+                }
+            }
+            $this->rosterShiftOverrides[$id] = $map;
+        }
+
+        return $this->rosterShiftOverrides[$id][$date->toDateString()] ?? null;
+    }
+
+    /**
+     * Scheduled shift duration (minutes) for a specific date from Shift Roster
+     * (date override first, then recurring weekly schedule). Returns null if no roster entry exists.
+     */
+    public function rosterScheduledMinutesForDate(User $user, CarbonInterface $date): ?int
+    {
+        $override = $this->rosterOverrideForDate($user, $date);
+        if ($override !== null) {
+            return $override['is_off'] ? 0 : ($override['minutes'] > 0 ? $override['minutes'] : null);
+        }
+
+        $weekly = $this->rosterWeeklyScheduleFor($user);
+        $dayKey = self::DAY_KEYS[$date->dayOfWeekIso - 1] ?? '';
+        if (isset($weekly[$dayKey])) {
+            return $weekly[$dayKey]['is_off'] ? 0 : ($weekly[$dayKey]['minutes'] > 0 ? $weekly[$dayKey]['minutes'] : null);
+        }
+
+        return null;
+    }
+
+    /**
+     * Whether Shift Roster marks this date as an off-day (respects date overrides first,
+     * so a working shift override on a recurring week-off returns false, and a day-off
+     * override on a normal working day returns true).
+     */
+    public function isRosterOffDay(CarbonInterface $date, ?User $user = null): bool
+    {
+        if ($user !== null) {
+            $override = $this->rosterOverrideForDate($user, $date);
+            if ($override !== null) {
+                return (bool) $override['is_off'];
+            }
+        }
+
+        return $this->isRecurringWeekOff($date, $user);
+    }
+
+    /**
+     * Whether Shift Roster has an explicit working date-override on this date
+     * (which takes precedence over a holiday or recurring week-off).
+     */
+    public function isRosterWorkingOverride(CarbonInterface $date, ?User $user = null): bool
+    {
+        if ($user === null) {
+            return false;
+        }
+        $override = $this->rosterOverrideForDate($user, $date);
+
+        return $override !== null && ! $override['is_off'];
+    }
+
+    public function forgetShiftCache(?User $user = null): void
+    {
+        if ($user === null) {
+            $this->rosterWeeklySchedules = [];
+            $this->rosterShiftOverrides = [];
+
+            return;
+        }
+        $id = (string) $user->id;
+        unset($this->rosterWeeklySchedules[$id], $this->rosterShiftOverrides[$id]);
+    }
+
+    /**
+     * Exact working days per year for a specific employee in [$from, $to], honoring
+     * Shift Roster weekly schedules, date-specific shift overrides, and holidays.
+     *
+     * @param  array<int, string>  $holidayDates
+     * @return array<int, float>
+     */
+    public function daysByYearForUser(User $user, CarbonInterface $from, CarbonInterface $to, array $holidayDates): array
+    {
+        $holidays = array_flip($holidayDates);
+        $cursor = Carbon::parse($from->toDateString())->startOfDay();
+        $end = Carbon::parse($to->toDateString())->startOfDay();
+        $split = [];
+
+        while ($cursor->lte($end)) {
+            $key = $cursor->toDateString();
+            $workingOverride = $this->isRosterWorkingOverride($cursor, $user);
+            if ($workingOverride || (! isset($holidays[$key]) && ! $this->isWeekOff($cursor, $user))) {
+                $year = (int) $cursor->year;
+                $split[$year] = ($split[$year] ?? 0.0) + 1.0;
+            }
+            $cursor->addDay();
+        }
+
+        return $split;
+    }
+
+    /**
+     * Exact working days for a specific employee in [$from, $to], honoring Shift Roster
+     * weekly schedules, date-specific shift overrides, holidays, and timesheet-marked week offs.
+     *
+     * @param  array<int, string>  $holidayDates
+     */
+    public function workingDaysForUser(User $user, CarbonInterface $from, CarbonInterface $to, array $holidayDates): int
+    {
+        $holidays = array_flip($holidayDates);
+        $cursor = Carbon::parse($from->toDateString())->startOfDay();
+        $end = Carbon::parse($to->toDateString())->startOfDay();
+        $count = 0;
+
+        while ($cursor->lte($end)) {
+            $key = $cursor->toDateString();
+            $workingOverride = $this->isRosterWorkingOverride($cursor, $user);
+            if ($workingOverride) {
+                $count++;
+            } elseif (! isset($holidays[$key]) && ! $this->isWeekOff($cursor, $user)) {
+                $count++;
+            }
+            $cursor->addDay();
+        }
+
+        return $count;
     }
 
     /**
@@ -875,6 +1107,13 @@ class PeopleWorkspace
 
     public function isWeekOff(CarbonInterface $date, ?User $user = null): bool
     {
+        if ($user !== null) {
+            $override = $this->rosterOverrideForDate($user, $date);
+            if ($override !== null) {
+                return (bool) $override['is_off'];
+            }
+        }
+
         if ($this->isRecurringWeekOff($date, $user)) {
             return true;
         }
@@ -1031,7 +1270,7 @@ class PeopleWorkspace
 
     public function currentWeekStart(): Carbon
     {
-        return now()->startOfWeek(Carbon::MONDAY);
+        return $this->timesheetToday()->startOfWeek(Carbon::MONDAY);
     }
 
     public function timesheetForWeek(User $user, CarbonInterface $weekStart): PeopleTimesheet
@@ -1195,7 +1434,7 @@ class PeopleWorkspace
         }
 
         $leaveType = PeopleLeaveType::query()->where('code', $type)->first();
-        $today = now()->toDateString();
+        $today = $this->timesheetToday()->toDateString();
         if ($leaveType && ! $leaveType->allows_future && ($from->toDateString() > $today || $to->toDateString() > $today)) {
             throw new \InvalidArgumentException($leaveType->name.' cannot be applied for a future date.');
         }
@@ -1205,7 +1444,7 @@ class PeopleWorkspace
             $hours = $this->partialLeaveHours($user, $leaveHours);
             $split = [(int) Carbon::parse($from->toDateString())->year => $this->leavePortion($user, $hours)];
         } else {
-            $split = self::daysByYear($from, $to, $this->holidayDates($from, $to), $this->weekOffDays($user));
+            $split = $this->daysByYearForUser($user, $from, $to, $this->holidayDates($from, $to));
         }
         $days = round(array_sum($split), 1);
         if ($days <= 0) {
@@ -1413,7 +1652,8 @@ class PeopleWorkspace
         $dates = [];
         while ($cursor->lte($end)) {
             $key = $cursor->toDateString();
-            if (! $this->isWeekOff($cursor, $person) && ! isset($holidays[$key])) {
+            $workingOverride = $person !== null && $this->isRosterWorkingOverride($cursor, $person);
+            if ($workingOverride || (! $this->isWeekOff($cursor, $person) && ! isset($holidays[$key]))) {
                 $dates[] = $cursor->copy();
             }
             $cursor->addDay();
@@ -1495,14 +1735,14 @@ class PeopleWorkspace
         for ($i = 0; $i < 7; $i++) {
             $day = $start->copy()->addDays($i);
             $entry = $entries[$day->toDateString()] ?? null;
-            if ($this->isBeforeTimesheetStart($day, $user) || $this->isWeekOff($day, $user) || isset($holidays[$day->toDateString()]) || (is_array($entry) && ($entry['status'] ?? null) === 'week_off')) {
+            if ($this->isBeforeTimesheetStart($day, $user) || $this->isWeekOff($day, $user) || (isset($holidays[$day->toDateString()]) && ! $this->isRosterWorkingOverride($day, $user)) || (is_array($entry) && ($entry['status'] ?? null) === 'week_off')) {
                 continue;
             }
             $required++;
             if (! $this->timesheetDayIsOpen($day)) {
                 return false;
             }
-            if (! $this->timesheetDayFilled($entry) || ! $this->dayMeetsMinimum($entry, $user)) {
+            if (! $this->timesheetDayFilled($entry) || ! $this->dayMeetsMinimum($entry, $user, $day)) {
                 return false;
             }
         }
@@ -1928,7 +2168,7 @@ class PeopleWorkspace
         $month = Carbon::parse($period.'-01');
         $start = $month->copy()->startOfMonth();
         $end = $start->copy()->endOfMonth();
-        $today = now()->startOfDay();
+        $today = $this->timesheetToday();
         $companyStartsOn = $this->timesheetStartsOn();
         $companyOff = array_flip($this->weekOffDays());
         $letters = [1 => 'Mo', 2 => 'Tu', 3 => 'We', 4 => 'Th', 5 => 'Fr', 6 => 'Sa', 7 => 'Su'];
@@ -2033,6 +2273,59 @@ class PeopleWorkspace
             }
         }
 
+        // Batch prefetch Shift Roster weekly schedules & date overrides (zero N+1)
+        if ($userIds !== []) {
+            foreach ($userIds as $uid) {
+                $this->rosterWeeklySchedules[$uid] = [];
+                $this->rosterShiftOverrides[$uid] = [];
+            }
+            if (Schema::hasTable('people_shift_weekly_schedules')) {
+                $weeklyRows = PeopleShiftWeeklySchedule::query()
+                    ->whereIn('user_id', $userIds)
+                    ->get(['user_id', 'day_of_week', 'is_off', 'shift_slots']);
+                foreach ($weeklyRows as $wr) {
+                    $dk = strtolower((string) $wr->day_of_week);
+                    if (! in_array($dk, self::DAY_KEYS, true)) {
+                        continue;
+                    }
+                    $isOff = (bool) $wr->is_off;
+                    $slots = $isOff ? [] : EmployeeShiftService::normalizeSlots($wr->shift_slots);
+                    $this->rosterWeeklySchedules[(string) $wr->user_id][$dk] = [
+                        'is_off' => $isOff,
+                        'minutes' => $isOff ? 0 : EmployeeShiftService::slotsTotalMinutes($slots),
+                    ];
+                }
+            }
+            if (Schema::hasTable('people_shift_overrides')) {
+                $overrideRows = PeopleShiftOverride::query()
+                    ->whereIn('user_id', $userIds)
+                    ->whereDate('shift_date', '>=', $start->toDateString())
+                    ->whereDate('shift_date', '<=', $end->toDateString())
+                    ->get(['user_id', 'shift_date', 'is_off', 'start_time', 'end_time', 'shift_slots', 'note']);
+                foreach ($overrideRows as $ov) {
+                    if (! $ov->shift_date) {
+                        continue;
+                    }
+                    $isOff = (bool) $ov->is_off;
+                    $slots = $isOff ? [] : $ov->resolvedSlots();
+                    $this->rosterShiftOverrides[(string) $ov->user_id][$ov->shift_date->toDateString()] = [
+                        'is_off' => $isOff,
+                        'minutes' => $isOff ? 0 : EmployeeShiftService::slotsTotalMinutes($slots),
+                        'note' => $ov->note ? (string) $ov->note : null,
+                    ];
+                }
+            }
+        }
+
+        $trackingByUser = [];
+        if ($userIds !== []) {
+            try {
+                $trackingByUser = app(StaffPresenceService::class)->dailyTrackingSummaries($userIds, $start, $end);
+            } catch (\Throwable) {
+                $trackingByUser = [];
+            }
+        }
+
         $rows = [];
         foreach ($staff as $user) {
             $profile = $profiles->get($user->id);
@@ -2043,10 +2336,10 @@ class PeopleWorkspace
                 continue;
             }
             $joinedLabel = $joined ? Carbon::parse($joined)->format('j M Y') : '';
-            $weekOff = array_flip($this->weekOffDays($user));
             $userEntries = $entriesByUser[(string) $user->id] ?? [];
             $userLeave = $leaveByUser[(string) $user->id] ?? [];
             $userHands = $handsByUser[(string) $user->id] ?? [];
+            $userTracking = $trackingByUser[(string) $user->id] ?? [];
             $skipsTimesheet = ! $this->requiresTimesheet($user);
             $startsOn = $this->timesheetStartsOnFor($user) ?? $companyStartsOn;
             $dayHours = $this->requiredDayHours($user);
@@ -2056,7 +2349,11 @@ class PeopleWorkspace
             $hours = ['work' => 0.0, 'overtime' => 0.0, 'leave' => 0.0, 'logged' => 0.0, 'supposed' => 0.0];
             foreach ($days as $day) {
                 $when = Carbon::parse($day['date']);
-                $dayKey = self::DAY_KEYS[$when->dayOfWeekIso - 1] ?? '';
+                $workingOverride = $this->isRosterWorkingOverride($when, $user);
+                $isOffDay = $this->isRosterOffDay($when, $user);
+                $holidayNameForDay = $workingOverride ? null : ($holidayNames[$day['date']] ?? null);
+                $dayRequired = $this->requiredDayHours($user, $when);
+                $trackingCell = $userTracking[$day['date']] ?? null;
                 $cell = $this->attendanceDay(
                     $when,
                     $today,
@@ -2064,14 +2361,15 @@ class PeopleWorkspace
                     $joined,
                     $joinedLabel,
                     $left,
-                    isset($weekOff[$dayKey]),
-                    $holidayNames[$day['date']] ?? null,
+                    $isOffDay,
+                    $holidayNameForDay,
                     $userEntries[$day['date']] ?? null,
                     $userLeave[$day['date']] ?? null,
                     $userHands[$day['date']] ?? null,
                     $skipsTimesheet,
-                    $dayHours,
+                    $dayRequired,
                     $halfHours,
+                    $trackingCell,
                 );
                 $cells[] = $cell;
                 if (isset($counts[$cell['kind']])) {
@@ -2081,7 +2379,7 @@ class PeopleWorkspace
                 $hours['overtime'] += (float) ($cell['overtime'] ?? 0);
                 $hours['leave'] += (float) ($cell['leave'] ?? 0);
                 if (! empty($cell['counts_toward_supposed'])) {
-                    $hours['supposed'] += $dayHours;
+                    $hours['supposed'] += $dayRequired;
                 }
             }
             $hours['work'] = round($hours['work'], 2);
@@ -2094,6 +2392,7 @@ class PeopleWorkspace
                 'name' => $this->displayName($user),
                 'code' => trim((string) ($profile->employee_code ?? '')),
                 'joined' => ($joined && $joined > $start->toDateString()) ? $joinedLabel : '',
+                'requires_timesheet' => ! $skipsTimesheet,
                 'cells' => $cells,
                 'counts' => $counts,
                 'hours' => $hours,
@@ -2144,7 +2443,8 @@ class PeopleWorkspace
     /**
      * @param  array<string, mixed>|null  $entry
      * @param  array{status: string, half: bool, code: string, label: string}|null  $leave
-     * @return array{kind: string, mark: string, title: string, editable: bool, hand: ?string, work: float, overtime: float, leave: float, counts_toward_supposed: bool}
+     * @param  array<string, mixed>|null  $tracking
+     * @return array{kind: string, mark: string, title: string, editable: bool, hand: ?string, work: float, overtime: float, leave: float, counts_toward_supposed: bool, tracking: ?array<string, mixed>}
      */
     private function attendanceDay(
         CarbonInterface $day,
@@ -2161,11 +2461,19 @@ class PeopleWorkspace
         bool $skipsTimesheet = false,
         float $dayHours = 8.0,
         float $halfHours = 4.0,
+        ?array $tracking = null,
     ): array {
         $key = $day->toDateString();
         $when = $day->format('D j M Y');
         $hand = in_array($hand, ['present', 'absent', 'half'], true) ? $hand : null;
         $split = $this->attendanceEntryHours($entry);
+        $trackingHint = '';
+        if (is_array($tracking) && ! empty($tracking['has_presence']) && (int) ($tracking['active_seconds'] ?? 0) > 0) {
+            $trackingHint = ' · Tracked '.$tracking['active_label'];
+            if (isset($tracking['compliance_pct']) && $tracking['compliance_pct'] !== null) {
+                $trackingHint .= ' ('.$tracking['compliance_pct'].'%)';
+            }
+        }
         $cell = function (
             string $kind,
             string $mark,
@@ -2176,17 +2484,19 @@ class PeopleWorkspace
             float $overtime = 0.0,
             float $leaveHours = 0.0,
             bool $countsTowardSupposed = false,
-        ): array {
+        ) use ($tracking, $trackingHint): array {
             return [
                 'kind' => $kind,
                 'mark' => $mark,
-                'title' => $title,
+                'title' => $title.$trackingHint,
+                'plain_title' => $title,
                 'editable' => $editable,
                 'hand' => $chosen,
                 'work' => round($work, 2),
                 'overtime' => round($overtime, 2),
                 'leave' => round($leaveHours, 2),
                 'counts_toward_supposed' => $countsTowardSupposed,
+                'tracking' => $tracking,
             ];
         };
         $employed = ($joined === null || $key >= $joined) && ($left === null || $key <= $left);
@@ -2262,7 +2572,26 @@ class PeopleWorkspace
             return $cell('today', '', $when.' · Today', $open, null, $split['work'], $split['overtime'], $split['leave'], true);
         }
         if ($skipsTimesheet) {
-            return $cell('none', '', $when.' · No timesheet. Mark this day by hand.', $open, null, 0, 0, 0, true);
+            $isScheduledDay = is_array($tracking) && ! empty($tracking['is_scheduled']);
+            $rawActiveSec = is_array($tracking)
+                ? ($isScheduledDay ? (int) ($tracking['on_shift_active_seconds'] ?? 0) : (int) ($tracking['active_seconds'] ?? 0))
+                : 0;
+            $ghostSec = is_array($tracking) ? ((int) ($tracking['ghost_minutes'] ?? 0) * 60) : 0;
+            $netActiveSec = max(0, $rawActiveSec - $ghostSec);
+            $suggested = null;
+            if ($netActiveSec > 0) {
+                $fullThreshold = max(18000, (int) round($dayHours * 3600 * 0.7));
+                if ($netActiveSec >= $fullThreshold) {
+                    $suggested = 'P';
+                } elseif ($netActiveSec >= 9000) {
+                    $suggested = 'HD';
+                }
+            }
+            $hint = $suggested !== null
+                ? 'No timesheet · Suggested: '.$suggested.' (mark by hand)'
+                : 'No timesheet. Mark this day by hand.';
+
+            return $cell('none', '', $when.' · '.$hint, $open, null, 0, 0, 0, true);
         }
 
         return $cell('absent', 'A', $when.' · Absent', $open, null, 0, 0, 0, true);
@@ -2290,7 +2619,7 @@ class PeopleWorkspace
         $employee->setRelation('peopleProfile', $profile);
         $joined = $profile?->joined_on?->toDateString();
         $left = $profile?->last_working_day?->toDateString();
-        $today = now()->startOfDay();
+        $today = $this->timesheetToday();
         $holidays = [];
         if (Schema::hasTable('people_holidays')) {
             $holidays = PeopleHoliday::query()
@@ -2328,7 +2657,8 @@ class PeopleWorkspace
             if (($joined && $date < $joined) || ($left && $date > $left)) {
                 continue;
             }
-            if ($this->isRecurringWeekOff($day, $employee) || isset($weekOffEntries[$date]) || isset($holidays[$date])) {
+            $workingOverride = $this->isRosterWorkingOverride($day, $employee);
+            if ($this->isRosterOffDay($day, $employee) || isset($weekOffEntries[$date]) || (isset($holidays[$date]) && ! $workingOverride)) {
                 continue;
             }
 

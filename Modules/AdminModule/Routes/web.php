@@ -22,6 +22,7 @@ use Modules\AdminModule\Http\Controllers\Web\Admin\SystemLogsController;
 use Modules\AdminModule\Http\Controllers\Web\Admin\AdminBusinessAiController;
 use Modules\AdminModule\Http\Controllers\Web\Admin\AiManagerController;
 use Modules\AdminModule\Http\Controllers\Web\Admin\AiManagerSettingsController;
+use Modules\AdminModule\Http\Controllers\Web\Admin\AdminAiTextImproviseController;
 use Modules\AdminModule\Http\Controllers\Web\Admin\AdminAssistantController;
 use Modules\AdminModule\Http\Controllers\Web\Admin\AdminPinnedNavController;
 use Modules\AdminModule\Http\Controllers\Web\Admin\NotificationController;
@@ -81,6 +82,10 @@ Route::group(['prefix' => 'admin', 'as' => 'admin.', 'namespace' => 'Web\Admin',
     Route::get('my-progress/rank-metric', [EmployeeProgressReportController::class, 'rankMetricDetail'])->name('my-progress.rank-metric');
 
     Route::get('open-work', [OpenWorkController::class, 'index'])->name('open-work.index');
+
+    Route::post('ai/improvise-text', [AdminAiTextImproviseController::class, 'improvise'])
+        ->middleware(['throttle:30,1'])
+        ->name('ai.improvise-text');
 
     Route::get('ai-manager/my-issues', [AiManagerController::class, 'myIssues'])->name('ai-manager.my-issues');
     Route::get('ai-manager/dashboard', [AiManagerController::class, 'dashboard'])->name('ai-manager.dashboard');
@@ -199,9 +204,34 @@ Route::group(['prefix' => 'admin', 'as' => 'admin.', 'namespace' => 'Web\Admin',
     Route::group(['prefix' => 'staff-presence', 'as' => 'staff-presence.'], function () {
         Route::post('heartbeat', [StaffPresenceController::class, 'heartbeat'])->name('heartbeat');
         Route::post('status', [StaffPresenceController::class, 'updateStatus'])->name('status');
+        Route::get('pending-away', [StaffPresenceController::class, 'pendingAway'])->name('pending-away');
+        Route::post('away-reason', [StaffPresenceController::class, 'submitAwayReason'])->name('away-reason');
+        Route::post('snooze-away', [StaffPresenceController::class, 'snoozeAway'])->name('snooze-away');
+        Route::get('verify-gap-call', [StaffPresenceController::class, 'verifyGapCall'])->name('verify-gap-call');
+        Route::get('search-call-targets', [StaffPresenceController::class, 'searchCallTargets'])->name('search-call-targets');
         Route::get('list', [StaffPresenceController::class, 'list'])->name('list');
         Route::get('history-dates', [StaffPresenceController::class, 'historyDates'])->name('history-dates');
         Route::get('history', [StaffPresenceController::class, 'history'])->name('history');
+    });
+
+    Route::group(['prefix' => 'staff-activity', 'as' => 'staff-activity.'], function () {
+        Route::get('/', [\Modules\AdminModule\Http\Controllers\Web\Admin\StaffActivityController::class, 'index'])->name('index');
+        Route::get('shifts', [\Modules\AdminModule\Http\Controllers\Web\Admin\StaffShiftRosterController::class, 'index'])->name('shifts');
+        Route::post('shifts/weekly', [\Modules\AdminModule\Http\Controllers\Web\Admin\StaffShiftRosterController::class, 'saveWeekly'])->name('shifts.weekly.save');
+        Route::post('shifts/override', [\Modules\AdminModule\Http\Controllers\Web\Admin\StaffShiftRosterController::class, 'saveOverride'])->name('shifts.override.save');
+        Route::delete('shifts/override', [\Modules\AdminModule\Http\Controllers\Web\Admin\StaffShiftRosterController::class, 'clearOverride'])->name('shifts.override.clear');
+        Route::get('employee/{user}', [\Modules\AdminModule\Http\Controllers\Web\Admin\StaffActivityController::class, 'timeline'])->name('timeline');
+        Route::post('away/{period}/review', [\Modules\AdminModule\Http\Controllers\Web\Admin\StaffActivityController::class, 'reviewAway'])->name('away.review');
+        Route::get('away/{period}/proof', [\Modules\AdminModule\Http\Controllers\Web\Admin\StaffActivityController::class, 'callProof'])->name('away.proof');
+        Route::get('settings', [\Modules\AdminModule\Http\Controllers\Web\Admin\StaffActivityController::class, 'settings'])->name('settings');
+        Route::post('settings', [\Modules\AdminModule\Http\Controllers\Web\Admin\StaffActivityController::class, 'saveSettings'])->name('settings.save');
+        Route::post('templates', [\Modules\AdminModule\Http\Controllers\Web\Admin\StaffActivityController::class, 'storeTemplate'])->name('templates.store');
+        Route::put('templates/{template}', [\Modules\AdminModule\Http\Controllers\Web\Admin\StaffActivityController::class, 'updateTemplate'])->name('templates.update');
+        Route::delete('templates/{template}', [\Modules\AdminModule\Http\Controllers\Web\Admin\StaffActivityController::class, 'deleteTemplate'])->name('templates.destroy');
+        Route::post('roster', [\Modules\AdminModule\Http\Controllers\Web\Admin\StaffActivityController::class, 'saveRoster'])->name('roster.save');
+        Route::post('overrides', [\Modules\AdminModule\Http\Controllers\Web\Admin\StaffActivityController::class, 'storeOverride'])->name('overrides.store');
+        Route::delete('overrides/{override}', [\Modules\AdminModule\Http\Controllers\Web\Admin\StaffActivityController::class, 'deleteOverride'])->name('overrides.destroy');
+        Route::post('audit-calls', [\Modules\AdminModule\Http\Controllers\Web\Admin\StaffActivityController::class, 'runCallAudit'])->name('audit-calls');
     });
 
     Route::post('pinned-nav', [AdminPinnedNavController::class, 'save'])->name('pinned-nav.save');

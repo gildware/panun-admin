@@ -163,6 +163,18 @@ class AdminController extends Controller
         try {
             $data = $lookup->lookup($phone, $actor);
 
+            try {
+                $firstLeadId = $data['leads'][0]['id'] ?? ($data['lead']['id'] ?? null);
+                $firstBookingId = $data['bookings'][0]['id'] ?? null;
+                $firstProviderId = $data['providers'][0]['id'] ?? null;
+                app(\Modules\AdminModule\Services\StaffActivityTracker::class)->logPhoneLookup($actor, $phone, array_filter([
+                    'lead_id' => $firstLeadId,
+                    'booking_id' => $firstBookingId,
+                    'provider_id' => $firstProviderId,
+                ]));
+            } catch (\Throwable) {
+            }
+
             return response()->json(['data' => $data]);
         } catch (\InvalidArgumentException $exception) {
             return response()->json(['message' => $exception->getMessage()], 422);
@@ -658,8 +670,9 @@ class AdminController extends Controller
             $missedCallsCount = (int) (AdminMenuCounts::all()['missed_calls'] ?? 0);
         }
 
-        $presenceStatus = $staffPresenceService->resolveDisplayStatus($request->user());
-        $presenceLabel = $staffPresenceService->statusLabel($presenceStatus);
+        $presenceTimer = $staffPresenceService->currentUserPresenceTimerData($request->user());
+        $presenceStatus = $presenceTimer['presence_status'];
+        $presenceLabel = $presenceTimer['presence_label'];
 
         return response()->json([
             'status' => 1,
@@ -674,6 +687,7 @@ class AdminController extends Controller
                 'notification_workspace' => $workspace,
                 'presence_status' => $presenceStatus,
                 'presence_label' => $presenceLabel,
+                'presence_timer' => $presenceTimer,
                 'ai_manager_open_count' => $this->aiManagerOpenCount($user),
             ]),
         ]);

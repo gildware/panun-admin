@@ -8,6 +8,8 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
 use Modules\AdminModule\Services\StaffActivityLogger;
+use Modules\BookingModule\Entities\Booking;
+use Modules\BookingModule\Entities\BookingFollowup;
 use Modules\CategoryManagement\Entities\Category;
 use Modules\LeadManagement\Entities\Lead;
 use Modules\LeadManagement\Entities\LeadFollowup;
@@ -205,11 +207,162 @@ class CallWrapupWhatsAppService
 
         $rawPhone = $this->rawRecipientPhone($call);
         $applicable = $this->isCustomerCall($call);
-        $customerName = $this->customerDisplayName($call);
+
+        return $this->contextForTarget([
+            'applicable' => $applicable,
+            'phone' => $rawPhone,
+            'customer_name' => $this->customerDisplayName($call),
+            'service_name' => $this->serviceDisplayName($call),
+            'callback_time' => $this->callbackTimeLabel($call),
+            'outcome' => (string) ($call->outcome ?? ''),
+            'lead_id' => $call->lead_id ? (int) $call->lead_id : null,
+            'booking_id' => $call->booking_id ? (string) $call->booking_id : null,
+            'customer_id' => $call->customer_user_id ? (string) $call->customer_user_id : null,
+            'provider_id' => $call->provider_id ? (string) $call->provider_id : null,
+            'started_at' => $call->started_at,
+        ]);
+    }
+
+    /**
+     * Build the WhatsApp wrap-up UI + validation context for a manual Lead call log.
+     * Eligible when calling the lead user / customer (called_party_type = customer) with a valid phone.
+     *
+     * @return array<string, mixed>
+     */
+    public function contextForLead(
+        Lead $lead,
+        ?string $calledPartyType = null,
+        ?string $callStatus = null,
+    ): array {
+        $party = strtolower(trim((string) ($calledPartyType ?: LeadFollowup::CALLED_PARTY_CUSTOMER)));
+        $rawPhone = trim((string) ($lead->phone_number ?? ''));
+        $digits = SuperfoneCallService::lastTenDigits($rawPhone);
+
+        $applicable = $party === LeadFollowup::CALLED_PARTY_CUSTOMER
+            && $lead->lead_type !== Lead::TYPE_INVALID
+            && strlen($digits) >= 8;
+
+        $customerName = trim((string) ($lead->name ?? ''));
+        if (strcasecmp($customerName, 'Unknown') === 0) {
+            $customerName = '';
+        }
+
+        $callbackTime = ($lead->next_followup_at && $lead->next_followup_at->isFuture())
+            ? $lead->next_followup_at->format('d M, h:i A')
+            : '';
+
+        return $this->contextForTarget([
+            'applicable' => $applicable,
+            'phone' => $rawPhone,
+            'customer_name' => $customerName,
+            'service_name' => $this->serviceDisplayNameForLead($lead),
+            'callback_time' => $callbackTime,
+            'outcome' => ManualCallLogWrapupService::outcomeForCallStatus($callStatus),
+            'lead_id' => (int) $lead->id,
+            'booking_id' => null,
+            'customer_id' => null,
+            'provider_id' => null,
+            'started_at' => null,
+        ]);
+    }
+
+    /**
+     * Build the WhatsApp wrap-up UI + validation context for a manual Booking call log.
+     * Eligible when calling the booking customer (called_party_type = customer) with a valid phone.
+     *
+     * @return array<string, mixed>
+     */
+    public function contextForBooking(
+        Booking $booking,
+        ?string $calledPartyType = null,
+        ?string $customerName = null,
+        ?string $customerPhone = null,
+        ?string $callStatus = null,
+    ): array {
+        $booking->loadMissing(['customer', 'category', 'subCategory', 'service_address']);
+        $party = strtolower(trim((string) ($calledPartyType ?: BookingFollowup::CALLED_PARTY_CUSTOMER)));
+
+        $resolvedPhone = trim((string) ($customerPhone ?? ''));
+        if ($resolvedPhone === '' && function_exists('booking_display_customer_phone')) {
+            $resolvedPhone = trim((string) (booking_display_customer_phone($booking, $booking->service_address ?? null) ?? ''));
+        }
+        if ($resolvedPhone === '') {
+            $resolvedPhone = trim((string) ($booking->customer?->phone ?? ''));
+        }
+
+        $resolvedName = trim((string) ($customerName ?? ''));
+        if ($resolvedName === '' && function_exists('booking_display_customer_name')) {
+            $resolvedName = trim((string) (booking_display_customer_name($booking, $booking->service_address ?? null) ?? ''));
+        }
+        if ($resolvedName === '' && $booking->customer) {
+            $resolvedName = trim(($booking->customer->first_name ?? '').' '.($booking->customer->last_name ?? ''));
+        }
+
+        $digits = SuperfoneCallService::lastTenDigits($resolvedPhone);
+        $applicable = $party === BookingFollowup::CALLED_PARTY_CUSTOMER && strlen($digits) >= 8;
+
+        $serviceName = trim((string) ($booking->subCategory?->name ?: $booking->category?->name ?: ''));
+        $callbackTime = '';
+        $nextScheduled = BookingFollowup::query()
+            ->where('booking_id', $booking->id)
+            ->where('for', 'customer')
+            ->where('status', 'scheduled')
+            ->where('date', '>', now())
+            ->orderBy('date')
+            ->value('date');
+        if ($nextScheduled) {
+            try {
+                $callbackTime = Carbon::parse($nextScheduled)->format('d M, h:i A');
+            } catch (\Throwable) {
+                $callbackTime = '';
+            }
+        }
+
+        return $this->contextForTarget([
+            'applicable' => $applicable,
+            'phone' => $resolvedPhone,
+            'customer_name' => $resolvedName,
+            'service_name' => $serviceName,
+            'callback_time' => $callbackTime,
+            'outcome' => ManualCallLogWrapupService::outcomeForCallStatus($callStatus),
+            'lead_id' => null,
+            'booking_id' => (string) $booking->id,
+            'customer_id' => $booking->customer_id ? (string) $booking->customer_id : null,
+            'provider_id' => $booking->provider_id ? (string) $booking->provider_id : null,
+            'started_at' => null,
+        ]);
+    }
+
+    /**
+     * Target-agnostic WhatsApp wrap-up context builder shared by Superfone wrap-up and manual call logs.
+     *
+     * @param  array{
+     *     applicable?: bool,
+     *     phone?: ?string,
+     *     customer_name?: ?string,
+     *     service_name?: ?string,
+     *     callback_time?: ?string,
+     *     outcome?: ?string,
+     *     lead_id?: ?int,
+     *     booking_id?: ?string,
+     *     customer_id?: ?string,
+     *     provider_id?: ?string,
+     *     started_at?: mixed,
+     * }  $target
+     * @return array<string, mixed>
+     */
+    public function contextForTarget(array $target): array
+    {
+        $rawPhone = trim((string) ($target['phone'] ?? ''));
+        $applicable = ! empty($target['applicable'])
+            && strlen(SuperfoneCallService::lastTenDigits($rawPhone)) >= 8;
+        $customerName = trim((string) ($target['customer_name'] ?? ''));
         $friendlyName = self::friendlyFirstName($customerName);
-        $serviceName = $this->serviceDisplayName($call);
-        $callbackTime = $this->callbackTimeLabel($call);
-        $preferredTemplate = self::preferredTemplateForOutcome($call->outcome);
+        $serviceName = trim((string) ($target['service_name'] ?? ''));
+        $callbackTime = trim((string) ($target['callback_time'] ?? ''));
+        $outcome = (string) ($target['outcome'] ?? '');
+        $preferredTemplate = self::preferredTemplateForOutcome($outcome);
+        $isNotPicked = in_array(strtolower($outcome), ['missed', 'unanswered'], true);
 
         if (! $applicable) {
             return [
@@ -228,23 +381,25 @@ class CallWrapupWhatsAppService
                 'already_sent_at' => null,
                 'already_sent_snippet' => null,
                 'default_draft' => '',
-                'is_not_picked' => in_array((string) $call->outcome, ['missed', 'unanswered'], true),
+                'is_not_picked' => $isNotPicked,
+                'template_context' => null,
             ];
         }
 
         $normalized = $this->cloud->normalizeRecipientPhone($rawPhone);
         $window = $this->detectSessionWindow($rawPhone, $normalized);
-        $recentOut = $this->findRecentOutboundMessage($call, $rawPhone, $normalized);
+        $startedAt = $target['started_at'] ?? null;
+        $recentOut = $this->findRecentOutboundMessageSince($startedAt instanceof Carbon ? $startedAt : null, $rawPhone, $normalized);
 
         $templateContext = null;
         try {
             $agent = auth()->user();
             $templateContext = app(\Modules\WhatsAppModule\Services\WhatsAppTemplateContextService::class)->resolveFor(
                 phone: $rawPhone,
-                preferredLeadId: $call->lead_id ? (int) $call->lead_id : null,
-                preferredBookingId: $call->booking_id ? (string) $call->booking_id : null,
-                preferredCustomerId: $call->customer_user_id ? (string) $call->customer_user_id : null,
-                preferredProviderId: $call->provider_id ? (string) $call->provider_id : null,
+                preferredLeadId: ! empty($target['lead_id']) ? (int) $target['lead_id'] : null,
+                preferredBookingId: ! empty($target['booking_id']) ? (string) $target['booking_id'] : null,
+                preferredCustomerId: ! empty($target['customer_id']) ? (string) $target['customer_id'] : null,
+                preferredProviderId: ! empty($target['provider_id']) ? (string) $target['provider_id'] : null,
                 agent: $agent instanceof User ? $agent : null,
             );
         } catch (\Throwable $e) {
@@ -266,8 +421,8 @@ class CallWrapupWhatsAppService
             'already_sent' => $recentOut !== null,
             'already_sent_at' => $recentOut['at_label'] ?? null,
             'already_sent_snippet' => $recentOut['snippet'] ?? null,
-            'default_draft' => self::defaultDraftForCall($call->outcome, $customerName),
-            'is_not_picked' => in_array((string) $call->outcome, ['missed', 'unanswered'], true),
+            'default_draft' => self::defaultDraftForCall($outcome, $customerName),
+            'is_not_picked' => $isNotPicked,
             'template_context' => $templateContext,
         ];
     }
@@ -281,8 +436,19 @@ class CallWrapupWhatsAppService
      */
     public function preparePlan(SuperfoneCall $call, array $input): array
     {
-        $ctx = $this->contextFor($call);
-        if (! $ctx['applicable']) {
+        return $this->preparePlanForContext($this->contextFor($call), $input);
+    }
+
+    /**
+     * Validate WhatsApp step inputs against a prebuilt target context (Superfone call, Lead, or Booking).
+     *
+     * @param  array<string, mixed>  $ctx
+     * @param  array<string, mixed>  $input
+     * @return array<string, mixed>
+     */
+    public function preparePlanForContext(array $ctx, array $input): array
+    {
+        if (empty($ctx['applicable'])) {
             return ['action' => 'not_applicable'];
         }
 
@@ -416,28 +582,77 @@ class CallWrapupWhatsAppService
      */
     public function executePlan(SuperfoneCall $call, User $user, array $plan): array
     {
+        $result = $this->executePlanForTarget($user, $plan, [
+            'source' => 'call_wrapup_whatsapp',
+            'call_id' => $call->id,
+        ]);
+
+        $this->saveOutcome(
+            $call,
+            $result['status'],
+            waMessageId: $result['wa_message_id'] ?? null,
+            body: $result['body'] ?? null,
+            skipReason: $result['skip_reason'] ?? null,
+            error: $result['error'] ?? null,
+        );
+
+        return [
+            'status' => $result['status'],
+            'warning' => $result['warning'],
+        ];
+    }
+
+    /**
+     * Target-agnostic WhatsApp plan executor shared by Superfone wrap-up and manual call logs.
+     * Never throws on delivery failures; returns structured status + warning for caller persistence.
+     *
+     * @param  array<string, mixed>  $plan
+     * @param  array<string, mixed>  $auditMeta
+     * @return array{
+     *     status: string,
+     *     warning: ?string,
+     *     wa_message_id: ?string,
+     *     body: ?string,
+     *     skip_reason: ?string,
+     *     error: ?string,
+     * }
+     */
+    public function executePlanForTarget(User $user, array $plan, array $auditMeta = []): array
+    {
         $action = (string) ($plan['action'] ?? 'not_applicable');
+        $logPrefix = (string) ($auditMeta['source'] ?? 'call_wrapup_whatsapp');
 
         if ($action === 'not_applicable') {
-            $this->saveOutcome($call, self::STATUS_NOT_APPLICABLE);
-
-            return ['status' => self::STATUS_NOT_APPLICABLE, 'warning' => null];
+            return [
+                'status' => self::STATUS_NOT_APPLICABLE,
+                'warning' => null,
+                'wa_message_id' => null,
+                'body' => null,
+                'skip_reason' => null,
+                'error' => null,
+            ];
         }
 
         if ($action === 'already_sent') {
-            $this->saveOutcome($call, self::STATUS_ALREADY_SENT);
-
-            return ['status' => self::STATUS_ALREADY_SENT, 'warning' => null];
+            return [
+                'status' => self::STATUS_ALREADY_SENT,
+                'warning' => null,
+                'wa_message_id' => null,
+                'body' => null,
+                'skip_reason' => null,
+                'error' => null,
+            ];
         }
 
         if ($action === 'skip') {
-            $this->saveOutcome(
-                $call,
-                self::STATUS_SKIPPED,
-                skipReason: (string) ($plan['skip_reason'] ?? '')
-            );
-
-            return ['status' => self::STATUS_SKIPPED, 'warning' => null];
+            return [
+                'status' => self::STATUS_SKIPPED,
+                'warning' => null,
+                'wa_message_id' => null,
+                'body' => null,
+                'skip_reason' => (string) ($plan['skip_reason'] ?? ''),
+                'error' => null,
+            ];
         }
 
         $staffName = trim(($user->first_name ?? '').' '.($user->last_name ?? '')) ?: 'Admin';
@@ -454,24 +669,33 @@ class CallWrapupWhatsAppService
             if ($waId === null) {
                 $errMsg = WhatsAppCloudService::graphErrorMessageFromContext($graphCtx)
                     ?: ($err ?: 'WhatsApp send failed.');
-                $this->saveOutcome($call, self::STATUS_FAILED, body: $body, error: $errMsg);
-                Log::warning('Call wrap-up WhatsApp text send failed', [
-                    'call_id' => $call->id,
+                Log::warning('Call wrap-up WhatsApp text send failed', array_merge($auditMeta, [
                     'phone' => $graphTo,
                     'error' => $errMsg,
-                ]);
+                ]));
 
                 return [
                     'status' => self::STATUS_FAILED,
-                    'warning' => 'Call wrapped, but WhatsApp could not be sent: '.$errMsg,
+                    'warning' => ($logPrefix === 'manual_call_log_whatsapp' ? 'Call log saved, ' : 'Call wrapped, ')
+                        .'but WhatsApp could not be sent: '.$errMsg,
+                    'wa_message_id' => null,
+                    'body' => $body,
+                    'skip_reason' => null,
+                    'error' => $errMsg,
                 ];
             }
 
             $this->recordOutboundMessage($threadPhone, $body, 'TEXT', $waId, $user, $staffName);
-            $this->assignChatHandlerToEmployee($threadPhone, $rawPhone, $graphTo, $user, $call);
-            $this->saveOutcome($call, self::STATUS_SENT, waMessageId: $waId, body: $body);
+            $this->assignChatHandlerToEmployee($threadPhone, $rawPhone, $graphTo, $user, $auditMeta);
 
-            return ['status' => self::STATUS_SENT, 'warning' => null];
+            return [
+                'status' => self::STATUS_SENT,
+                'warning' => null,
+                'wa_message_id' => $waId,
+                'body' => $body,
+                'skip_reason' => null,
+                'error' => null,
+            ];
         }
 
         if ($action === 'send_template') {
@@ -507,17 +731,20 @@ class CallWrapupWhatsAppService
             if ($waId === null) {
                 $errMsg = WhatsAppCloudService::graphErrorMessageFromContext($graphCtx)
                     ?: ($err ?: 'WhatsApp template send failed.');
-                $this->saveOutcome($call, self::STATUS_FAILED, body: $rendered, error: $errMsg);
-                Log::warning('Call wrap-up WhatsApp template send failed', [
-                    'call_id' => $call->id,
+                Log::warning('Call wrap-up WhatsApp template send failed', array_merge($auditMeta, [
                     'template' => $plan['template_name'],
                     'phone' => $graphTo,
                     'error' => $errMsg,
-                ]);
+                ]));
 
                 return [
                     'status' => self::STATUS_FAILED,
-                    'warning' => 'Call wrapped, but WhatsApp template could not be sent: '.$errMsg,
+                    'warning' => ($logPrefix === 'manual_call_log_whatsapp' ? 'Call log saved, ' : 'Call wrapped, ')
+                        .'but WhatsApp template could not be sent: '.$errMsg,
+                    'wa_message_id' => null,
+                    'body' => $rendered,
+                    'skip_reason' => null,
+                    'error' => $errMsg,
                 ];
             }
 
@@ -530,13 +757,26 @@ class CallWrapupWhatsAppService
                 : $rendered;
 
             $this->recordOutboundMessage($threadPhone, $storedText, 'TEMPLATE', $waId, $user, $staffName);
-            $this->assignChatHandlerToEmployee($threadPhone, $rawPhone, $graphTo, $user, $call);
-            $this->saveOutcome($call, self::STATUS_SENT, waMessageId: $waId, body: $rendered);
+            $this->assignChatHandlerToEmployee($threadPhone, $rawPhone, $graphTo, $user, $auditMeta);
 
-            return ['status' => self::STATUS_SENT, 'warning' => null];
+            return [
+                'status' => self::STATUS_SENT,
+                'warning' => null,
+                'wa_message_id' => $waId,
+                'body' => $rendered,
+                'skip_reason' => null,
+                'error' => null,
+            ];
         }
 
-        return ['status' => self::STATUS_NOT_APPLICABLE, 'warning' => null];
+        return [
+            'status' => self::STATUS_NOT_APPLICABLE,
+            'warning' => null,
+            'wa_message_id' => null,
+            'body' => null,
+            'skip_reason' => null,
+            'error' => null,
+        ];
     }
 
     /**
@@ -663,8 +903,34 @@ class CallWrapupWhatsAppService
         bool $forTemplateSummary = false,
     ): array {
         $call->loadMissing(['lead', 'booking.customer', 'customer']);
-        $customerName = self::friendlyFirstName($this->customerDisplayName($call));
-        $outcome = (string) ($call->outcome ?? '');
+
+        return $this->draftFromRemarksForContext(
+            [
+                'customer_name' => $this->customerDisplayName($call),
+                'outcome' => (string) ($call->outcome ?? ''),
+            ],
+            $remarks,
+            $nextFollowupAt,
+            $nextFollowupReason,
+            $forTemplateSummary,
+        );
+    }
+
+    /**
+     * Target-agnostic AI/fallback WhatsApp drafter for Superfone wrap-up and manual call logs.
+     *
+     * @param  array{customer_name?: ?string, outcome?: ?string}  $ctx
+     * @return array{draft: string, used_ai: bool}
+     */
+    public function draftFromRemarksForContext(
+        array $ctx,
+        string $remarks,
+        ?string $nextFollowupAt = null,
+        ?string $nextFollowupReason = null,
+        bool $forTemplateSummary = false,
+    ): array {
+        $customerName = self::friendlyFirstName((string) ($ctx['customer_name'] ?? ''));
+        $outcome = (string) ($ctx['outcome'] ?? '');
         $remarks = trim($remarks);
 
         $followupLabel = null;
@@ -830,16 +1096,14 @@ class CallWrapupWhatsAppService
         $sent24h = 0;
         $failed24h = 0;
 
-        foreach ($rows as $call) {
-            $actorUser = $call->wrapupCompletedByUser ?? $call->employee;
-            $actorId = (string) ($call->wrapup_completed_by ?: $call->employee_user_id ?: 'unassigned');
-            $actorName = $actorUser
-                ? trim(($actorUser->first_name ?? '').' '.($actorUser->last_name ?? ''))
-                : trim((string) ($call->staff_name ?: ''));
-            if ($actorName === '') {
-                $actorName = 'Unassigned';
-            }
+        $statusFilter = [
+            self::STATUS_SENT,
+            self::STATUS_ALREADY_SENT,
+            self::STATUS_SKIPPED,
+            self::STATUS_FAILED,
+        ];
 
+        $recordAuditRow = function (string $actorId, string $actorName, string $status, bool $isRecent) use (&$byEmployee, &$skipped24h, &$sent24h, &$failed24h): void {
             if (! isset($byEmployee[$actorId])) {
                 $callsUrl = '';
                 try {
@@ -854,7 +1118,7 @@ class CallWrapupWhatsAppService
 
                 $byEmployee[$actorId] = [
                     'employee_id' => $actorId,
-                    'employee_name' => $actorName,
+                    'employee_name' => $actorName !== '' ? $actorName : 'Unassigned',
                     'eligible_7d' => 0,
                     'skipped_7d' => 0,
                     'skipped_24h' => 0,
@@ -863,8 +1127,6 @@ class CallWrapupWhatsAppService
             }
 
             $byEmployee[$actorId]['eligible_7d']++;
-            $status = (string) $call->wrapup_whatsapp_status;
-            $isRecent = $call->wrapup_completed_at && $call->wrapup_completed_at->gte($sinceRecent);
 
             if ($status === self::STATUS_SKIPPED) {
                 $byEmployee[$actorId]['skipped_7d']++;
@@ -876,6 +1138,42 @@ class CallWrapupWhatsAppService
                 $sent24h++;
             } elseif ($isRecent && $status === self::STATUS_FAILED) {
                 $failed24h++;
+            }
+        };
+
+        foreach ($rows as $call) {
+            $actorUser = $call->wrapupCompletedByUser ?? $call->employee;
+            $actorId = (string) ($call->wrapup_completed_by ?: $call->employee_user_id ?: 'unassigned');
+            $actorName = $actorUser
+                ? trim(($actorUser->first_name ?? '').' '.($actorUser->last_name ?? ''))
+                : trim((string) ($call->staff_name ?: ''));
+            $isRecent = (bool) ($call->wrapup_completed_at && $call->wrapup_completed_at->gte($sinceRecent));
+            $recordAuditRow($actorId, $actorName, (string) $call->wrapup_whatsapp_status, $isRecent);
+        }
+
+        foreach ([
+            ['table' => 'lead_followups', 'model' => LeadFollowup::class],
+            ['table' => 'booking_followups', 'model' => BookingFollowup::class],
+        ] as $src) {
+            if (! Schema::hasTable($src['table']) || ! Schema::hasColumn($src['table'], 'whatsapp_status')) {
+                continue;
+            }
+            $manualRows = $src['model']::query()
+                ->with(['createdBy:id,first_name,last_name'])
+                ->where('created_at', '>=', $sinceWindow)
+                ->whereIn('whatsapp_status', $statusFilter)
+                ->orderByDesc('created_at')
+                ->limit(1000)
+                ->get(['id', 'created_by', 'whatsapp_status', 'created_at']);
+
+            foreach ($manualRows as $manual) {
+                $actorUser = $manual->createdBy;
+                $actorId = (string) ($manual->created_by ?: 'unassigned');
+                $actorName = $actorUser
+                    ? trim(($actorUser->first_name ?? '').' '.($actorUser->last_name ?? ''))
+                    : '';
+                $isRecent = (bool) ($manual->created_at && $manual->created_at->gte($sinceRecent));
+                $recordAuditRow($actorId, $actorName, (string) $manual->whatsapp_status, $isRecent);
             }
         }
 
@@ -1010,13 +1308,15 @@ class CallWrapupWhatsAppService
     /**
      * Override the WhatsApp thread (taking it off AI / previous handler) and assign it
      * to the employee who sent the post-call WhatsApp update, syncing any open CRM lead.
+     *
+     * @param  array<string, mixed>  $auditMeta
      */
     private function assignChatHandlerToEmployee(
         string $threadPhone,
         string $rawPhone,
         string $graphTo,
         User $user,
-        SuperfoneCall $call,
+        array $auditMeta = [],
     ): void {
         $newHandler = trim((string) ($user->id ?? ''));
         if ($threadPhone === '' || ! Lead::assigneeIsHuman($newHandler)) {
@@ -1029,7 +1329,7 @@ class CallWrapupWhatsAppService
                 return;
             }
 
-            SocialInboxChannel::using(SocialInboxChannel::WHATSAPP, function () use ($threadPhone, $rawPhone, $graphTo, $newHandler, $call, $usersTable): void {
+            SocialInboxChannel::using(SocialInboxChannel::WHATSAPP, function () use ($threadPhone, $rawPhone, $graphTo, $newHandler, $auditMeta, $usersTable): void {
                 $waUser = WhatsAppUser::firstOrNew([
                     'phone' => $threadPhone,
                     'channel' => SocialInboxChannel::WHATSAPP,
@@ -1047,6 +1347,8 @@ class CallWrapupWhatsAppService
                 }
                 $waUser->save();
 
+                $meta = $auditMeta !== [] ? $auditMeta : ['source' => 'call_wrapup_whatsapp'];
+
                 try {
                     if ($handlerChanged) {
                         app(StaffActivityLogger::class)->logWhatsAppAssigned(
@@ -1054,16 +1356,15 @@ class CallWrapupWhatsAppService
                             $threadPhone,
                             $previousHandler !== null ? (string) $previousHandler : null,
                             $newHandler,
-                            ['source' => 'call_wrapup_whatsapp', 'call_id' => $call->id]
+                            $meta
                         );
                     }
                 } catch (\Throwable $e) {
-                    Log::warning('Failed to log WhatsApp assignment after call wrap-up send', [
-                        'call_id' => $call->id,
+                    Log::warning('Failed to log WhatsApp assignment after call wrap-up send', array_merge($meta, [
                         'phone' => $threadPhone,
                         'employee_id' => $newHandler,
                         'error' => $e->getMessage(),
-                    ]);
+                    ]));
                 }
 
                 try {
@@ -1072,12 +1373,11 @@ class CallWrapupWhatsAppService
                         $newHandler
                     );
                 } catch (\Throwable $e) {
-                    Log::warning('Failed to sync open lead handler after call wrap-up WhatsApp send', [
-                        'call_id' => $call->id,
+                    Log::warning('Failed to sync open lead handler after call wrap-up WhatsApp send', array_merge($meta, [
                         'phone' => $threadPhone,
                         'employee_id' => $newHandler,
                         'error' => $e->getMessage(),
-                    ]);
+                    ]));
                 }
 
                 WhatsAppActiveChatsListCache::forgetAll();
@@ -1086,12 +1386,11 @@ class CallWrapupWhatsAppService
                 }
             });
         } catch (\Throwable $e) {
-            Log::warning('Failed to assign WhatsApp chat handler after call wrap-up send', [
-                'call_id' => $call->id,
+            Log::warning('Failed to assign WhatsApp chat handler after call wrap-up send', array_merge($auditMeta, [
                 'phone' => $threadPhone,
                 'employee_id' => $newHandler,
                 'error' => $e->getMessage(),
-            ]);
+            ]));
         }
     }
 
@@ -1167,7 +1466,7 @@ class CallWrapupWhatsAppService
     /**
      * @return ?array{at_label: string, snippet: string}
      */
-    private function findRecentOutboundMessage(SuperfoneCall $call, string $rawPhone, ?string $normalized): ?array
+    private function findRecentOutboundMessageSince(?Carbon $startedAt, string $rawPhone, ?string $normalized): ?array
     {
         $table = config('whatsappmodule.tables.messages', 'whatsapp_messages');
         if (! Schema::hasTable($table)) {
@@ -1181,8 +1480,8 @@ class CallWrapupWhatsAppService
         }
 
         $since = now()->subMinutes(self::ALREADY_SENT_LOOKBACK_MINUTES);
-        if ($call->started_at) {
-            $callStarted = Carbon::parse($call->started_at->format('Y-m-d H:i:s'), 'Asia/Kolkata')
+        if ($startedAt) {
+            $callStarted = Carbon::parse($startedAt->format('Y-m-d H:i:s'), 'Asia/Kolkata')
                 ->timezone(config('app.timezone', 'UTC'));
             if ($callStarted->lt($since)) {
                 $since = $callStarted;
@@ -1285,24 +1584,31 @@ class CallWrapupWhatsAppService
         }
 
         if ($call->lead) {
-            $history = LeadTypeHistory::currentFor((int) $call->lead->id, Lead::TYPE_CUSTOMER);
-            $data = is_array($history?->data) ? $history->data : [];
+            return $this->serviceDisplayNameForLead($call->lead);
+        }
 
-            $serviceId = trim((string) ($data['service_name'] ?? ''));
-            if ($serviceId !== '') {
-                $name = trim((string) (Service::withoutGlobalScopes()->where('id', $serviceId)->value('name') ?? ''));
+        return '';
+    }
+
+    private function serviceDisplayNameForLead(Lead $lead): string
+    {
+        $history = LeadTypeHistory::currentFor((int) $lead->id, Lead::TYPE_CUSTOMER);
+        $data = is_array($history?->data) ? $history->data : [];
+
+        $serviceId = trim((string) ($data['service_name'] ?? ''));
+        if ($serviceId !== '') {
+            $name = trim((string) (Service::withoutGlobalScopes()->where('id', $serviceId)->value('name') ?? ''));
+            if ($name !== '') {
+                return $name;
+            }
+        }
+
+        foreach (['service_subcategory', 'service_category'] as $key) {
+            $catId = trim((string) ($data[$key] ?? ''));
+            if ($catId !== '') {
+                $name = trim((string) (Category::withoutGlobalScopes()->where('id', $catId)->value('name') ?? ''));
                 if ($name !== '') {
                     return $name;
-                }
-            }
-
-            foreach (['service_subcategory', 'service_category'] as $key) {
-                $catId = trim((string) ($data[$key] ?? ''));
-                if ($catId !== '') {
-                    $name = trim((string) (Category::withoutGlobalScopes()->where('id', $catId)->value('name') ?? ''));
-                    if ($name !== '') {
-                        return $name;
-                    }
                 }
             }
         }

@@ -151,6 +151,11 @@ class SuperfoneCall extends Model
         return $this->hasMany(SuperfoneCallChangeLog::class, 'superfone_call_id');
     }
 
+    public function panelAudit(): \Illuminate\Database\Eloquent\Relations\HasOne
+    {
+        return $this->hasOne(\Modules\AdminModule\Entities\SuperfoneCallPanelAudit::class, 'superfone_call_id');
+    }
+
     public function isWrappedUp(): bool
     {
         return $this->wrapup_completed_at !== null;

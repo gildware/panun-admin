@@ -135,8 +135,17 @@ class QuickPhoneLookupServiceTest extends TestCase
             $table->text('remarks')->nullable();
             $table->text('recording_summary')->nullable();
             $table->string('contact_channel')->nullable();
+            $table->string('call_medium', 32)->nullable();
+            $table->string('call_direction', 16)->nullable();
+            $table->string('call_format', 16)->nullable();
+            $table->unsignedInteger('call_duration_seconds')->nullable();
+            $table->string('call_status', 32)->nullable();
+            $table->string('called_party_type', 32)->nullable();
+            $table->string('called_name')->nullable();
             $table->string('followup_status')->default('taken');
             $table->string('called_number')->nullable();
+            $table->text('conference_participants')->nullable();
+            $table->string('recording_path')->nullable();
             $table->uuid('created_by')->nullable();
             $table->timestamps();
         });
@@ -225,7 +234,17 @@ class QuickPhoneLookupServiceTest extends TestCase
             $table->string('status')->default('completed');
             $table->text('remarks')->nullable();
             $table->text('recording_summary')->nullable();
+            $table->string('contact_channel')->nullable();
+            $table->string('call_medium', 32)->nullable();
+            $table->string('call_direction', 16)->nullable();
+            $table->string('call_format', 16)->nullable();
+            $table->unsignedInteger('call_duration_seconds')->nullable();
+            $table->string('call_status', 32)->nullable();
+            $table->string('called_party_type', 32)->nullable();
+            $table->string('called_name')->nullable();
             $table->string('called_number')->nullable();
+            $table->text('conference_participants')->nullable();
+            $table->string('recording_path')->nullable();
             $table->uuid('created_by')->nullable();
             $table->timestamps();
         });
@@ -726,5 +745,215 @@ class QuickPhoneLookupServiceTest extends TestCase
         $resp = $controller->quickPhoneSuggest($req, $service);
         $this->assertSame(200, $resp->getStatusCode());
         $this->assertCount(1, $resp->getData(true)['data']);
+    }
+
+    public function test_last_call_includes_manual_lead_and_booking_call_logs_without_duplicating_superfone(): void
+    {
+        $customerId = '99999999-1111-1111-1111-111111111111';
+        $providerId = '99999999-2222-2222-2222-222222222222';
+        $providerUserId = '99999999-3333-3333-3333-333333333333';
+        $bookingId = '99999999-4444-4444-4444-444444444444';
+
+        DB::table('users')->insert([
+            [
+                'id' => $customerId,
+                'first_name' => 'Farooq',
+                'last_name' => 'Ahmad',
+                'phone' => '+919700112233',
+                'user_type' => 'customer',
+                'is_active' => 1,
+                'created_at' => now(),
+                'updated_at' => now(),
+            ],
+            [
+                'id' => $providerUserId,
+                'first_name' => 'Imran',
+                'last_name' => 'Technician',
+                'phone' => '+919700445566',
+                'user_type' => 'provider-admin',
+                'is_active' => 1,
+                'created_at' => now(),
+                'updated_at' => now(),
+            ],
+        ]);
+
+        DB::table('providers')->insert([
+            'id' => $providerId,
+            'user_id' => $providerUserId,
+            'company_name' => 'Imran Electricals',
+            'company_phone' => '+919700445566',
+            'contact_person_name' => 'Imran Technician',
+            'contact_person_phone' => '+919700445566',
+            'is_approved' => 1,
+            'is_active' => 1,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        $leadId = DB::table('leads')->insertGetId([
+            'name' => 'Farooq Ahmad',
+            'phone_number' => '+919700112233',
+            'lead_type' => 'customer',
+            'created_at' => now()->subDays(2),
+            'updated_at' => now(),
+        ]);
+
+        DB::table('bookings')->insert([
+            'id' => $bookingId,
+            'readable_id' => '100999',
+            'customer_id' => $customerId,
+            'provider_id' => $providerId,
+            'lead_id' => $leadId,
+            'booking_status' => 'accepted',
+            'total_booking_amount' => 1500,
+            'created_at' => now()->subDay(),
+            'updated_at' => now(),
+        ]);
+
+        // 1) Older Superfone call to Customer + its auto-synced lead_followup (must NOT be double-counted)
+        $syncedLeadFollowupId = DB::table('lead_followups')->insertGetId([
+            'lead_id' => $leadId,
+            'followup_at' => Carbon::now()->subHours(5),
+            'remarks' => 'Auto synced Superfone remark',
+            'contact_channel' => 'call',
+            'called_number' => '+919700112233',
+            'followup_status' => 'taken',
+            'created_by' => $this->superAdmin->id,
+            'created_at' => Carbon::now()->subHours(5),
+            'updated_at' => Carbon::now()->subHours(5),
+        ]);
+
+        DB::table('superfone_calls')->insert([
+            'cdr_uuid' => 'cdr-manual-merge-1',
+            'direction' => 'INBOUND',
+            'outcome' => 'answered',
+            'duration_seconds' => 90,
+            'started_at' => Carbon::now()->subHours(5),
+            'customer_phone' => '+919700112233',
+            'customer_phone_digits' => '9700112233',
+            'employee_user_id' => $this->superAdmin->id,
+            'lead_id' => $leadId,
+            'lead_followup_id' => $syncedLeadFollowupId,
+            'wrapup_remarks' => 'Customer asked for visit tomorrow.',
+            'created_at' => Carbon::now()->subHours(5),
+            'updated_at' => Carbon::now()->subHours(5),
+        ]);
+
+        // 2) Newer Manual WhatsApp Call on Lead to Customer
+        DB::table('lead_followups')->insert([
+            'lead_id' => $leadId,
+            'followup_at' => Carbon::now()->subMinutes(30),
+            'remarks' => 'Confirmed morning slot on WhatsApp call.',
+            'contact_channel' => 'call',
+            'call_medium' => 'whatsapp',
+            'call_direction' => 'outbound',
+            'call_format' => 'single',
+            'call_duration_seconds' => 195,
+            'call_status' => 'connected',
+            'called_party_type' => 'customer',
+            'called_name' => 'Farooq Ahmad',
+            'called_number' => '+919700112233',
+            'followup_status' => 'taken',
+            'created_by' => $this->superAdmin->id,
+            'created_at' => Carbon::now()->subMinutes(30),
+            'updated_at' => Carbon::now()->subMinutes(30),
+        ]);
+
+        // 3) Manual Direct Call on Booking to PROVIDER (must show for Provider, NOT leak into Customer's Last Call)
+        DB::table('booking_followups')->insert([
+            'booking_id' => $bookingId,
+            'date' => Carbon::now()->subMinutes(10),
+            'followup_at' => Carbon::now()->subMinutes(10),
+            'for' => 'provider',
+            'status' => 'completed',
+            'remarks' => 'Provider phone rang, no answer.',
+            'contact_channel' => 'call',
+            'call_medium' => 'direct',
+            'call_direction' => 'outbound',
+            'call_format' => 'single',
+            'call_duration_seconds' => 0,
+            'call_status' => 'no_answer',
+            'called_party_type' => 'provider',
+            'called_name' => 'Imran Technician',
+            'called_number' => '+919700445566',
+            'created_by' => $this->superAdmin->id,
+            'created_at' => Carbon::now()->subMinutes(10),
+            'updated_at' => Carbon::now()->subMinutes(10),
+        ]);
+
+        $service = app(QuickPhoneLookupService::class);
+
+        // Customer lookup: most recent call is the Manual WhatsApp Call (not the older Superfone call, and not the Provider's call)
+        $custResult = $service->lookup('9700112233', $this->superAdmin);
+        $this->assertNotNull($custResult['last_call']);
+        $this->assertTrue($custResult['last_call']['is_manual']);
+        $this->assertSame('whatsapp', $custResult['last_call']['source']);
+        $this->assertSame('WhatsApp Call', $custResult['last_call']['source_label']);
+        $this->assertSame('OUTBOUND', $custResult['last_call']['direction']);
+        $this->assertSame('answered', $custResult['last_call']['outcome']);
+        $this->assertSame('3:15', $custResult['last_call']['duration_label']);
+        $this->assertStringContainsString('WhatsApp call', (string) $custResult['last_call']['remarks']);
+
+        // Combined call stats: 1 Superfone + 1 Manual (auto-synced lead_followup NOT double-counted)
+        $this->assertSame(2, $custResult['call_stats']['total']);
+        $this->assertSame(1, $custResult['call_stats']['superfone_total']);
+        $this->assertSame(1, $custResult['call_stats']['manual_total']);
+        $this->assertSame(2, $custResult['call_stats']['answered']);
+        $this->assertSame(1, $custResult['call_stats']['outbound']);
+        $this->assertSame(1, $custResult['call_stats']['inbound']);
+
+        // Timeline: both Superfone and Manual WhatsApp Call appear under category = 'call', with no duplicate followup
+        $callEvents = array_values(array_filter(
+            $custResult['interactions'],
+            fn (array $ev) => ($ev['category'] ?? null) === 'call'
+        ));
+        $this->assertCount(2, $callEvents);
+        $this->assertStringContainsString('WhatsApp Call', (string) $callEvents[0]['badge']);
+        $this->assertStringContainsString('Superfone', (string) $callEvents[1]['badge']);
+
+        // Provider lookup: sees the Manual Direct Call on the booking as Last Call even with 0 Superfone calls
+        $provResult = $service->lookup('9700445566', $this->superAdmin);
+        $this->assertNotNull($provResult['last_call']);
+        $this->assertTrue($provResult['last_call']['is_manual']);
+        $this->assertSame('direct', $provResult['last_call']['source']);
+        $this->assertSame('Direct Call', $provResult['last_call']['source_label']);
+        $this->assertSame('unanswered', $provResult['last_call']['outcome']);
+        $this->assertSame('No answer', $provResult['last_call']['outcome_label']);
+        $this->assertSame('Booking #100999', $provResult['last_call']['linked_label']);
+        $this->assertSame(1, $provResult['call_stats']['total']);
+        $this->assertSame(0, $provResult['call_stats']['superfone_total']);
+        $this->assertSame(1, $provResult['call_stats']['manual_total']);
+
+        // Conference call involving both Customer & Provider matches secondary participant too
+        DB::table('booking_followups')->insert([
+            'booking_id' => $bookingId,
+            'date' => Carbon::now()->subMinutes(2),
+            'followup_at' => Carbon::now()->subMinutes(2),
+            'for' => 'customer',
+            'status' => 'completed',
+            'remarks' => 'Conference call aligned arrival time.',
+            'contact_channel' => 'call',
+            'call_medium' => 'whatsapp',
+            'call_direction' => 'outbound',
+            'call_format' => 'conference',
+            'call_duration_seconds' => 140,
+            'call_status' => 'connected',
+            'called_party_type' => 'customer',
+            'called_name' => 'Farooq Ahmad',
+            'called_number' => '+919700112233',
+            'conference_participants' => json_encode([
+                ['type' => 'customer', 'id' => $customerId, 'name' => 'Farooq Ahmad', 'phone' => '+919700112233'],
+                ['type' => 'provider', 'id' => $providerId, 'name' => 'Imran Technician', 'phone' => '+919700445566'],
+            ]),
+            'created_by' => $this->superAdmin->id,
+            'created_at' => Carbon::now()->subMinutes(2),
+            'updated_at' => Carbon::now()->subMinutes(2),
+        ]);
+
+        $provAfterConf = $service->lookup('9700445566', $this->superAdmin);
+        $this->assertTrue($provAfterConf['last_call']['is_conference']);
+        $this->assertSame('WhatsApp Call', $provAfterConf['last_call']['source_label']);
+        $this->assertSame(2, $provAfterConf['call_stats']['total']);
+        $this->assertSame(2, $provAfterConf['call_stats']['manual_total']);
     }
 }

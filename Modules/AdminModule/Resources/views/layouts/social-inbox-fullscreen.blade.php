@@ -38,6 +38,7 @@
     <link rel="stylesheet" href="{{ asset('assets/admin-module') }}/css/style.css?v={{ $adminAssetVersion }}"/>
     <link rel="stylesheet" href="{{ asset('assets/admin-module') }}/css/dev.css?v={{ $adminAssetVersion }}"/>
     <link rel="stylesheet" href="{{ asset('assets/admin-module/css/admin-ai-manager.css') }}?v={{ @filemtime(public_path('assets/admin-module/css/admin-ai-manager.css')) ?: time() }}"/>
+    <link rel="stylesheet" href="{{ asset('assets/admin-module/css/ai-improvise.css') }}?v={{ @filemtime(public_path('assets/admin-module/css/ai-improvise.css')) ?: time() }}"/>
     <link rel="stylesheet" href="{{ asset('assets/common') }}/css/common.css"/>
     <link rel="stylesheet" href="{{ asset('assets/common') }}/plugins/cropperjs/cropper.min.css"/>
     <link rel="stylesheet" href="{{ asset('assets/common') }}/css/image-crop-upload.css?v={{ @filemtime(public_path('assets/common/css/image-crop-upload.css')) ?: time() }}"/>
@@ -102,6 +103,7 @@
 <script src="{{ asset('assets/admin-module') }}/js/toastr.js"></script>
 <script src="{{ asset('assets/admin-module') }}/js/dev.js"></script>
 <script src="{{ asset('assets/admin-module') }}/js/keyword-highlight.js"></script>
+<script src="{{ asset('assets/admin-module/js/ai-improvise.js') }}?v={{ @filemtime(public_path('assets/admin-module/js/ai-improvise.js')) ?: time() }}"@if(Route::has('admin.ai.improvise-text')) data-ai-improvise-url="{{ route('admin.ai.improvise-text') }}"@endif></script>
 
 <span class="system-default-country-code" data-value="in" data-initial-country="in"></span>
 <link rel="stylesheet" href="{{ asset('assets/libs/intl-tel-input/css/intlTelInput.css') }}"/>

@@ -846,157 +846,30 @@
                         </div>
                     </div>
 
-                    <div class="modal fade" id="addCallLogModal" tabindex="-1" aria-labelledby="addCallLogModalLabel" aria-hidden="true">
-                        <div class="modal-dialog modal-dialog-centered">
-                            <div class="modal-content">
-                                <div class="modal-header border-0">
-                                    <h5 class="modal-title" id="addCallLogModalLabel">{{ translate('Add_Call_Log') }}</h5>
-                                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ translate('Close') }}"></button>
-                                </div>
-                                <form method="POST"
-                                      action="{{ route('admin.lead.call-logs.store', $lead->id) }}"
-                                      enctype="multipart/form-data"
-                                      id="add-call-log-form"
-                                      data-store-url="{{ route('admin.lead.call-logs.store', $lead->id) }}"
-                                      data-update-url-template="{{ route('admin.lead.call-logs.update', [$lead->id, '__FOLLOWUP__']) }}">
-                                    @csrf
-                                    <input type="hidden" name="call_log_form" value="1">
-                                    <input type="hidden" name="call_log_mode" id="call-log-mode-input" value="{{ old('call_log_mode', 'add') }}">
-                                    <input type="hidden" name="call_log_followup_id" id="call-log-followup-id-input" value="{{ old('call_log_followup_id') }}">
-                                    <input type="hidden" name="_method" id="call-log-method-input" value="PUT" disabled>
-                                    @if(!empty($inModal))
-                                        <input type="hidden" name="in_modal" value="1">
-                                    @endif
-                                    <div class="modal-body pt-0">
-                                        @php
-                                            $defaultCalledPartyType = old(
-                                                'called_party_type',
-                                                \Modules\LeadManagement\Entities\LeadFollowup::CALLED_PARTY_CUSTOMER
-                                            );
-                                        @endphp
-                                        <div class="mb-3">
-                                            <label class="form-label">{{ translate('Who_You_Called') }}</label>
-                                            <div class="d-flex flex-wrap gap-3 mb-2">
-                                                @foreach([
-                                                    \Modules\LeadManagement\Entities\LeadFollowup::CALLED_PARTY_CUSTOMER => translate('Customer'),
-                                                    \Modules\LeadManagement\Entities\LeadFollowup::CALLED_PARTY_PROVIDER => translate('Provider'),
-                                                    \Modules\LeadManagement\Entities\LeadFollowup::CALLED_PARTY_OTHER => translate('Other'),
-                                                ] as $partyType => $partyLabel)
-                                                    <div class="form-check">
-                                                        <input class="form-check-input js-call-log-party-type"
-                                                               type="radio"
-                                                               name="called_party_type"
-                                                               id="call-log-party-{{ $partyType }}"
-                                                               value="{{ $partyType }}"
-                                                               {{ $defaultCalledPartyType === $partyType ? 'checked' : '' }}>
-                                                        <label class="form-check-label" for="call-log-party-{{ $partyType }}">{{ $partyLabel }}</label>
-                                                    </div>
-                                                @endforeach
-                                            </div>
-                                            @error('called_party_type')
-                                            <div class="text-danger small mt-1">{{ $message }}</div>
-                                            @enderror
-
-                                            <div class="call-log-party-panel call-log-party-panel--customer {{ $defaultCalledPartyType === \Modules\LeadManagement\Entities\LeadFollowup::CALLED_PARTY_CUSTOMER ? '' : 'd-none' }}">
-                                                <label class="form-label small text-muted mb-1">{{ translate('Customer') }}</label>
-                                                <input type="text"
-                                                       class="form-control mb-2"
-                                                       value="{{ $lead->name ?: '—' }}"
-                                                       readonly>
-                                                <input type="text"
-                                                       class="form-control"
-                                                       value="{{ $lead->phone_number ?: '—' }}"
-                                                       readonly>
-                                            </div>
-
-                                            <div class="call-log-party-panel call-log-party-panel--provider {{ $defaultCalledPartyType === \Modules\LeadManagement\Entities\LeadFollowup::CALLED_PARTY_PROVIDER ? '' : 'd-none' }}">
-                                                <label class="form-label small text-muted mb-1" for="call-log-provider-select">{{ translate('Select_Provider') }}</label>
-                                                <select name="called_provider_id"
-                                                        id="call-log-provider-select"
-                                                        class="form-control"
-                                                        data-placeholder="{{ translate('Search_provider_by_name_or_phone') }}"
-                                                        data-selected="{{ old('called_provider_id') }}">
-                                                    <option value="">{{ translate('Select_Provider') }}</option>
-                                                </select>
-                                                @error('called_provider_id')
-                                                <div class="text-danger small mt-1">{{ $message }}</div>
-                                                @enderror
-                                                <div id="call-log-provider-preview" class="small text-muted mt-2 d-none"></div>
-                                            </div>
-
-                                            <div class="call-log-party-panel call-log-party-panel--other {{ $defaultCalledPartyType === \Modules\LeadManagement\Entities\LeadFollowup::CALLED_PARTY_OTHER ? '' : 'd-none' }}">
-                                                <label class="form-label small text-muted mb-1" for="call-log-other-name">{{ translate('Name') }}</label>
-                                                <input type="text"
-                                                       name="called_name"
-                                                       id="call-log-other-name"
-                                                       class="form-control mb-2"
-                                                       value="{{ old('called_name') }}"
-                                                       maxlength="255">
-                                                @error('called_name')
-                                                <div class="text-danger small mt-1">{{ $message }}</div>
-                                                @enderror
-                                                <label class="form-label small text-muted mb-1" for="call-log-other-number">{{ translate('Phone') }}</label>
-                                                <input type="text"
-                                                       name="called_number"
-                                                       id="call-log-other-number"
-                                                       class="form-control"
-                                                       value="{{ old('called_number') }}"
-                                                       maxlength="32">
-                                                @error('called_number')
-                                                <div class="text-danger small mt-1">{{ $message }}</div>
-                                                @enderror
-                                            </div>
-                                        </div>
-                                        <div class="mb-3">
-                                            <label class="form-label">{{ translate('When_You_Called') }}</label>
-                                            <input type="datetime-local"
-                                                   name="called_at"
-                                                   id="call-log-called-at-input"
-                                                   class="form-control"
-                                                   value="{{ old('called_at', now()->format('Y-m-d\TH:i')) }}"
-                                                   required>
-                                            @error('called_at')
-                                            <div class="text-danger small mt-1">{{ $message }}</div>
-                                            @enderror
-                                        </div>
-                                        <div class="mb-3">
-                                            <label class="form-label">{{ translate('Remarks') }}</label>
-                                            <textarea name="remarks"
-                                                      class="form-control"
-                                                      rows="3"
-                                                      placeholder="{{ translate('Add_call_log_remarks') }}">{{ old('remarks') }}</textarea>
-                                            @error('remarks')
-                                            <div class="text-danger small mt-1">{{ $message }}</div>
-                                            @enderror
-                                        </div>
-                                        <div class="mb-0">
-                                            <label class="form-label">{{ translate('Voice_Recording') }}</label>
-                                            <div id="call-log-current-recording" class="small text-muted mb-2 d-none"></div>
-                                            <input type="file"
-                                                   name="recording"
-                                                   id="call-log-recording-input"
-                                                   class="form-control"
-                                                   accept="audio/*,video/mp4,.mp3,.wav,.webm,.ogg,.m4a,.aac,.mp4">
-                                            <div class="form-text">{{ translate('Upload_call_recording_optional_max_10MB') }}</div>
-                                            @error('recording')
-                                            <div class="text-danger small mt-1">{{ $message }}</div>
-                                            @enderror
-                                        </div>
-                                    </div>
-                                    <div class="modal-footer border-0 d-flex justify-content-end gap-2 pb-4">
-                                        <button type="button"
-                                                class="btn btn--secondary"
-                                                data-bs-dismiss="modal">
-                                            {{ translate('Cancel') }}
-                                        </button>
-                                        <button type="submit" class="btn btn--primary" id="call-log-submit-btn">
-                                            {{ translate('Add_Call_Log') }}
-                                        </button>
-                                    </div>
-                                </form>
-                            </div>
-                        </div>
-                    </div>
+                    @php
+                        $leadCallLogOpen = app(\Modules\LeadManagement\Services\LeadOpenStatusService::class)->isLeadOpen($lead);
+                        $leadCallLogExistingFollowup = ($lead->next_followup_at && $lead->next_followup_at->isFuture())
+                            ? $lead->next_followup_at->format('d M, h:i A')
+                            : null;
+                        $leadCallLogWaContext = app(\Modules\LeadManagement\Services\CallWrapupWhatsAppService::class)
+                            ->contextForLead($lead);
+                    @endphp
+                    @include('leadmanagement::admin.calls._manual_call_log_modal', [
+                        'entityType' => 'lead',
+                        'storeUrl' => route('admin.lead.call-logs.store', $lead->id),
+                        'updateUrlTemplate' => route('admin.lead.call-logs.update', [$lead->id, '__FOLLOWUP__']),
+                        'providerSearchUrl' => route('admin.lead.search-providers'),
+                        'whatsappTemplatesUrl' => route('admin.lead.call-logs.whatsapp-templates'),
+                        'whatsappDraftUrl' => route('admin.lead.call-logs.whatsapp-draft', $lead->id),
+                        'customerName' => $lead->name ?: '',
+                        'customerPhone' => $lead->phone_number ?: '',
+                        'customerLabel' => translate('Customer'),
+                        'canScheduleFollowup' => $leadCallLogOpen,
+                        'followupRequiredByDefault' => $leadCallLogOpen && $leadCallLogExistingFollowup === null,
+                        'existingFutureFollowup' => $leadCallLogExistingFollowup,
+                        'whatsappContext' => $leadCallLogWaContext,
+                        'inModal' => !empty($inModal),
+                    ])
 
                     <div class="modal fade" id="addFollowupModal" tabindex="-1" aria-labelledby="addFollowupModalLabel" aria-hidden="true">
                         <div class="modal-dialog modal-dialog-centered">
@@ -2190,262 +2063,14 @@
                 $(document).on('change', '#followup-contact-channel', toggleFollowupRecordingField);
                 $(document).on('change', 'input[name="followup_action"]', toggleFollowupActionFields);
 
-                @if($errors->any() && (old('followup_mode') || $errors->has('contact_channel') || $errors->has('recording') || $errors->has('next_followup_at')))
+                @if($errors->any() && !old('call_log_form') && (old('followup_mode') || $errors->has('contact_channel') || $errors->has('recording') || $errors->has('next_followup_at')))
                 configureFollowupModal(@json(old('followup_mode', 'add')));
                 leadShowModal($modal);
                 @endif
-
-                @if($errors->any() && old('call_log_form'))
-                configureCallLogModal(@json(old('call_log_mode', 'add')), @json(old('call_log_followup_id')));
-                leadShowModal($('#addCallLogModal'));
-                @endif
             });
-
-            (function () {
-                var $callLogModal = $('#addCallLogModal');
-                var $callLogForm = $('#add-call-log-form');
-                var $callLogProviderSelect = $('#call-log-provider-select');
-                var $callLogProviderPreview = $('#call-log-provider-preview');
-                var $callLogCurrentRecording = $('#call-log-current-recording');
-                var callLogProviderData = {};
-                var callLogLabels = {
-                    addTitle: @json(translate('Add_Call_Log')),
-                    editTitle: @json(translate('Edit_Call_Log')),
-                    addSubmit: @json(translate('Add_Call_Log')),
-                    editSubmit: @json(translate('Update')),
-                    currentRecording: @json(translate('Current_recording')),
-                    replaceRecording: @json(translate('Upload_new_recording_to_replace')),
-                };
-
-                function destroyCallLogProviderSelect2() {
-                    if ($callLogProviderSelect.length && $callLogProviderSelect.data('select2')) {
-                        $callLogProviderSelect.select2('destroy');
-                    }
-                }
-
-                function updateCallLogProviderPreview() {
-                    var selectedId = $callLogProviderSelect.val();
-                    var selected = selectedId ? callLogProviderData[String(selectedId)] : null;
-
-                    if (!selected || (!selected.name && !selected.phone)) {
-                        $callLogProviderPreview.addClass('d-none').text('');
-                        return;
-                    }
-
-                    var parts = [];
-                    if (selected.name) {
-                        parts.push(selected.name);
-                    }
-                    if (selected.phone) {
-                        parts.push(selected.phone);
-                    }
-
-                    $callLogProviderPreview.removeClass('d-none').text(parts.join(' · '));
-                }
-
-                function initCallLogProviderSelect2() {
-                    if (!$callLogProviderSelect.length) {
-                        return;
-                    }
-
-                    destroyCallLogProviderSelect2();
-
-                    var selected = $callLogProviderSelect.data('selected') || '';
-                    $callLogProviderSelect.select2({
-                        width: '100%',
-                        allowClear: true,
-                        placeholder: $callLogProviderSelect.data('placeholder') || '',
-                        ajax: {
-                            url: providerSearchUrl,
-                            dataType: 'json',
-                            delay: 250,
-                            data: function (params) {
-                                return {
-                                    q: params.term || '',
-                                };
-                            },
-                            processResults: function (data) {
-                                (data.results || []).forEach(function (item) {
-                                    callLogProviderData[String(item.id)] = {
-                                        name: item.name || '',
-                                        phone: item.phone || '',
-                                    };
-                                });
-
-                                return data;
-                            },
-                            cache: true,
-                        },
-                        minimumInputLength: 0,
-                        dropdownParent: $(document.body),
-                    });
-
-                    $callLogProviderSelect.off('change.callLogProvider').on('change.callLogProvider', updateCallLogProviderPreview);
-
-                    if (selected) {
-                        $.get(providerSearchUrl, { selected: selected }, function (data) {
-                            var match = (data.results || []).find(function (item) {
-                                return String(item.id) === String(selected);
-                            });
-
-                            if (match) {
-                                callLogProviderData[String(match.id)] = {
-                                    name: match.name || '',
-                                    phone: match.phone || '',
-                                };
-                                var option = new Option(match.text, match.id, true, true);
-                                $callLogProviderSelect.append(option).trigger('change');
-                            }
-                        });
-                    }
-                }
-
-                function toggleCallLogPartyPanels() {
-                    var partyType = $('input[name="called_party_type"]:checked').val() || 'customer';
-
-                    $('.call-log-party-panel').addClass('d-none');
-                    $('.call-log-party-panel--' + partyType).removeClass('d-none');
-
-                    if (partyType === 'provider') {
-                        window.setTimeout(initCallLogProviderSelect2, 0);
-                    } else {
-                        destroyCallLogProviderSelect2();
-                        $callLogProviderPreview.addClass('d-none').text('');
-                    }
-                }
-
-                function setCallLogCurrentRecording(hasRecording, recordingName) {
-                    if (!hasRecording) {
-                        $callLogCurrentRecording.addClass('d-none').text('');
-                        return;
-                    }
-
-                    var label = callLogLabels.currentRecording;
-                    if (recordingName) {
-                        label += ': ' + recordingName;
-                    }
-                    label += '. ' + callLogLabels.replaceRecording;
-                    $callLogCurrentRecording.removeClass('d-none').text(label);
-                }
-
-                window.configureCallLogModal = function (mode, followupId, payload) {
-                    mode = mode || 'add';
-                    payload = payload || {};
-
-                    var isEdit = mode === 'edit' && followupId;
-                    var storeUrl = $callLogForm.data('store-url');
-                    var updateTemplate = $callLogForm.data('update-url-template') || '';
-
-                    $('#call-log-mode-input').val(mode);
-                    $('#call-log-followup-id-input').val(isEdit ? followupId : '');
-                    $('#call-log-method-input').val('PUT').prop('disabled', !isEdit);
-                    $callLogForm.attr('action', isEdit ? updateTemplate.replace('__FOLLOWUP__', followupId) : storeUrl);
-                    $('#addCallLogModalLabel').text(isEdit ? callLogLabels.editTitle : callLogLabels.addTitle);
-                    $('#call-log-submit-btn').text(isEdit ? callLogLabels.editSubmit : callLogLabels.addSubmit);
-
-                    if (!isEdit) {
-                        if ($callLogForm[0]) {
-                            $callLogForm[0].reset();
-                        }
-                        $('#call-log-mode-input').val('add');
-                        $('#call-log-method-input').prop('disabled', true);
-                        $callLogForm.attr('action', storeUrl);
-                        $('input[name="called_party_type"][value="customer"]').prop('checked', true);
-                        $('#call-log-other-name').val('');
-                        $('#call-log-other-number').val('');
-                        $callLogProviderSelect.data('selected', '');
-                        destroyCallLogProviderSelect2();
-                        $callLogProviderSelect.val('').trigger('change');
-                        setCallLogCurrentRecording(false);
-                        return;
-                    }
-
-                    var partyType = payload.partyType || 'customer';
-                    $('input[name="called_party_type"][value="' + partyType + '"]').prop('checked', true);
-                    $('#call-log-called-at-input').val(payload.calledAt || '');
-                    $callLogForm.find('textarea[name="remarks"]').val(payload.remarks || '');
-
-                    if (partyType === 'other') {
-                        $('#call-log-other-name').val(payload.calledName || '');
-                        $('#call-log-other-number').val(payload.calledNumber || '');
-                    } else {
-                        $('#call-log-other-name').val('');
-                        $('#call-log-other-number').val('');
-                    }
-
-                    $callLogProviderSelect.data('selected', partyType === 'provider' ? (payload.providerId || '') : '');
-                    setCallLogCurrentRecording(payload.hasRecording === '1' || payload.hasRecording === true, payload.recordingName || '');
-                    toggleCallLogPartyPanels();
-                };
-
-                $(document).on('change', '.js-call-log-party-type', toggleCallLogPartyPanels);
-
-                $(document).on('click', '.js-add-call-log-btn', function () {
-                    configureCallLogModal('add');
-                });
-
-                $(document).on('click', '.js-edit-call-log-btn', function () {
-                    var $btn = $(this);
-                    configureCallLogModal('edit', $btn.data('followup-id'), {
-                        partyType: $btn.data('party-type'),
-                        providerId: $btn.data('provider-id'),
-                        calledName: $btn.data('called-name'),
-                        calledNumber: $btn.data('called-number'),
-                        calledAt: $btn.data('called-at'),
-                        remarks: $btn.data('remarks'),
-                        hasRecording: String($btn.data('has-recording') || '0'),
-                        recordingName: $btn.data('recording-name') || '',
-                    });
-                });
-
-                $(document).on('click', '.js-delete-call-log-btn', function () {
-                    var $btn = $(this);
-                    if (!confirm(@json(translate('Are_you_sure')))) {
-                        return;
-                    }
-
-                    var url = $btn.data('url');
-                    if (!url) {
-                        return;
-                    }
-
-                    $btn.prop('disabled', true);
-                    fetch(url, {
-                        method: 'DELETE',
-                        headers: {
-                            'X-CSRF-TOKEN': $('meta[name="csrf-token"]').attr('content') || '',
-                            'Accept': 'application/json',
-                            'X-Requested-With': 'XMLHttpRequest',
-                        },
-                    })
-                        .then(function (response) {
-                            if (!response.ok) {
-                                throw new Error('delete failed');
-                            }
-                            window.location.reload();
-                        })
-                        .catch(function () {
-                            $btn.prop('disabled', false);
-                            if (typeof toastr !== 'undefined') {
-                                toastr.error(@json(translate('Failed_to_update')));
-                            }
-                        });
-                });
-
-                $callLogModal.on('shown.bs.modal', function () {
-                    toggleCallLogPartyPanels();
-                });
-
-                $callLogModal.on('hidden.bs.modal', function () {
-                    destroyCallLogProviderSelect2();
-                    $callLogProviderPreview.addClass('d-none').text('');
-                    configureCallLogModal('add');
-                });
-
-                toggleCallLogPartyPanels();
-            })();
         })(jQuery);
     </script>
+    <script src="{{ asset('assets/admin-module/js/manual-call-log-wrapup.js') }}?v={{ @filemtime(public_path('assets/admin-module/js/manual-call-log-wrapup.js')) ?: time() }}"></script>
     <script>
         (function ($) {
             "use strict";

@@ -111,12 +111,29 @@
         return '<button type="button" class="pk-copy-phone-btn" data-copy-phone="' + escapeHtml(phoneValue) + '" data-copied-label="' + escapeHtml(copiedLabel) + '" title="' + escapeHtml(copyLabel) + '" aria-label="' + escapeHtml(copyLabel + ' ' + phoneValue) + '"><span class="material-icons" aria-hidden="true">content_copy</span></button>';
     }
 
+    function callSourceBadgeHtml(call) {
+        if (!call || !call.source_label) {
+            return '';
+        }
+        var tone = 'slate';
+        if (call.source === 'whatsapp') {
+            tone = 'whatsapp';
+        } else if (call.is_manual) {
+            tone = 'blue';
+        }
+        var html = '<span class="qpl-badge qpl-badge--' + tone + '">' + escapeHtml(call.source_label) + '</span>';
+        if (call.is_conference) {
+            html += '<span class="qpl-badge qpl-badge--violet">Conference</span>';
+        }
+        return html;
+    }
+
     function renderLastCall(shell, data) {
         var call = data.last_call;
         var stats = data.call_stats;
         var turbo = linkAttrs(shell);
 
-        if (!data.permissions || !data.permissions.lead_view) {
+        if (!data.permissions || (!data.permissions.lead_view && !data.permissions.booking_view)) {
             return '';
         }
 
@@ -124,7 +141,7 @@
             return '<div class="qpl-last-call qpl-last-call--none">'
                 + '<span class="d-inline-flex align-items-center gap-1">'
                 + '<span class="material-symbols-outlined" style="font-size:15px;">call_end</span>'
-                + 'No Superfone calls recorded for this number yet.'
+                + 'No calls recorded for this number yet.'
                 + '</span></div>';
         }
 
@@ -143,6 +160,7 @@
         html += '<div class="qpl-last-call__main">';
         html += '<div class="qpl-last-call__eyebrow">'
             + '<span class="qpl-eyebrow-label">Last Call</span>'
+            + callSourceBadgeHtml(call)
             + '<span class="qpl-badge qpl-badge--' + badgeTone + '">' + escapeHtml(call.direction_label + ' · ' + call.outcome_label) + '</span>';
         if (call.has_recording) {
             html += '<span class="qpl-badge qpl-badge--slate"><span class="material-symbols-outlined" style="font-size:12px;">graphic_eq</span> Recording</span>';
@@ -159,6 +177,9 @@
         }
         if (call.agent_name) {
             html += '<span><span class="material-symbols-outlined">support_agent</span>' + escapeHtml(call.agent_name) + '</span>';
+        }
+        if (call.conference_label) {
+            html += '<span><span class="material-symbols-outlined">groups</span>' + escapeHtml(call.conference_label) + '</span>';
         }
         if (call.linked_label) {
             if (call.linked_url) {
@@ -178,11 +199,15 @@
         html += '</div>';
 
         if (stats && stats.total > 0) {
+            var totalTitle = (stats.superfone_total != null || stats.manual_total != null)
+                ? ' title="Superfone: ' + escapeHtml(stats.superfone_total || 0) + ' · Manual: ' + escapeHtml(stats.manual_total || 0) + '"'
+                : '';
             html += '<div class="qpl-call-stats">'
-                + '<span class="qpl-stat-pill">Total <strong>' + escapeHtml(stats.total) + '</strong></span>'
+                + '<span class="qpl-stat-pill"' + totalTitle + '>Total <strong>' + escapeHtml(stats.total) + '</strong></span>'
                 + '<span class="qpl-stat-pill">Answered <strong>' + escapeHtml(stats.answered) + '</strong></span>'
                 + '<span class="qpl-stat-pill">Missed <strong>' + escapeHtml(stats.missed) + '</strong></span>'
                 + '<span class="qpl-stat-pill">Outbound <strong>' + escapeHtml(stats.outbound) + '</strong></span>'
+                + (stats.manual_total > 0 ? '<span class="qpl-stat-pill">Manual <strong>' + escapeHtml(stats.manual_total) + '</strong></span>' : '')
                 + '</div>';
         }
 
@@ -655,7 +680,7 @@
         var call = data.last_call;
         var stats = data.call_stats;
         var turbo = linkAttrs(shell);
-        var hasPerm = data.permissions && data.permissions.lead_view;
+        var hasPerm = data.permissions && (data.permissions.lead_view || data.permissions.booking_view);
 
         var cardTone = '';
         var badgeTone = 'amber';
@@ -676,6 +701,7 @@
             + '<span class="qpl-section__title"><span class="material-symbols-outlined">call</span> Last Call</span>'
             + '<div class="d-flex align-items-center gap-1 flex-wrap">';
         if (call) {
+            html += callSourceBadgeHtml(call);
             html += '<span class="qpl-badge qpl-badge--' + badgeTone + '">' + escapeHtml(call.direction_label + ' · ' + call.outcome_label) + '</span>';
             if (call.wrapup_pending && call.wrapup_url) {
                 html += '<a href="' + escapeHtml(call.wrapup_url) + '" class="qpl-badge qpl-badge--red text-decoration-none"' + turbo + '>Wrap-up</a>';
@@ -690,7 +716,7 @@
         if (!hasPerm) {
             html += '<div class="qpl-top-card__empty">No call view permission.</div>';
         } else if (!call) {
-            html += '<div class="qpl-top-card__empty"><span class="material-symbols-outlined" style="font-size:16px;">call_end</span><span>No Superfone calls recorded yet.</span></div>';
+            html += '<div class="qpl-top-card__empty"><span class="material-symbols-outlined" style="font-size:16px;">call_end</span><span>No calls recorded yet.</span></div>';
         } else {
             html += '<div class="qpl-last-call__meta">';
             html += '<span><span class="material-symbols-outlined">schedule</span>' + escapeHtml(call.at_label) + (call.at_human ? ' (' + escapeHtml(call.at_human) + ')' : '') + '</span>';
@@ -699,6 +725,9 @@
             }
             if (call.agent_name) {
                 html += '<span><span class="material-symbols-outlined">support_agent</span>' + escapeHtml(call.agent_name) + '</span>';
+            }
+            if (call.conference_label) {
+                html += '<span><span class="material-symbols-outlined">groups</span>' + escapeHtml(call.conference_label) + '</span>';
             }
             if (call.linked_label) {
                 if (call.linked_url) {
@@ -718,11 +747,15 @@
             }
 
             if (stats && stats.total > 0) {
+                var totalTitle = (stats.superfone_total != null || stats.manual_total != null)
+                    ? ' title="Superfone: ' + escapeHtml(stats.superfone_total || 0) + ' · Manual: ' + escapeHtml(stats.manual_total || 0) + '"'
+                    : '';
                 html += '<div class="qpl-call-stats" style="margin-top:auto;">'
-                    + '<span class="qpl-stat-pill">Total <strong>' + escapeHtml(stats.total) + '</strong></span>'
+                    + '<span class="qpl-stat-pill"' + totalTitle + '>Total <strong>' + escapeHtml(stats.total) + '</strong></span>'
                     + '<span class="qpl-stat-pill">Ans <strong>' + escapeHtml(stats.answered) + '</strong></span>'
                     + '<span class="qpl-stat-pill">Miss <strong>' + escapeHtml(stats.missed) + '</strong></span>'
                     + '<span class="qpl-stat-pill">Out <strong>' + escapeHtml(stats.outbound) + '</strong></span>'
+                    + (stats.manual_total > 0 ? '<span class="qpl-stat-pill">Manual <strong>' + escapeHtml(stats.manual_total) + '</strong></span>' : '')
                     + '</div>';
             }
         }
@@ -1254,11 +1287,34 @@
             });
     }
 
+    function isMacPlatform() {
+        var platform = (navigator.userAgentData && navigator.userAgentData.platform)
+            || navigator.platform
+            || navigator.userAgent
+            || '';
+        return /mac|iphone|ipad|ipod/i.test(platform);
+    }
+
+    function updateFabShortcutHint() {
+        var fab = document.getElementById('qpl-floating-btn');
+        if (!fab) {
+            return;
+        }
+        var isMac = isMacPlatform();
+        var badge = fab.querySelector('.js-qpl-fab-kbd') || fab.querySelector('.qpl-fab__kbd');
+        if (badge) {
+            badge.textContent = isMac ? 'Opt+P' : 'Alt+P';
+        }
+        var baseTitle = fab.getAttribute('data-title-base') || fab.getAttribute('aria-label') || 'Quick Number Search';
+        fab.setAttribute('title', baseTitle + (isMac ? ' (Option+P / ⌥P)' : ' (Alt+P)'));
+    }
+
     function hydrateAll() {
         document.querySelectorAll('.js-quick-phone-lookup').forEach(function (shell) {
             renderRecents(shell);
             updateClearVisibility(shell);
         });
+        updateFabShortcutHint();
         initDraggableFab();
     }
     window.__pkQuickPhoneLookupHydrate = hydrateAll;
@@ -1616,9 +1672,14 @@
         fab.classList.add('is-positioned');
         fab.classList.toggle('is-dock-left', dock === 'left');
         fab.classList.toggle('is-free', dock === 'free');
-        fab.style.left = Math.round(x) + 'px';
+        if (dock === 'right') {
+            fab.style.left = 'auto';
+            fab.style.right = '0px';
+        } else {
+            fab.style.left = Math.round(x) + 'px';
+            fab.style.right = 'auto';
+        }
         fab.style.top = Math.round(y) + 'px';
-        fab.style.right = 'auto';
 
         return { x: Math.round(x), y: Math.round(y), dock: dock };
     }
@@ -1767,22 +1828,41 @@
         }
     });
 
-    document.addEventListener('keydown', function (event) {
-        // Alt+P toggles floating Quick Number Search modal from anywhere
-        if (event.altKey && !event.ctrlKey && !event.metaKey && (event.key === 'p' || event.key === 'P')) {
-            var modal = getFloatingModal();
-            if (!modal) {
-                return;
-            }
-            event.preventDefault();
-            if (modal.hidden) {
-                openFloatingModal();
-            } else {
-                closeFloatingModal();
-            }
+    function isQuickSearchShortcut(event) {
+        if (!event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) {
+            return false;
+        }
+        // Use event.code === 'KeyP' so macOS Option+P (which reports event.key === 'π')
+        // and non-Latin keyboard layouts trigger reliably alongside Alt+P on Windows/Linux.
+        return event.code === 'KeyP'
+            || event.key === 'p'
+            || event.key === 'P'
+            || event.key === 'π'
+            || event.keyCode === 80;
+    }
+
+    window.addEventListener('keydown', function (event) {
+        // Alt+P (Windows/Linux) or Option+P (macOS) toggles floating Quick Number Search modal from anywhere
+        if (!isQuickSearchShortcut(event)) {
             return;
         }
+        var modal = getFloatingModal();
+        if (!modal) {
+            return;
+        }
+        event.preventDefault();
+        event.stopPropagation();
+        if (event.repeat) {
+            return;
+        }
+        if (modal.hidden || !modal.classList.contains('is-open')) {
+            openFloatingModal();
+        } else {
+            closeFloatingModal();
+        }
+    }, true);
 
+    document.addEventListener('keydown', function (event) {
         if (event.key === 'Escape') {
             var openModal = getFloatingModal();
             if (openModal && !openModal.hidden) {

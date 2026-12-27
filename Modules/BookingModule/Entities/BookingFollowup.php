@@ -62,10 +62,23 @@ class BookingFollowup extends Model
         'status',
         'remarks',
         'contact_channel',
+        'call_medium',
+        'called_from_number',
+        'call_direction',
+        'call_format',
+        'call_duration_seconds',
+        'call_status',
+        'whatsapp_status',
+        'whatsapp_sent_at',
+        'whatsapp_message_id',
+        'whatsapp_body',
+        'whatsapp_skip_reason',
+        'whatsapp_error',
         'called_party_type',
         'called_name',
         'called_number',
         'called_provider_id',
+        'conference_participants',
         'recording_path',
         'recording_disk',
         'recording_mime',
@@ -85,6 +98,9 @@ class BookingFollowup extends Model
         'next_followup_at' => 'datetime',
         'rescheduled_at' => 'datetime',
         'transcribed_at' => 'datetime',
+        'call_duration_seconds' => 'integer',
+        'whatsapp_sent_at' => 'datetime',
+        'conference_participants' => 'array',
     ];
 
     public function booking(): BelongsTo
@@ -185,6 +201,77 @@ class BookingFollowup extends Model
             self::CHANNEL_WHATSAPP => translate('WhatsApp'),
             default => null,
         };
+    }
+
+    public function callMediumLabel(): ?string
+    {
+        $meta = \Modules\LeadManagement\Services\ManualCallLogWrapupService::callMediumMeta($this->call_medium);
+
+        return $meta ? $meta['short_label'] : null;
+    }
+
+    public function callDirectionLabel(): ?string
+    {
+        return \Modules\LeadManagement\Services\ManualCallLogWrapupService::callDirectionLabel($this->call_direction);
+    }
+
+    public function isConferenceCall(): bool
+    {
+        return \Modules\LeadManagement\Services\ManualCallLogWrapupService::normalizeCallFormat(
+            $this->call_format,
+            $this->call_medium
+        ) === \Modules\LeadManagement\Services\ManualCallLogWrapupService::FORMAT_CONFERENCE;
+    }
+
+    public function callFormatLabel(): ?string
+    {
+        return \Modules\LeadManagement\Services\ManualCallLogWrapupService::callFormatLabel($this->call_format);
+    }
+
+    /**
+     * @return list<array{type: string, id: ?string, name: string, phone: ?string}>
+     */
+    public function conferenceParticipantList(): array
+    {
+        return is_array($this->conference_participants) ? $this->conference_participants : [];
+    }
+
+    public function conferenceSummaryLabel(): ?string
+    {
+        return \Modules\LeadManagement\Services\ManualCallLogWrapupService::formatConferenceParticipants(
+            $this->conferenceParticipantList()
+        );
+    }
+
+    public function callDurationLabel(): string
+    {
+        return \Modules\LeadManagement\Services\ManualCallLogWrapupService::formatDuration($this->call_duration_seconds);
+    }
+
+    public function callStatusLabel(): ?string
+    {
+        $meta = \Modules\LeadManagement\Services\CallWrapupService::callStatusMeta($this->call_status);
+
+        return $meta ? $meta['label'] : null;
+    }
+
+    public function callStatusShortLabel(): ?string
+    {
+        $meta = \Modules\LeadManagement\Services\CallWrapupService::callStatusMeta($this->call_status);
+
+        return $meta ? $meta['short_label'] : null;
+    }
+
+    public function callStatusTone(): string
+    {
+        $meta = \Modules\LeadManagement\Services\CallWrapupService::callStatusMeta($this->call_status);
+
+        return $meta ? $meta['tone'] : 'muted';
+    }
+
+    public function whatsappStatusLabel(): ?string
+    {
+        return \Modules\LeadManagement\Services\ManualCallLogWrapupService::whatsappStatusLabel($this->whatsapp_status);
     }
 
     public function isRescheduled(): bool

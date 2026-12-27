@@ -6,129 +6,153 @@
     <link rel="stylesheet" href="{{ asset('assets/admin-module/plugins/dataTables/jquery.dataTables.min.css') }}"/>
     <link rel="stylesheet" href="{{ asset('assets/admin-module/plugins/dataTables/select.dataTables.min.css') }}"/>
     <style>
-        /* Compact header: tabs + toolbar each on a single line */
-        .lead-index-page .lead-index-tabs {
-            margin-bottom: 0.5rem !important;
-            overflow-x: auto;
-            scrollbar-width: thin;
+        /* Align Leads page outer edges with top sub-navigation chrome */
+        @media (min-width: 480px) {
+            .lead-index-container {
+                padding-inline: 0 !important;
+            }
         }
-        .lead-index-page .lead-index-tabs .nav {
-            flex-wrap: nowrap !important;
-            gap: 0.25rem !important;
-        }
-        .lead-index-page .lead-index-tabs .nav-item { flex: 0 0 auto; }
-        .lead-index-page .lead-index-tabs .nav-link {
-            padding: 0.4rem 0.6rem !important;
-            font-size: 0.8125rem;
-            line-height: 1.2;
-            white-space: nowrap;
-            display: inline-flex;
-            align-items: center;
-            gap: 0.3rem;
-        }
-        .lead-index-page .lead-index-tabs .nav-link .count {
-            font-size: 0.68rem;
-            padding: 0.1rem 0.4rem;
-            min-width: 0;
-            line-height: 1.2;
-        }
-        /* Tabs + toolbar share a single row */
+
+        /* Single-row header: search, tabs, and action buttons share one exact height */
         .lead-index-page .lead-index-header-row {
             display: flex;
             flex-wrap: nowrap;
             align-items: center;
             gap: 0.5rem;
-            margin-bottom: 0.5rem;
+            margin-bottom: 0.75rem;
         }
-        .lead-index-page .lead-index-header-row .lead-index-tabs {
+        @media (max-width: 767.98px) {
+            .lead-index-page .lead-index-header-row {
+                flex-wrap: wrap;
+            }
+        }
+        .lead-index-page .lead-index-header-search {
+            flex: 0 1 255px;
+            min-width: 11rem;
+        }
+        .lead-index-page .lead-index-header-search .form-control {
+            height: 2.25rem !important;
+            min-height: 2.25rem !important;
+            padding: 0 0.75rem !important;
+            font-size: 0.8125rem;
+            line-height: 1.25;
+        }
+        .lead-index-page .lead-index-tabs {
             flex: 0 1 auto;
             min-width: 0;
             margin: 0 !important;
             border: 0 !important;
+            overflow-x: auto;
+            scrollbar-width: none;
+        }
+        .lead-index-page .lead-index-tabs::-webkit-scrollbar {
+            display: none;
+        }
+        .lead-index-page .lead-index-tabs .nav {
+            flex-wrap: nowrap !important;
+            align-items: center;
+            gap: 0.25rem !important;
+        }
+        .lead-index-page .lead-index-tabs .nav-item {
+            flex: 0 0 auto;
+        }
+        .lead-index-page .lead-index-tabs .nav--tabs__booking-tally .nav-link {
+            height: 2.25rem;
+            padding: 0 0.7rem !important;
+            font-size: 0.8125rem;
+            line-height: 1;
+            white-space: nowrap;
+            display: inline-flex;
+            align-items: center;
+            gap: 0.35rem;
+        }
+        .lead-index-page .lead-index-tabs .nav--tabs__booking-tally .nav-link .count {
+            height: 1.25rem;
+            min-width: 1.25rem;
+            padding: 0 0.35rem;
+            font-size: 0.6875rem;
+            line-height: 1;
         }
         .lead-index-page .lead-index-header-row .lead-index-toolbar.card {
             flex: 0 0 auto;
             min-width: 0;
             margin: 0 0 0 auto !important;
+            background: transparent;
+            border: 0;
+            box-shadow: none;
         }
-        .lead-index-page .lead-index-header-search {
-            flex: 0 1 220px;
-            min-width: 7rem !important;
+        .lead-index-page .lead-index-toolbar .card-body {
+            padding: 0 !important;
         }
-        .lead-index-page .lead-index-header-search .form-control {
-            height: 2rem !important;
-            min-height: 2rem !important;
-            font-size: 0.8125rem;
-        }
-        .lead-index-toolbar__actions .btn { flex-shrink: 0; }
-        /* Icon-only buttons unless there is plenty of room */
-        @media (max-width: 1699.98px) {
-            .lead-index-toolbar__actions .lead-btn-label { display: none; }
-            .lead-index-toolbar__actions .btn { padding: 0 0.5rem !important; }
-        }
-        .lead-index-page .lead-index-toolbar.card { margin-bottom: 0.5rem !important; }
-        .lead-index-page .lead-index-toolbar .card-body { padding: 0.4rem 0.6rem !important; }
-        .lead-index-toolbar__row { gap: 0.4rem !important; }
-        .lead-index-toolbar__actions { gap: 0.35rem !important; }
-        .lead-index-toolbar__actions .btn {
-            height: 2rem !important;
-            padding: 0 0.65rem !important;
-            font-size: 0.8125rem;
-            gap: 0.2rem !important;
-        }
-        .lead-index-toolbar__actions .btn .material-icons { font-size: 1rem; }
-        .lead-index-toolbar__actions .lead-filter-btn-margin { margin-right: 0.2rem; }
-        .lead-index-toolbar__search .form-control {
-            height: 2rem !important;
-            min-height: 2rem !important;
-            font-size: 0.8125rem;
-        }
-        .lead-index-page .page-title-wrap { margin-bottom: 0.75rem !important; gap: 0.75rem !important; }
-        .lead-index-page .page-title { font-size: 1.35rem; margin-bottom: 0; }
-        .lead-index-page .lead-index-tabs { margin-bottom: 0.75rem !important; gap: 0.5rem !important; }
-        .lead-index-page .lead-index-toolbar.card { margin-bottom: 0.75rem !important; }
-        .lead-index-page .lead-index-toolbar .card-body { padding: 0.65rem 1rem; }
         .lead-index-toolbar__row {
             display: flex;
             flex-wrap: nowrap;
             align-items: center;
-            gap: 0.5rem;
-        }
-        .lead-index-toolbar__search {
-            flex: 1 1 auto;
-            min-width: 8rem;
-        }
-        .lead-index-toolbar__search .form-control {
-            height: 2.25rem;
-            min-height: 2.25rem;
-            padding: 0.25rem 0.75rem;
+            gap: 0.4rem;
         }
         .lead-index-toolbar__actions {
             display: flex;
             align-items: center;
-            gap: 0.5rem;
+            gap: 0.35rem;
             flex: 0 0 auto;
         }
         .lead-index-toolbar__actions .btn {
-            height: 2.25rem;
+            flex-shrink: 0;
+            height: 2.25rem !important;
+            padding: 0 0.65rem !important;
+            font-size: 0.8125rem;
             white-space: nowrap;
             display: inline-flex;
             align-items: center;
-            gap: 0.25rem;
+            justify-content: center;
+            gap: 0.25rem !important;
+        }
+        .lead-index-toolbar__actions .btn .material-icons {
+            font-size: 1rem;
+            line-height: 1;
+        }
+        .lead-index-toolbar__actions .lead-filter-btn-margin {
+            margin-right: 0.2rem;
+        }
+        /* Icon-only buttons unless there is plenty of room */
+        @media (max-width: 1699.98px) {
+            .lead-index-toolbar__actions .lead-btn-label { display: none; }
+            .lead-index-toolbar__actions .btn {
+                min-width: 2.25rem;
+                padding: 0 0.55rem !important;
+            }
         }
 
-        /* Table — between default and ultra-compact */
-        .table-leads-card .card-body { padding: 0.6rem 0.75rem; }
-        .table-leads-fixed-layout { min-width: 1000px; font-size: 0.8125rem; }
-        .table-leads-fixed-layout .btn-lead-view { padding: 0.15rem 0.6rem; font-size: 0.75rem; line-height: 1.3; }
+        /* Flush table card with uniform row height and aligned columns */
+        .table-leads-card {
+            overflow: hidden;
+        }
+        .table-leads-card .card-body {
+            padding: 0;
+        }
+        .table-leads-card__pagination {
+            padding: 0.65rem 0.75rem;
+            border-top: 1px solid #e5e7eb;
+        }
+        .table-leads-fixed-layout {
+            min-width: 1000px;
+            font-size: 0.8125rem;
+            border-collapse: separate;
+            border-spacing: 0;
+        }
+        .table-leads-fixed-layout .btn-lead-view {
+            padding: 0.2rem 0.65rem;
+            font-size: 0.75rem;
+            line-height: 1.3;
+        }
         .lead-temp-pill {
             display: inline-flex;
             align-items: center;
-            gap: 0.05rem;
+            gap: 0.15rem;
             height: 1.35rem;
-            padding: 0 0.28rem 0 0.22rem;
+            padding: 0 0.45rem 0 0.3rem;
             border-radius: 999px;
-            font-size: 0.68rem;
+            font-size: 0.6875rem;
             font-weight: 700;
             line-height: 1;
             vertical-align: middle;
@@ -140,7 +164,7 @@
             line-height: 0.85rem;
         }
         .lead-temp-pill__text {
-            padding-right: 0.35rem;
+            padding-right: 0.1rem;
         }
         .lead-temp-pill .lead-temperature-select {
             appearance: none;
@@ -169,42 +193,76 @@
         .lead-temp-pill--hot { background: #ffedd5; color: #c2410c; }
         .lead-temp-pill--warm { background: #fef3c7; color: #92400e; }
         .lead-temp-pill--cold { background: #e0f2fe; color: #0369a1; }
-        .table-leads-fixed-layout th,
-        .table-leads-fixed-layout td {
+        .table.table-leads-fixed-layout th,
+        .table.table-leads-fixed-layout td {
             white-space: nowrap;
-            padding: 0.3rem 0.5rem;
+            padding: 0.45rem 0.65rem;
             line-height: 1.25;
             vertical-align: middle;
         }
-        .table-leads-fixed-layout thead th {
+        .table.table-leads-fixed-layout th:first-child,
+        .table.table-leads-fixed-layout td:first-child {
+            padding-inline-start: 0.75rem;
+        }
+        .table.table-leads-fixed-layout thead th {
+            padding-top: 0.55rem;
+            padding-bottom: 0.55rem;
             font-size: 0.75rem;
             font-weight: 600;
             color: var(--bs-secondary-color, #6c757d);
             background-color: var(--bg-color, #f8f9fa);
+            box-shadow: inset 0 -1px 0 #e5e7eb;
+        }
+        .table.table-leads-fixed-layout tbody td {
+            height: 2.625rem;
         }
         .table-leads-fixed-layout .badge {
-            font-size: 0.7rem;
-            font-weight: 500;
-            padding: 0.25em 0.55em;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            height: 1.35rem;
+            font-size: 0.6875rem;
+            font-weight: 600;
+            line-height: 1;
+            padding: 0 0.55rem;
+            vertical-align: middle;
+        }
+        .table-leads-fixed-layout .lead-phone-line {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 0.35rem;
+            width: 100%;
+            white-space: nowrap;
+        }
+        .table-leads-fixed-layout .lead-phone-line__number {
+            font-variant-numeric: tabular-nums;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        .table-leads-fixed-layout .lead-phone-line .pk-copy-phone-btn {
+            margin-inline-start: 0;
         }
         .table-leads-fixed-layout .lead-followup-cell {
-            display: flex;
-            flex-direction: column;
+            display: inline-flex;
+            flex-direction: row;
             align-items: center;
-            gap: 0.25rem;
-            text-align: center;
+            justify-content: flex-start;
+            gap: 0.35rem;
+            white-space: nowrap;
         }
         .table-leads-fixed-layout td.lead-followup-col,
         .table-leads-fixed-layout th.lead-followup-col {
-            text-align: center;
+            text-align: left;
         }
         .table-leads-fixed-layout .lead-followup-cell__date {
             white-space: nowrap;
+            font-variant-numeric: tabular-nums;
         }
         .table-leads-fixed-layout .lead-followup-badge {
-            font-size: 0.68rem;
+            font-size: 0.6875rem;
             font-weight: 600;
-            line-height: 1.2;
+            line-height: 1;
             white-space: nowrap;
         }
         .lead-table-row { cursor: pointer; }
@@ -221,7 +279,7 @@
             background-color: var(--bg-color, #f8f9fa);
         }
         .table-leads-fixed-layout .lead-table-row:hover .lead-sticky-col {
-            background-color: #f1f6ff;
+            background-color: #e8f0fe;
         }
 
         /* Alternate row colours (sticky cells follow the row colour) */
@@ -236,36 +294,41 @@
         .table-leads-fixed-layout tbody tr.lead-table-row:hover > td {
             background-color: #e8f0fe;
         }
+        .table-leads-fixed-layout thead th.lead-sticky-col--phone {
+            box-shadow: inset -1px 0 0 #e5e7eb, inset 0 -1px 0 #e5e7eb, 4px 0 6px -4px rgba(0, 0, 0, 0.15);
+        }
         .table-leads-fixed-layout tbody tr.lead-table-row > td.lead-sticky-col--phone {
             box-shadow: inset -1px 0 0 #e5e7eb, 4px 0 6px -4px rgba(0, 0, 0, 0.15);
+        }
+        .table-leads-fixed-layout thead th.lead-sticky-col--action {
+            box-shadow: inset 1px 0 0 #e5e7eb, inset 0 -1px 0 #e5e7eb, -4px 0 6px -4px rgba(0, 0, 0, 0.15);
         }
         .table-leads-fixed-layout tbody tr.lead-table-row > td.lead-sticky-col--action {
             box-shadow: inset 1px 0 0 #e5e7eb, -4px 0 6px -4px rgba(0, 0, 0, 0.15);
         }
         .table-leads-fixed-layout .lead-sticky-col--id {
             left: 0;
-            width: 56px;
-            min-width: 56px;
-            max-width: 56px;
+            width: 60px;
+            min-width: 60px;
+            max-width: 60px;
+            font-variant-numeric: tabular-nums;
         }
         .table-leads-fixed-layout .lead-sticky-col--name {
-            left: 56px;
-            width: 140px;
-            min-width: 140px;
-            max-width: 140px;
+            left: 60px;
+            width: 156px;
+            min-width: 156px;
+            max-width: 156px;
             overflow: hidden;
             text-overflow: ellipsis;
         }
         .table-leads-fixed-layout .lead-sticky-col--phone {
-            left: 196px;
-            width: 150px;
-            min-width: 150px;
-            max-width: 150px;
-            box-shadow: inset -1px 0 0 #e5e7eb, 4px 0 6px -4px rgba(0, 0, 0, 0.15);
+            left: 216px;
+            width: 148px;
+            min-width: 148px;
+            max-width: 148px;
         }
         .table-leads-fixed-layout .lead-sticky-col--action {
             right: 0;
-            box-shadow: inset 1px 0 0 #e5e7eb, -4px 0 6px -4px rgba(0, 0, 0, 0.15);
         }
         .lead-view-modal-dialog {
             width: calc(100vw - 1.5rem);
@@ -315,8 +378,8 @@
 
 @section('content')
     <div class="main-content">
-        <div class="container-fluid">
-            <div class="row">
+        <div class="container-fluid lead-index-container">
+            <div class="row g-0">
                 <div class="col-12 lead-index-page">
                     @php
                         $leadTabCounts = $leadTabCounts ?? [

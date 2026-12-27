@@ -12159,4 +12159,9 @@ _Message' => 'Customer notification for provider bid offer
   'View_attachment' => 'View attachment',
   'No_call_history_yet' => 'No changes recorded for this call yet.',
   'Support' => 'Support',
+  'Improvise_with_AI' => 'Improvise with AI',
+  'Improving' => 'Improving',
+  'Fix_spelling_grammar_and_formatting_with_AI' => 'Fix spelling grammar and formatting with AI',
+  'Restore_original_text' => 'Restore original text',
+  'Undo' => 'Undo',
 );

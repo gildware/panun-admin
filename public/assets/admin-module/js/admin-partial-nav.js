@@ -267,6 +267,18 @@
             document.title = title.textContent.trim();
         }
 
+        var newCsrf = doc.querySelector('meta[name="csrf-token"]');
+        if (newCsrf && newCsrf.getAttribute('content')) {
+            var freshToken = newCsrf.getAttribute('content');
+            var curCsrf = document.querySelector('meta[name="csrf-token"]');
+            if (curCsrf) {
+                curCsrf.setAttribute('content', freshToken);
+            }
+            if (window.jQuery && window.jQuery.ajaxSetup) {
+                window.jQuery.ajaxSetup({ headers: { 'X-CSRF-TOKEN': freshToken } });
+            }
+        }
+
         var newChrome = doc.querySelector('.top-chrome');
         var chrome = document.querySelector('.top-chrome');
         if (!newChrome || !chrome) {

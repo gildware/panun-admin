@@ -119,6 +119,13 @@ class SuperfoneCallService
 
         if ($call) {
             AdminMenuCounts::forget();
+            if ($call->outcome === 'answered' && $call->employee_user_id) {
+                try {
+                    app(\Modules\AdminModule\Services\StaffShiftWatchdogService::class)->handleAnsweredCall($call);
+                } catch (\Throwable $e) {
+                    Log::warning('StaffShiftWatchdog offline-call check failed', ['call_id' => $call->id, 'error' => $e->getMessage()]);
+                }
+            }
         }
 
         if ($call && $this->shouldDownloadRecording($call)) {

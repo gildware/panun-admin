@@ -19,6 +19,9 @@ class Kernel extends ConsoleKernel
         $schedule->command('notifications:send-booking-reminders')->everyFiveMinutes();
         $schedule->command('notifications:send-lead-followup-reminders')->everyFiveMinutes();
         $schedule->command('bookings:record-followup-misses')->everyFiveMinutes();
+        $schedule->command('staff-presence:sweep')->everyMinute()->withoutOverlapping();
+        $schedule->command('staff-shift:watchdog')->everyFiveMinutes()->withoutOverlapping();
+        $schedule->command('staff-calls:audit-panel --hours=6')->everyFiveMinutes()->withoutOverlapping();
         $schedule->command('ai-manager:audit --tier=fast')->everyFiveMinutes()->withoutOverlapping();
         $schedule->command('ai-manager:audit --tier=standard')->everyThirtyMinutes()->withoutOverlapping();
         $schedule->command('ai-manager:audit --tier=deep')->dailyAt('02:00')->timezone('Asia/Kolkata')->withoutOverlapping();

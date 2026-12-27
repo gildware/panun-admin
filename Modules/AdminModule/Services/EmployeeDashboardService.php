@@ -61,10 +61,7 @@ class EmployeeDashboardService
         $today = Carbon::today();
         $employeeScope = $this->usesEmployeeDashboardScope($user);
 
-        $attentionContext = AdminDashboardCache::rememberMetrics(
-            'work_attention:v4:'.($employeeScope ? 'employee:'.$userId : 'admin').':'.$today->toDateString(),
-            fn () => $this->buildAttentionContext($userId, $today, $employeeScope),
-        );
+        $attentionContext = $this->buildAttentionContext($userId, $today, $employeeScope);
         $workQueue = $this->buildWorkQueue($userId, $attentionContext, $employeeScope);
         $focus = $this->focusLineFromWorkQueue($workQueue);
 
@@ -119,7 +116,7 @@ class EmployeeDashboardService
         $monthEnd = Carbon::now()->endOfMonth();
 
         if ($scopeId === '__all__') {
-            return AdminDashboardCache::rememberMetrics(
+            return AdminDashboardCache::rememberWorkMetrics(
                 'work_team_progress:v4:'.$monthStart->format('Y-m').':'.$today->toDateString(),
                 function () use ($employees, $today, $monthStart, $monthEnd) {
                     $teamRankDaily = $this->cachedTeamRankRows($employees, $today, $today, 'daily');
@@ -639,7 +636,7 @@ class EmployeeDashboardService
             ? 'team_rank:daily:'.$periodStart->toDateString()
             : 'team_rank:monthly:'.$periodStart->format('Y-m');
 
-        return AdminDashboardCache::rememberMetrics(
+        return AdminDashboardCache::rememberWorkMetrics(
             $key,
             fn () => $this->teamOverallRankRows($employees, $periodStart, $periodEnd),
         );

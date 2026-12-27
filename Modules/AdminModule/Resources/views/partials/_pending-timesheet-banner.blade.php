@@ -244,7 +244,17 @@
                     state.timer = null;
                 }
 
+                function isAwayModalOpen() {
+                    var away = document.getElementById('pk-away-reason-overlay');
+                    var brk = document.getElementById('pk-break-reason-overlay');
+                    return (away && away.classList.contains('is-open'))
+                        || (brk && brk.classList.contains('is-open'));
+                }
+
                 function openPopup() {
+                    if (isAwayModalOpen()) {
+                        return;
+                    }
                     popup.hidden = false;
                     popup.classList.add('is-open');
                     popup.setAttribute('aria-hidden', 'false');

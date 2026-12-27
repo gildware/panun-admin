@@ -65,6 +65,8 @@ Route::group(['prefix' => 'admin', 'as' => 'admin.', 'namespace' => 'Web\Admin',
         Route::match(['put', 'post'], 'followup/{id}/{followupId}', [BookingController::class, 'updateFollowup'])->name('followup.update');
         Route::put('followup/{id}/{followupId}/details', [BookingController::class, 'editFollowup'])->middleware(['can:booking_view'])->name('followup.edit');
         Route::delete('followup/{id}/{followupId}', [BookingController::class, 'destroyFollowup'])->middleware(['can:booking_view'])->name('followup.destroy');
+        Route::get('call-logs/whatsapp-templates', [BookingController::class, 'callLogWhatsAppTemplates'])->middleware(['can:booking_view'])->name('call-logs.whatsapp-templates');
+        Route::post('{booking}/call-logs/whatsapp-draft', [BookingController::class, 'callLogWhatsAppDraft'])->middleware(['can:booking_view'])->name('call-logs.whatsapp-draft');
         Route::post('{booking}/call-logs', [BookingController::class, 'storeCallLog'])->middleware(['can:booking_view'])->name('call-logs.store');
         Route::put('{booking}/call-logs/{followup}', [BookingController::class, 'updateCallLog'])->middleware(['can:booking_view'])->name('call-logs.update');
         Route::delete('{booking}/call-logs/{followup}', [BookingController::class, 'destroyCallLog'])->middleware(['can:booking_view'])->name('call-logs.destroy');

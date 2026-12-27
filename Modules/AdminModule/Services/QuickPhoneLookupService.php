@@ -29,6 +29,7 @@ use Modules\LeadManagement\Entities\ProviderLeadStatus;
 use Modules\LeadManagement\Entities\SuperfoneCall;
 use Modules\LeadManagement\Services\CallWrapupService;
 use Modules\LeadManagement\Services\LeadOpenStatusService;
+use Modules\LeadManagement\Services\ManualCallLogWrapupService;
 use Modules\LeadManagement\Services\PartyPhoneDirectory;
 use Modules\LeadManagement\Services\SuperfoneCallService;
 use Modules\ProviderManagement\Entities\CustomerIncident;
@@ -264,6 +265,79 @@ class QuickPhoneLookupService
             }
         }
 
+        // 4b. Recent Manual Call Logs (Lead & Booking call logs)
+        if ($permissions['lead_view']
+            && Schema::hasTable('lead_followups')
+            && Schema::hasColumn('lead_followups', 'called_number')
+            && Schema::hasColumn('lead_followups', 'contact_channel')) {
+            $hasMedium = Schema::hasColumn('lead_followups', 'call_medium');
+            $hasName = Schema::hasColumn('lead_followups', 'called_name');
+            $cols = ['id', 'called_number', 'followup_at', 'created_at'];
+            if ($hasMedium) {
+                $cols[] = 'call_medium';
+            }
+            if ($hasName) {
+                $cols[] = 'called_name';
+            }
+            $manualLeadCalls = LeadFollowup::query()
+                ->where('contact_channel', LeadFollowup::CHANNEL_CALL)
+                ->where('called_number', 'like', $like)
+                ->where(function (Builder $q) {
+                    $q->whereNull('followup_status')->orWhere('followup_status', '!=', LeadFollowup::STATUS_RESCHEDULE);
+                })
+                ->orderByRaw('COALESCE(followup_at, created_at) DESC')
+                ->orderByDesc('id')
+                ->limit($perSourceLimit)
+                ->get($cols);
+
+            foreach ($manualLeadCalls as $lf) {
+                $moment = $this->toDisplayCarbon($lf->followup_at ?? $lf->created_at);
+                $srcMeta = $hasMedium ? ManualCallLogWrapupService::callMediumMeta($lf->call_medium) : null;
+                $srcLabel = $srcMeta ? $srcMeta['label'] : 'Manual Call';
+                $sub = 'Last call: '.$srcLabel.($moment ? ' · '.$moment->diffForHumans() : '');
+                $ts = $moment ? (int) $moment->timestamp : 0;
+                $addEntry((string) $lf->called_number, $hasName ? $lf->called_name : null, 15, 'call', 'Recent Call', 'slate', $sub, 18, $ts);
+            }
+        }
+
+        if ($permissions['booking_view']
+            && Schema::hasTable('booking_followups')
+            && Schema::hasColumn('booking_followups', 'called_number')
+            && Schema::hasColumn('booking_followups', 'contact_channel')) {
+            $hasMedium = Schema::hasColumn('booking_followups', 'call_medium');
+            $hasName = Schema::hasColumn('booking_followups', 'called_name');
+            $hasFollowupAt = Schema::hasColumn('booking_followups', 'followup_at');
+            $cols = ['id', 'called_number', 'date', 'created_at'];
+            if ($hasFollowupAt) {
+                $cols[] = 'followup_at';
+            }
+            if ($hasMedium) {
+                $cols[] = 'call_medium';
+            }
+            if ($hasName) {
+                $cols[] = 'called_name';
+            }
+            $manualBookingCalls = BookingFollowup::query()
+                ->where('contact_channel', BookingFollowup::CHANNEL_CALL)
+                ->where('called_number', 'like', $like)
+                ->where(function (Builder $q) {
+                    $q->whereNull('status')->orWhere('status', 'completed');
+                })
+                ->orderByRaw($hasFollowupAt ? 'COALESCE(followup_at, date, created_at) DESC' : 'COALESCE(date, created_at) DESC')
+                ->orderByDesc('id')
+                ->limit($perSourceLimit)
+                ->get($cols);
+
+            foreach ($manualBookingCalls as $bf) {
+                $moment = $this->toDisplayCarbon(($hasFollowupAt ? $bf->followup_at : null) ?? $bf->date ?? $bf->created_at);
+                $srcMeta = $hasMedium ? ManualCallLogWrapupService::callMediumMeta($bf->call_medium) : null;
+                $srcLabel = $srcMeta ? $srcMeta['label'] : 'Manual Call';
+                $sub = 'Last call: '.$srcLabel.($moment ? ' · '.$moment->diffForHumans() : '');
+                $ts = $moment ? (int) $moment->timestamp : 0;
+                $addEntry((string) $bf->called_number, $hasName ? $bf->called_name : null, 15, 'call', 'Recent Call', 'slate', $sub, 18, $ts);
+            }
+        }
+
         // 5. WhatsApp Contacts
         if ($permissions['whatsapp_chat_view'] && Schema::hasTable('whatsapp_users')) {
             $waUsers = WhatsAppUser::query()
@@ -403,18 +477,24 @@ class QuickPhoneLookupService
         $leadIds = $leadModels->pluck('id')->map(fn ($id) => (int) $id)->all();
 
         // 3. Superfone calls (last call + call stats + recent calls for timeline)
-        $callsResult = $permissions['lead_view']
+        $superfoneResult = $permissions['lead_view']
             ? $this->fetchCalls($allPhoneDigits, $storedKeys)
             : ['last_call' => null, 'stats' => null, 'recent_models' => collect()];
 
         // 4. Bookings (as customer, as provider, as serviceman, via linked leads/calls, or via service address phone)
-        $callBookingIds = $callsResult['recent_models']
+        $callBookingIds = $superfoneResult['recent_models']
             ->pluck('booking_id')
             ->filter()
             ->map(fn ($id) => (string) $id)
             ->unique()
             ->values()
             ->all();
+        if ($permissions['booking_view']) {
+            $manualDirectBookingIds = $this->findBookingIdsFromManualCalls($allPhoneDigits);
+            if ($manualDirectBookingIds !== []) {
+                $callBookingIds = array_values(array_unique(array_merge($callBookingIds, $manualDirectBookingIds)));
+            }
+        }
         $bookingsResult = $permissions['booking_view']
             ? $this->fetchBookings(
                 $customerIdForBookings,
@@ -428,6 +508,18 @@ class QuickPhoneLookupService
         /** @var Collection<int, Booking> $bookingModels */
         $bookingModels = $bookingsResult['models'];
         $bookingIds = $bookingModels->pluck('id')->map(fn ($id) => (string) $id)->all();
+
+        // 4b. Combine Superfone calls + Manual Call Logs (Lead & Booking call logs) for Last Call, stats & timeline
+        $callsResult = $this->mergeManualCalls(
+            superfoneResult: $superfoneResult,
+            permissions: $permissions,
+            allPhoneDigits: $allPhoneDigits,
+            leadModels: $leadModels,
+            bookingModels: $bookingModels,
+            customerId: $customerIdForBookings,
+            providerId: $providerIdForBookings,
+            servicemanId: $serviceman ? (string) $serviceman->id : null,
+        );
 
         // 5. WhatsApp profile & recent messages
         $whatsappResult = $permissions['whatsapp_chat_view']
@@ -450,6 +542,9 @@ class QuickPhoneLookupService
             whatsappProfile: $whatsappResult['profile'],
             provider: $provider,
             customer: $customer,
+            manualCallTimelineItems: $callsResult['manual_timeline_items'],
+            manualLeadCallTimelineIds: $callsResult['manual_lead_timeline_ids'],
+            manualBookingCallTimelineIds: $callsResult['manual_booking_timeline_ids'],
         );
 
         // 8. Format entity cards
@@ -1070,6 +1165,11 @@ class QuickPhoneLookupService
 
         return [
             'id' => (int) $call->id,
+            'source' => 'superfone',
+            'source_label' => 'Superfone',
+            'is_manual' => false,
+            'is_conference' => false,
+            'conference_label' => null,
             'direction' => strtoupper((string) ($call->direction ?? '')),
             'direction_label' => $call->directionLabel(),
             'outcome' => (string) ($call->outcome ?? ''),
@@ -1088,6 +1188,630 @@ class QuickPhoneLookupService
             'linked_label' => $linkedLabel,
             'linked_url' => $linkedUrl,
             'url' => $this->safeRoute('admin.calls.show', [$call->id]),
+        ];
+    }
+
+    /**
+     * Find booking IDs referenced directly by manual booking call logs matching the searched phone(s).
+     *
+     * @param  list<string>  $allPhoneDigits
+     * @return list<string>
+     */
+    private function findBookingIdsFromManualCalls(array $allPhoneDigits): array
+    {
+        if ($allPhoneDigits === []
+            || ! Schema::hasTable('booking_followups')
+            || ! Schema::hasColumn('booking_followups', 'contact_channel')) {
+            return [];
+        }
+
+        $hasCalledNumber = Schema::hasColumn('booking_followups', 'called_number');
+        $hasConference = Schema::hasColumn('booking_followups', 'conference_participants');
+        if (! $hasCalledNumber && ! $hasConference) {
+            return [];
+        }
+
+        $hasFollowupAt = Schema::hasColumn('booking_followups', 'followup_at');
+
+        $rows = BookingFollowup::query()
+            ->where('contact_channel', BookingFollowup::CHANNEL_CALL)
+            ->where(function (Builder $q) {
+                $q->whereNull('status')->orWhere('status', 'completed');
+            })
+            ->where(function (Builder $q) use ($allPhoneDigits, $hasCalledNumber, $hasConference) {
+                foreach ($allPhoneDigits as $digits) {
+                    if ($hasCalledNumber) {
+                        $q->orWhere(function (Builder $inner) use ($digits) {
+                            $this->wherePhoneMatches($inner, 'called_number', $digits);
+                        });
+                    }
+                    if ($hasConference) {
+                        $q->orWhere('conference_participants', 'like', '%'.$digits.'%');
+                    }
+                }
+            })
+            ->orderByRaw($hasFollowupAt ? 'COALESCE(followup_at, date, created_at) DESC' : 'COALESCE(date, created_at) DESC')
+            ->orderByDesc('id')
+            ->limit(15)
+            ->get(array_values(array_filter([
+                'id',
+                'booking_id',
+                $hasCalledNumber ? 'called_number' : null,
+                $hasConference ? 'conference_participants' : null,
+            ])));
+
+        $ids = [];
+        foreach ($rows as $row) {
+            if (! $row->booking_id) {
+                continue;
+            }
+            if ($this->followupDirectPhoneMatches($row, $allPhoneDigits)) {
+                $ids[(string) $row->booking_id] = true;
+            }
+        }
+
+        return array_keys($ids);
+    }
+
+    /**
+     * Merge Superfone calls with manual call logs (lead_followups & booking_followups with contact_channel = 'call')
+     * so Last Call, Call Stats, and the Calls timeline reflect both sources without double-counting Superfone-synced follow-ups.
+     *
+     * @param  array{last_call: ?array<string, mixed>, stats: ?array<string, int>, recent_models: Collection<int, SuperfoneCall>}  $superfoneResult
+     * @param  array<string, bool>  $permissions
+     * @param  list<string>  $allPhoneDigits
+     * @param  Collection<int, Lead>  $leadModels
+     * @param  Collection<int, Booking>  $bookingModels
+     * @return array{
+     *     last_call: ?array<string, mixed>,
+     *     stats: ?array<string, int>,
+     *     recent_models: Collection<int, SuperfoneCall>,
+     *     manual_timeline_items: list<array<string, mixed>>,
+     *     manual_lead_timeline_ids: list<int>,
+     *     manual_booking_timeline_ids: list<int>
+     * }
+     */
+    private function mergeManualCalls(
+        array $superfoneResult,
+        array $permissions,
+        array $allPhoneDigits,
+        Collection $leadModels,
+        Collection $bookingModels,
+        ?string $customerId,
+        ?string $providerId,
+        ?string $servicemanId,
+    ): array {
+        $canSeeAnyCalls = ($permissions['lead_view'] ?? false) || ($permissions['booking_view'] ?? false);
+        if (! $canSeeAnyCalls) {
+            return [
+                'last_call' => null,
+                'stats' => null,
+                'recent_models' => collect(),
+                'manual_timeline_items' => [],
+                'manual_lead_timeline_ids' => [],
+                'manual_booking_timeline_ids' => [],
+            ];
+        }
+
+        $sfStats = is_array($superfoneResult['stats'] ?? null)
+            ? $superfoneResult['stats']
+            : ['total' => 0, 'answered' => 0, 'missed' => 0, 'outbound' => 0, 'inbound' => 0];
+
+        $stats = [
+            'total' => (int) ($sfStats['total'] ?? 0),
+            'answered' => (int) ($sfStats['answered'] ?? 0),
+            'missed' => (int) ($sfStats['missed'] ?? 0),
+            'outbound' => (int) ($sfStats['outbound'] ?? 0),
+            'inbound' => (int) ($sfStats['inbound'] ?? 0),
+            'superfone_total' => (int) ($sfStats['total'] ?? 0),
+            'manual_total' => 0,
+        ];
+
+        $leadIds = $leadModels->pluck('id')->map(fn ($id) => (int) $id)->all();
+        $leadsById = $leadModels->keyBy(fn (Lead $l) => (int) $l->id);
+        $bookingsById = $bookingModels->keyBy(fn (Booking $b) => (string) $b->id);
+
+        $manualLeadCalls = ($permissions['lead_view'] ?? false)
+            ? $this->fetchManualLeadCalls($allPhoneDigits, $leadIds)
+            : collect();
+
+        $manualBookingCalls = ($permissions['booking_view'] ?? false)
+            ? $this->fetchManualBookingCalls($allPhoneDigits, $bookingModels, $customerId, $providerId, $servicemanId)
+            : collect();
+
+        /** @var ?SuperfoneCall $latestSfModel */
+        $latestSfModel = $superfoneResult['recent_models']->first();
+        $bestCall = $superfoneResult['last_call'];
+        $bestTs = $latestSfModel ? ($this->callMoment($latestSfModel)?->timestamp ?? 0) : -1;
+
+        $manualTimelineCandidates = [];
+        $manualLeadTimelineIds = [];
+        $manualBookingTimelineIds = [];
+
+        foreach ($manualLeadCalls as $lf) {
+            $moment = $this->toDisplayCarbon($lf->followup_at ?? $lf->created_at);
+            $ts = $moment ? (int) $moment->timestamp : 0;
+            $lead = $lf->relationLoaded('lead') && $lf->lead ? $lf->lead : $leadsById->get((int) $lf->lead_id);
+            $summary = $this->formatManualCallSummary($lf, $lead, null, $moment);
+
+            $stats['total']++;
+            $stats['manual_total']++;
+            if ($summary['outcome'] === 'answered') {
+                $stats['answered']++;
+            } elseif ($summary['outcome'] === 'missed' && $summary['direction'] !== 'OUTBOUND') {
+                $stats['missed']++;
+            }
+            if ($summary['direction'] === 'OUTBOUND') {
+                $stats['outbound']++;
+            } else {
+                $stats['inbound']++;
+            }
+
+            if ($bestCall === null || $ts > $bestTs) {
+                $bestCall = $summary;
+                $bestTs = $ts;
+            }
+
+            if ($this->followupHasManualCallMetadata($lf)) {
+                $manualLeadTimelineIds[] = (int) $lf->id;
+                $manualTimelineCandidates[] = $this->buildManualCallTimelineEvent($summary, $ts);
+            }
+        }
+
+        foreach ($manualBookingCalls as $bf) {
+            $moment = $this->toDisplayCarbon($bf->followup_at ?? $bf->date ?? $bf->created_at);
+            $ts = $moment ? (int) $moment->timestamp : 0;
+            $booking = $bf->relationLoaded('booking') && $bf->booking ? $bf->booking : $bookingsById->get((string) $bf->booking_id);
+            $summary = $this->formatManualCallSummary($bf, null, $booking, $moment);
+
+            $stats['total']++;
+            $stats['manual_total']++;
+            if ($summary['outcome'] === 'answered') {
+                $stats['answered']++;
+            } elseif ($summary['outcome'] === 'missed' && $summary['direction'] !== 'OUTBOUND') {
+                $stats['missed']++;
+            }
+            if ($summary['direction'] === 'OUTBOUND') {
+                $stats['outbound']++;
+            } else {
+                $stats['inbound']++;
+            }
+
+            if ($bestCall === null || $ts > $bestTs) {
+                $bestCall = $summary;
+                $bestTs = $ts;
+            }
+
+            if ($this->followupHasManualCallMetadata($bf)) {
+                $manualBookingTimelineIds[] = (int) $bf->id;
+                $manualTimelineCandidates[] = $this->buildManualCallTimelineEvent($summary, $ts);
+            }
+        }
+
+        usort($manualTimelineCandidates, fn (array $a, array $b) => ($b['_ts'] ?? 0) <=> ($a['_ts'] ?? 0));
+        $manualTimelineItems = array_slice($manualTimelineCandidates, 0, 12);
+
+        return [
+            'last_call' => $bestCall,
+            'stats' => $stats,
+            'recent_models' => $superfoneResult['recent_models'],
+            'manual_timeline_items' => $manualTimelineItems,
+            'manual_lead_timeline_ids' => $manualLeadTimelineIds,
+            'manual_booking_timeline_ids' => $manualBookingTimelineIds,
+        ];
+    }
+
+    /**
+     * Fetch non-Superfone-synced manual call logs from lead_followups matching the searched phone(s).
+     *
+     * @param  list<string>  $allPhoneDigits
+     * @param  list<int>  $leadIds
+     * @return Collection<int, LeadFollowup>
+     */
+    private function fetchManualLeadCalls(array $allPhoneDigits, array $leadIds): Collection
+    {
+        if (! Schema::hasTable('lead_followups') || ! Schema::hasColumn('lead_followups', 'contact_channel')) {
+            return collect();
+        }
+
+        $hasCalledNumber = Schema::hasColumn('lead_followups', 'called_number');
+        $hasConference = Schema::hasColumn('lead_followups', 'conference_participants');
+        if ($leadIds === [] && ! $hasCalledNumber && ! $hasConference) {
+            return collect();
+        }
+
+        $with = ['createdBy:id,first_name,last_name'];
+        if (Schema::hasTable('leads')) {
+            $with[] = 'lead:id,name,lead_type';
+        }
+
+        $candidates = LeadFollowup::query()
+            ->with($with)
+            ->where('contact_channel', LeadFollowup::CHANNEL_CALL)
+            ->where(function (Builder $q) {
+                $q->whereNull('followup_status')->orWhere('followup_status', '!=', LeadFollowup::STATUS_RESCHEDULE);
+            })
+            ->where(function (Builder $q) use ($allPhoneDigits, $leadIds, $hasCalledNumber, $hasConference) {
+                if ($leadIds !== []) {
+                    if ($hasCalledNumber) {
+                        $q->orWhere(function (Builder $inner) use ($leadIds) {
+                            $inner->whereIn('lead_id', $leadIds)
+                                ->where(function (Builder $blank) {
+                                    $blank->whereNull('called_number')->orWhere('called_number', '');
+                                });
+                        });
+                    } else {
+                        $q->orWhereIn('lead_id', $leadIds);
+                    }
+                }
+
+                foreach ($allPhoneDigits as $digits) {
+                    if ($hasCalledNumber) {
+                        $q->orWhere(function (Builder $inner) use ($digits) {
+                            $this->wherePhoneMatches($inner, 'called_number', $digits);
+                        });
+                    }
+                    if ($hasConference) {
+                        $q->orWhere('conference_participants', 'like', '%'.$digits.'%');
+                    }
+                }
+            })
+            ->orderByRaw('COALESCE(followup_at, created_at) DESC')
+            ->orderByDesc('id')
+            ->get();
+
+        if ($candidates->isEmpty()) {
+            return collect();
+        }
+
+        $linkedIds = $this->superfoneLinkedFollowupIds('lead_followup_id', $candidates->pluck('id')->map(fn ($id) => (int) $id)->all());
+
+        return $candidates->filter(function (LeadFollowup $lf) use ($linkedIds, $allPhoneDigits, $leadIds): bool {
+            if (isset($linkedIds[(int) $lf->id])) {
+                return false;
+            }
+
+            $rawCalled = trim((string) ($lf->called_number ?? ''));
+            if ($rawCalled !== '') {
+                return $this->followupDirectPhoneMatches($lf, $allPhoneDigits);
+            }
+
+            if ($this->followupConferenceMatches($lf, $allPhoneDigits)) {
+                return true;
+            }
+
+            return $lf->lead_id !== null && in_array((int) $lf->lead_id, $leadIds, true);
+        })->values();
+    }
+
+    /**
+     * Fetch non-Superfone-synced manual call logs from booking_followups matching the searched phone(s).
+     *
+     * @param  list<string>  $allPhoneDigits
+     * @param  Collection<int, Booking>  $bookingModels
+     * @return Collection<int, BookingFollowup>
+     */
+    private function fetchManualBookingCalls(
+        array $allPhoneDigits,
+        Collection $bookingModels,
+        ?string $customerId,
+        ?string $providerId,
+        ?string $servicemanId,
+    ): Collection {
+        if (! Schema::hasTable('booking_followups') || ! Schema::hasColumn('booking_followups', 'contact_channel')) {
+            return collect();
+        }
+
+        $bookingIds = $bookingModels->pluck('id')->map(fn ($id) => (string) $id)->all();
+        $hasCalledNumber = Schema::hasColumn('booking_followups', 'called_number');
+        $hasConference = Schema::hasColumn('booking_followups', 'conference_participants');
+        if ($bookingIds === [] && ! $hasCalledNumber && ! $hasConference) {
+            return collect();
+        }
+
+        $hasFollowupAt = Schema::hasColumn('booking_followups', 'followup_at');
+        $with = ['createdBy:id,first_name,last_name'];
+        if (Schema::hasTable('bookings')) {
+            $bookingCols = ['id', 'readable_id', 'booking_status', 'customer_id', 'provider_id'];
+            if (Schema::hasColumn('bookings', 'serviceman_id')) {
+                $bookingCols[] = 'serviceman_id';
+            }
+            $with[] = 'booking:'.implode(',', $bookingCols);
+        }
+
+        $candidates = BookingFollowup::query()
+            ->with($with)
+            ->where('contact_channel', BookingFollowup::CHANNEL_CALL)
+            ->where(function (Builder $q) {
+                $q->whereNull('status')->orWhere('status', 'completed');
+            })
+            ->where(function (Builder $q) use ($allPhoneDigits, $bookingIds, $hasCalledNumber, $hasConference) {
+                if ($bookingIds !== []) {
+                    if ($hasCalledNumber) {
+                        $q->orWhere(function (Builder $inner) use ($bookingIds) {
+                            $inner->whereIn('booking_id', $bookingIds)
+                                ->where(function (Builder $blank) {
+                                    $blank->whereNull('called_number')->orWhere('called_number', '');
+                                });
+                        });
+                    } else {
+                        $q->orWhereIn('booking_id', $bookingIds);
+                    }
+                }
+
+                foreach ($allPhoneDigits as $digits) {
+                    if ($hasCalledNumber) {
+                        $q->orWhere(function (Builder $inner) use ($digits) {
+                            $this->wherePhoneMatches($inner, 'called_number', $digits);
+                        });
+                    }
+                    if ($hasConference) {
+                        $q->orWhere('conference_participants', 'like', '%'.$digits.'%');
+                    }
+                }
+            })
+            ->orderByRaw($hasFollowupAt ? 'COALESCE(followup_at, date, created_at) DESC' : 'COALESCE(date, created_at) DESC')
+            ->orderByDesc('id')
+            ->get();
+
+        if ($candidates->isEmpty()) {
+            return collect();
+        }
+
+        $linkedIds = $this->superfoneLinkedFollowupIds('booking_followup_id', $candidates->pluck('id')->map(fn ($id) => (int) $id)->all());
+        $bookingsById = $bookingModels->keyBy(fn (Booking $b) => (string) $b->id);
+
+        return $candidates->filter(function (BookingFollowup $bf) use ($linkedIds, $allPhoneDigits, $bookingsById, $customerId, $providerId, $servicemanId): bool {
+            if (isset($linkedIds[(int) $bf->id])) {
+                return false;
+            }
+
+            $rawCalled = trim((string) ($bf->called_number ?? ''));
+            if ($rawCalled !== '') {
+                return $this->followupDirectPhoneMatches($bf, $allPhoneDigits);
+            }
+
+            if ($this->followupConferenceMatches($bf, $allPhoneDigits)) {
+                return true;
+            }
+
+            $booking = $bf->relationLoaded('booking') && $bf->booking
+                ? $bf->booking
+                : $bookingsById->get((string) $bf->booking_id);
+            if (! $booking) {
+                return false;
+            }
+
+            $for = strtolower(trim((string) ($bf->for ?? '')));
+            if ($for === 'provider') {
+                return ($providerId !== null && (string) $booking->provider_id === $providerId)
+                    || ($servicemanId !== null && (string) $booking->serviceman_id === $servicemanId);
+            }
+            if ($for === 'customer') {
+                return $customerId !== null && (string) $booking->customer_id === $customerId;
+            }
+
+            return true;
+        })->values();
+    }
+
+    /**
+     * @param  list<int>  $candidateIds
+     * @return array<int, true>
+     */
+    private function superfoneLinkedFollowupIds(string $column, array $candidateIds): array
+    {
+        if ($candidateIds === []
+            || ! Schema::hasTable('superfone_calls')
+            || ! Schema::hasColumn('superfone_calls', $column)) {
+            return [];
+        }
+
+        $linked = DB::table('superfone_calls')
+            ->whereIn($column, $candidateIds)
+            ->pluck($column)
+            ->filter()
+            ->map(fn ($id) => (int) $id)
+            ->all();
+
+        $map = [];
+        foreach ($linked as $id) {
+            $map[$id] = true;
+        }
+
+        return $map;
+    }
+
+    /**
+     * @param  list<string>  $allPhoneDigits
+     */
+    private function followupDirectPhoneMatches(LeadFollowup|BookingFollowup $followup, array $allPhoneDigits): bool
+    {
+        $calledDigits = self::normalizeInputDigits((string) ($followup->called_number ?? ''));
+        if ($calledDigits !== '' && in_array($calledDigits, $allPhoneDigits, true)) {
+            return true;
+        }
+
+        return $this->followupConferenceMatches($followup, $allPhoneDigits);
+    }
+
+    /**
+     * @param  list<string>  $allPhoneDigits
+     */
+    private function followupConferenceMatches(LeadFollowup|BookingFollowup $followup, array $allPhoneDigits): bool
+    {
+        $participants = $followup->conference_participants;
+        if (! is_array($participants) || $participants === []) {
+            return false;
+        }
+
+        foreach ($participants as $participant) {
+            if (! is_array($participant)) {
+                continue;
+            }
+            $digits = self::normalizeInputDigits((string) ($participant['phone'] ?? ''));
+            if ($digits !== '' && in_array($digits, $allPhoneDigits, true)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private function followupHasManualCallMetadata(LeadFollowup|BookingFollowup $followup): bool
+    {
+        return trim((string) ($followup->call_medium ?? '')) !== ''
+            || trim((string) ($followup->call_direction ?? '')) !== ''
+            || trim((string) ($followup->call_status ?? '')) !== ''
+            || trim((string) ($followup->called_number ?? '')) !== ''
+            || trim((string) ($followup->called_party_type ?? '')) !== ''
+            || $followup->call_duration_seconds !== null
+            || (is_array($followup->conference_participants) && $followup->conference_participants !== []);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function formatManualCallSummary(
+        LeadFollowup|BookingFollowup $followup,
+        ?Lead $lead,
+        ?Booking $booking,
+        ?Carbon $moment,
+    ): array {
+        $rawMedium = trim((string) ($followup->call_medium ?? ''));
+        $mediumMeta = $rawMedium !== '' ? ManualCallLogWrapupService::callMediumMeta($rawMedium) : null;
+        $source = match ($mediumMeta['key'] ?? null) {
+            ManualCallLogWrapupService::SOURCE_WHATSAPP => 'whatsapp',
+            ManualCallLogWrapupService::SOURCE_DIRECT => 'direct',
+            default => 'manual',
+        };
+        $sourceLabel = match ($source) {
+            'whatsapp' => 'WhatsApp Call',
+            'direct' => 'Direct Call',
+            default => $mediumMeta ? $mediumMeta['label'] : 'Manual Call',
+        };
+
+        $rawDirection = strtolower(trim((string) ($followup->call_direction ?? '')));
+        $direction = $rawDirection === ManualCallLogWrapupService::DIRECTION_INBOUND ? 'INBOUND' : 'OUTBOUND';
+        $directionLabel = $direction === 'INBOUND' ? translate('Inbound') : translate('Outbound');
+
+        $rawStatus = strtolower(trim((string) ($followup->call_status ?? '')));
+        $statusMeta = $rawStatus !== '' ? CallWrapupService::callStatusMeta($rawStatus) : null;
+        $baseOutcome = ManualCallLogWrapupService::outcomeForCallStatus($rawStatus !== '' ? $rawStatus : null);
+        if ($baseOutcome === 'answered') {
+            $outcome = 'answered';
+            $outcomeLabel = $statusMeta ? $statusMeta['short_label'] : translate('Answered');
+        } elseif ($direction === 'INBOUND' && in_array($rawStatus, [CallWrapupService::CALL_STATUS_NO_ANSWER, CallWrapupService::CALL_STATUS_NOT_CONNECTED], true)) {
+            $outcome = 'missed';
+            $outcomeLabel = $statusMeta ? $statusMeta['short_label'] : translate('Missed');
+        } else {
+            $outcome = 'unanswered';
+            $outcomeLabel = $statusMeta ? $statusMeta['short_label'] : translate('Not_Connected');
+        }
+
+        $durationSeconds = $followup->call_duration_seconds !== null ? (int) $followup->call_duration_seconds : null;
+        $durationLabel = ManualCallLogWrapupService::formatDuration($durationSeconds);
+
+        $agent = $followup->relationLoaded('createdBy') ? $followup->createdBy : null;
+        $agentName = $this->formatUserFullName($agent);
+
+        $remarks = trim((string) ($followup->remarks ?? ''));
+        $summaryText = trim((string) ($followup->recording_summary ?? ''));
+
+        $linkedLabel = null;
+        $linkedUrl = null;
+        $callTabUrl = null;
+        if ($booking) {
+            $linkedLabel = 'Booking #'.($booking->readable_id ?: $booking->id);
+            $linkedUrl = $this->safeRoute('admin.booking.details', [$booking->id]);
+            $callTabUrl = $linkedUrl ? $linkedUrl.(str_contains($linkedUrl, '?') ? '&' : '?').'activity=call' : null;
+        } elseif ($followup instanceof BookingFollowup && $followup->booking_id) {
+            $linkedLabel = 'Booking #'.$followup->booking_id;
+            $linkedUrl = $this->safeRoute('admin.booking.details', [$followup->booking_id]);
+            $callTabUrl = $linkedUrl ? $linkedUrl.(str_contains($linkedUrl, '?') ? '&' : '?').'activity=call' : null;
+        } elseif ($lead) {
+            $leadName = trim((string) ($lead->name ?? ''));
+            $linkedLabel = 'Lead #'.$lead->id.($leadName !== '' && strcasecmp($leadName, 'Unknown') !== 0 ? ' · '.$leadName : '');
+            $linkedUrl = $this->safeRoute('admin.lead.show', [$lead->id]);
+            $callTabUrl = $linkedUrl ? $linkedUrl.(str_contains($linkedUrl, '?') ? '&' : '?').'activity=call' : null;
+        } elseif ($followup instanceof LeadFollowup && $followup->lead_id) {
+            $linkedLabel = 'Lead #'.$followup->lead_id;
+            $linkedUrl = $this->safeRoute('admin.lead.show', [$followup->lead_id]);
+            $callTabUrl = $linkedUrl ? $linkedUrl.(str_contains($linkedUrl, '?') ? '&' : '?').'activity=call' : null;
+        }
+
+        $isConference = $followup->isConferenceCall();
+        $conferenceLabel = $isConference ? $followup->conferenceSummaryLabel() : null;
+
+        return [
+            'id' => (int) $followup->id,
+            'source' => $source,
+            'source_label' => $sourceLabel,
+            'is_manual' => true,
+            'is_conference' => $isConference,
+            'conference_label' => $conferenceLabel,
+            'direction' => $direction,
+            'direction_label' => $directionLabel,
+            'outcome' => $outcome,
+            'outcome_label' => $outcomeLabel,
+            'disposition' => $rawStatus !== '' ? $rawStatus : null,
+            'duration_seconds' => $durationSeconds,
+            'duration_label' => $durationLabel,
+            'at_label' => $moment ? $moment->format('d M Y, h:i A') : '—',
+            'at_human' => $moment ? $moment->diffForHumans() : null,
+            'agent_name' => $agentName,
+            'remarks' => $remarks !== '' ? Str::limit($remarks, 240) : null,
+            'summary' => $summaryText !== '' ? Str::limit($summaryText, 240) : null,
+            'has_recording' => $followup->hasRecording(),
+            'wrapup_pending' => false,
+            'wrapup_url' => null,
+            'linked_label' => $linkedLabel,
+            'linked_url' => $linkedUrl,
+            'url' => $callTabUrl ?: $linkedUrl,
+        ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $summary
+     * @return array<string, mixed>
+     */
+    private function buildManualCallTimelineEvent(array $summary, int $ts): array
+    {
+        $tone = match (true) {
+            $summary['outcome'] === 'missed' && $summary['direction'] !== 'OUTBOUND' => 'danger',
+            $summary['outcome'] === 'answered' => 'success',
+            default => 'warning',
+        };
+        $icon = $summary['direction'] === 'OUTBOUND'
+            ? 'call_made'
+            : ($summary['outcome'] === 'missed' ? 'phone_missed' : 'call_received');
+
+        $badgeParts = array_filter([
+            $summary['source_label'],
+            ! empty($summary['is_conference']) ? 'Conference' : null,
+            $summary['direction_label'].' · '.$summary['outcome_label'],
+        ]);
+
+        $contextParts = array_filter([
+            $summary['linked_label'] ?? null,
+            $summary['conference_label'] ?? null,
+        ]);
+
+        return [
+            'category' => 'call',
+            'icon' => $icon,
+            'tone' => $tone,
+            'badge' => implode(' · ', $badgeParts),
+            'title' => ($summary['duration_label'] ?? '—') !== '—'
+                ? 'Duration '.$summary['duration_label']
+                : ($summary['source_label'] ?: 'Manual Call'),
+            'body' => $summary['remarks'] ?: $summary['summary'],
+            'actor' => $summary['agent_name'],
+            'context' => $contextParts !== [] ? implode(' · ', $contextParts) : null,
+            'at_label' => $summary['at_label'],
+            'at_human' => $summary['at_human'],
+            'url' => $summary['url'],
+            '_ts' => $ts,
         ];
     }
 
@@ -1515,6 +2239,9 @@ class QuickPhoneLookupService
      * @param  Collection<int, Booking>  $bookingModels
      * @param  Collection<int, WhatsAppMessage>  $whatsappMessages
      * @param  array<string, mixed>|null  $whatsappProfile
+     * @param  list<array<string, mixed>>  $manualCallTimelineItems
+     * @param  list<int>  $manualLeadCallTimelineIds
+     * @param  list<int>  $manualBookingCallTimelineIds
      * @return list<array<string, mixed>>
      */
     private function buildInteractionsTimeline(
@@ -1527,6 +2254,9 @@ class QuickPhoneLookupService
         ?array $whatsappProfile,
         ?Provider $provider,
         ?User $customer,
+        array $manualCallTimelineItems = [],
+        array $manualLeadCallTimelineIds = [],
+        array $manualBookingCallTimelineIds = [],
     ): array {
         $events = collect();
         $leadIds = $leadModels->pluck('id')->map(fn ($id) => (int) $id)->all();
@@ -1550,7 +2280,7 @@ class QuickPhoneLookupService
                 'category' => 'call',
                 'icon' => $call->direction === 'OUTBOUND' ? 'call_made' : ($call->outcome === 'missed' ? 'phone_missed' : 'call_received'),
                 'tone' => $tone,
-                'badge' => $summary['direction_label'].' · '.$summary['outcome_label'],
+                'badge' => 'Superfone · '.$summary['direction_label'].' · '.$summary['outcome_label'],
                 'title' => $summary['duration_label'] !== '—' ? 'Duration '.$summary['duration_label'] : ($call->disposition ?: 'Call'),
                 'body' => $body,
                 'actor' => $summary['agent_name'],
@@ -1562,7 +2292,12 @@ class QuickPhoneLookupService
             ]);
         }
 
-        // 2. Lead Follow-ups (excluding pure auto-synced Superfone clones already shown as Calls)
+        // 1b. Manual Call Logs (Lead & Booking Call Logs)
+        foreach ($manualCallTimelineItems as $manualEvent) {
+            $events->push($manualEvent);
+        }
+
+        // 2. Lead Follow-ups (excluding pure auto-synced Superfone clones and manual call logs already shown as Calls)
         if ($permissions['lead_view'] && Schema::hasTable('lead_followups')) {
             $leadFollowups = LeadFollowup::query()
                 ->with(['createdBy:id,first_name,last_name'])
@@ -1582,6 +2317,9 @@ class QuickPhoneLookupService
                 ->get();
 
             foreach ($leadFollowups as $followup) {
+                if (in_array((int) $followup->id, $manualLeadCallTimelineIds, true)) {
+                    continue;
+                }
                 if (in_array((int) $followup->id, $callLinkedLeadFollowupIds, true)
                     && CallWrapupService::remarksAreAutoOnly($followup->remarks)
                 ) {
@@ -1697,6 +2435,9 @@ class QuickPhoneLookupService
                 ->get();
 
             foreach ($bookingFollowups as $bf) {
+                if (in_array((int) $bf->id, $manualBookingCallTimelineIds, true)) {
+                    continue;
+                }
                 if (in_array((int) $bf->id, $callLinkedBookingFollowupIds, true)
                     && CallWrapupService::remarksAreAutoOnly($bf->remarks)
                 ) {
@@ -2151,11 +2892,12 @@ class QuickPhoneLookupService
             ];
         }
 
-        if ($permissions['lead_view'] && (($callsStats['total'] ?? 0) > 0)) {
+        $superfoneTotal = (int) ($callsStats['superfone_total'] ?? $callsStats['total'] ?? 0);
+        if ($permissions['lead_view'] && $superfoneTotal > 0) {
             $callsUrl = $this->safeRoute('admin.calls.index', ['q' => $digits]);
             if ($callsUrl) {
                 $actions[] = [
-                    'label' => translate('All_Calls').' ('.$callsStats['total'].')',
+                    'label' => translate('All_Calls').' ('.$superfoneTotal.')',
                     'url' => $callsUrl,
                     'icon' => 'call',
                     'tone' => 'slate',

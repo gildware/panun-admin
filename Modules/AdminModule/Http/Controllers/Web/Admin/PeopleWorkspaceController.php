@@ -8,6 +8,7 @@ use Carbon\Carbon;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controller;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
 use Modules\AdminModule\Entities\PeopleDepartment;
@@ -18,10 +19,13 @@ use Modules\AdminModule\Entities\PeopleLeaveRequest;
 use Modules\AdminModule\Entities\PeopleLeaveType;
 use Modules\AdminModule\Entities\PeoplePayslip;
 use Modules\AdminModule\Entities\PeopleProfile;
+use Modules\AdminModule\Entities\PeopleShiftOverride;
 use Modules\AdminModule\Entities\PeopleTimesheet;
+use Modules\AdminModule\Services\EmployeeShiftService;
 use Modules\AdminModule\Services\PeopleLeaveAccrual;
 use Modules\AdminModule\Services\PeoplePayroll;
 use Modules\AdminModule\Services\PeopleWorkspace;
+use Modules\AdminModule\Services\StaffPresenceService;
 use Modules\UserManagement\Entities\User;
 use Symfony\Component\HttpFoundation\Response;
 
@@ -48,12 +52,15 @@ class PeopleWorkspaceController extends Controller
         }
         $balance = $this->workspace->balance($user);
         $week = $this->workspace->timesheetForWeek($user, $this->workspace->currentWeekStart());
+        $shiftService = app(EmployeeShiftService::class);
+        $myTodayShift = $shiftService->resolveShiftForUser($user, now(EmployeeShiftService::TIMEZONE), $profile);
 
         return view('adminmodule::admin.people.mine', [
             'workspace' => $this->workspace,
             'actor' => $user,
             'section' => $section,
             'profile' => $profile,
+            'myTodayShift' => $myTodayShift,
             'balance' => $balance,
             'documents' => PeopleDocument::query()->where('user_id', $user->id)->orderBy('title')->get(),
             'leaveRequests' => PeopleLeaveRequest::query()->where('user_id', $user->id)->latest()->get(),
@@ -327,7 +334,7 @@ class PeopleWorkspaceController extends Controller
             return redirect()->route('admin.people.index', ['section' => 'profile']);
         }
         $data = $request->validate([
-            'work_date' => ['required', 'date', 'before:today'],
+            'work_date' => ['required', 'date'],
             'month' => ['nullable', 'date_format:Y-m'],
             'intent' => ['required', Rule::in(['submit', 'leave', 'week_off', 'clear_week_off'])],
             'rows' => ['nullable', 'array', 'max:12'],
@@ -359,7 +366,11 @@ class PeopleWorkspaceController extends Controller
 
             return $this->timesheetRedirect($request);
         }
-        if ($this->workspace->isRecurringWeekOff($date, $user)) {
+        $existingOverride = $this->workspace->rosterOverrideForDate($user, $date);
+        $isLegacyTimesheetOverride = is_array($existingOverride)
+            && ! empty($existingOverride['is_off'])
+            && trim((string) ($existingOverride['note'] ?? '')) === 'Timesheet week off';
+        if ($this->workspace->isRosterOffDay($date, $user) && ! ($data['intent'] === 'clear_week_off' && $isLegacyTimesheetOverride)) {
             Toastr::error('That day is a week off.');
 
             return $this->timesheetRedirect($request);
@@ -394,16 +405,53 @@ class PeopleWorkspaceController extends Controller
             $hours = $sheet->hours ?? array_fill_keys(PeopleWorkspace::WEEK_DAYS, 0);
             $dayKey = PeopleWorkspace::DAY_KEYS[$date->dayOfWeekIso - 1] ?? null;
             if ($data['intent'] === 'week_off') {
+                // Prevent self-granting unlimited paid week-offs: enforce the person's weekly off allowance
+                // within this Mon–Sun week (allowing swaps when a recurring off-day was worked).
+                $weekStart = $date->copy()->startOfWeek(Carbon::MONDAY);
+                $weeklyAllowance = max(1, count($this->workspace->weekOffDays($user)));
+                $offCountInWeek = 0;
+                for ($offset = 0; $offset < 7; $offset++) {
+                    $weekDay = $weekStart->copy()->addDays($offset);
+                    $wkKey = $weekDay->toDateString();
+                    if ($wkKey === $key) {
+                        continue;
+                    }
+                    $wkEntry = is_array($entries[$wkKey] ?? null) ? $entries[$wkKey] : null;
+                    $workedThisDay = is_array($wkEntry)
+                        && in_array((string) ($wkEntry['status'] ?? ''), ['submitted', 'approved'], true);
+                    if ($workedThisDay) {
+                        continue;
+                    }
+                    if ($this->workspace->isRosterOffDay($weekDay, $user) || (($wkEntry['status'] ?? null) === 'week_off')) {
+                        $offCountInWeek++;
+                    }
+                }
+                if ($offCountInWeek >= $weeklyAllowance) {
+                    Toastr::error('You already have your weekly off in this week. Apply leave or ask HR/Manager to update Shift Roster.');
+
+                    return $this->timesheetRedirect($request);
+                }
+
                 $entries[$key] = ['status' => 'week_off', 'rows' => []];
                 $message = 'Week off applied for that day.';
             } else {
                 unset($entries[$key]);
                 $message = 'Week off removed. Fill the hours for that day.';
+                if (Schema::hasTable('people_shift_overrides')) {
+                    PeopleShiftOverride::query()
+                        ->where('user_id', (string) $user->id)
+                        ->whereDate('shift_date', $key)
+                        ->where('is_off', true)
+                        ->where('note', 'Timesheet week off')
+                        ->delete();
+                }
             }
             if ($dayKey) {
                 $hours[$dayKey] = 0;
             }
             $this->workspace->forgetMarkedWeekOffDates($user);
+            $this->workspace->forgetShiftCache($user);
+            app(EmployeeShiftService::class)->clearCache();
             $holidays = PeopleHoliday::query()->pluck('holiday_on')->map(fn ($day) => Carbon::parse($day)->toDateString())->all();
             $complete = $this->timesheetWeekComplete($date->copy()->startOfWeek(Carbon::MONDAY), $entries, $holidays, $user);
             $previousStatus = (string) $sheet->status;
@@ -488,7 +536,7 @@ class PeopleWorkspaceController extends Controller
         $counted = round(array_sum(array_map(function (array $row) {
             return $this->workspace->timesheetRowIsOvertime($row) ? 0.0 : (float) ($row['hours'] ?? 0);
         }, $rows)), 2);
-        $minimum = $this->workspace->requiredDayHours($user);
+        $minimum = $this->workspace->requiredDayHours($user, $date);
         if ($rows === [] || $total <= 0 || $total > 24) {
             Toastr::error('Add the hours for that day before you submit. A day cannot be more than 24 hours.');
 
@@ -614,16 +662,20 @@ class PeopleWorkspaceController extends Controller
             $employees = $employees
                 ->filter(function (User $person) use ($timesheetProfiles) {
                     $profile = $timesheetProfiles->get($person->id);
+                    if ($profile) {
+                        $person->setRelation('peopleProfile', $profile);
+                    }
 
-                    return $profile ? $profile->requiresTimesheet() : true;
+                    return $this->workspace->requiresTimesheet($person);
                 })
                 ->values();
         }
         $memberIds = $employees->pluck('id');
         $timesheetPeriod = $request->query('period') === 'last' ? 'last' : 'current';
+        $todayIst = $this->workspace->timesheetToday();
         $periodMonth = $timesheetPeriod === 'last'
-            ? now()->subMonthNoOverflow()->startOfMonth()
-            : now()->startOfMonth();
+            ? $todayIst->copy()->subMonthNoOverflow()->startOfMonth()
+            : $todayIst->copy()->startOfMonth();
         $periodEnd = $periodMonth->copy()->endOfMonth()->startOfDay();
         $requestedEmployee = (string) $request->query('employee', '');
         $selectedEmployee = $memberIds->contains($requestedEmployee) ? $requestedEmployee : '';
@@ -690,11 +742,36 @@ class PeopleWorkspaceController extends Controller
             ->values();
         $submittedTimesheetRows = $this->submittedTimesheetRows($submittedTimesheets, $periodMonth, $periodEnd);
 
+        $presenceService = app(StaffPresenceService::class);
+        $canReviewAway = $presenceService->canManageAllStaffActivity($actor);
+        $pendingAwayReviews = $canReviewAway ? $presenceService->pendingReviewCountForActor($actor) : 0;
+
+        $trackingByUser = [];
+        if ($tab === 'timesheet' && $memberIds->isNotEmpty()) {
+            $trackingUserIds = $viewEmployee !== ''
+                ? [$viewEmployee]
+                : ($employeeWise ? $memberIds->map(fn ($id) => (string) $id)->all() : $submittedTimesheetRows->pluck('user_id')->unique()->values()->all());
+            if ($trackingUserIds !== []) {
+                try {
+                    $trackingByUser = $presenceService->dailyTrackingSummaries($trackingUserIds, $periodMonth, $periodEnd);
+                } catch (\Throwable) {
+                    $trackingByUser = [];
+                }
+            }
+        }
+
+        $submittedTimesheetRows = $submittedTimesheetRows->map(function (array $row) use ($trackingByUser) {
+            $dateKey = $row['filled_for']->toDateString();
+            $row['tracking'] = $trackingByUser[(string) $row['user_id']][$dateKey] ?? null;
+
+            return $row;
+        })->values();
+
         $timesheetReview = $viewEmployee !== ''
-            ? $this->timesheetApprovalReview($employees->firstWhere('id', $viewEmployee), $timesheetPeriod)
+            ? $this->timesheetApprovalReview($employees->firstWhere('id', $viewEmployee), $timesheetPeriod, $trackingByUser[(string) $viewEmployee] ?? [])
             : null;
         $employeeReviews = $employeeWise
-            ? $employees->map(fn (User $person) => $this->timesheetApprovalReview($person, $timesheetPeriod))->values()
+            ? $employees->map(fn (User $person) => $this->timesheetApprovalReview($person, $timesheetPeriod, $trackingByUser[(string) $person->id] ?? []))->values()
             : collect();
 
         return view('adminmodule::admin.people.approvals', [
@@ -711,6 +788,8 @@ class PeopleWorkspaceController extends Controller
             'selectedEmployee' => $selectedEmployee,
             'pendingLeave' => $leaveRequests->where('status', 'pending')->count(),
             'pendingTimesheets' => $submittedTimesheetRows->count(),
+            'canReviewAway' => $canReviewAway,
+            'pendingAwayReviews' => $pendingAwayReviews,
             'timesheetPeriod' => $timesheetPeriod,
             'timesheetReview' => $timesheetReview,
             'viewEmployee' => $viewEmployee,
@@ -1211,6 +1290,12 @@ class PeopleWorkspaceController extends Controller
         $viewMonth = $month->format('Y-m');
         $gridStart = $month->copy()->startOfMonth()->startOfWeek(Carbon::MONDAY);
         $gridEnd = $month->copy()->endOfMonth()->startOfWeek(Carbon::MONDAY)->addDays(6);
+        $trackingByDate = [];
+        try {
+            $trackingByDate = app(StaffPresenceService::class)->dailyTrackingSummaries([(string) $user->id], $gridStart, $gridEnd)[(string) $user->id] ?? [];
+        } catch (\Throwable) {
+            $trackingByDate = [];
+        }
         for ($cursor = $gridStart->copy(); $cursor->lte($gridEnd); $cursor->addDay()) {
             $key = $cursor->toDateString();
             $inMonth = $cursor->format('Y-m') === $viewMonth;
@@ -1256,6 +1341,8 @@ class PeopleWorkspaceController extends Controller
                 'leaveRevokeSummary' => $leave['summary'] ?? '',
                 'holidayName' => $holidayNames[$key] ?? '',
                 'rejectNote' => trim((string) ($entry['decision_note'] ?? '')),
+                'requiredHours' => $this->workspace->requiredDayHours($user, $cursor),
+                'tracking' => $trackingByDate[$key] ?? null,
                 'rows' => $rows,
             ];
         }
@@ -1380,14 +1467,14 @@ class PeopleWorkspaceController extends Controller
                 && (bool) ($saved[$key]['half'] ?? false)
                 && ! ($saved[$key]['locked'] ?? false)
                 && $this->workspace->timesheetDayIsOpen($date, $today)
-                && ! $this->workspace->dayMeetsMinimum($saved[$key], $user);
+                && ! $this->workspace->dayMeetsMinimum($saved[$key], $user, $date);
             if ($halfStillOpen) {
                 return 'pending';
             }
 
             return 'done';
         }
-        if (in_array($key, $holidays, true)) {
+        if (in_array($key, $holidays, true) && ! $this->workspace->isRosterWorkingOverride($date, $user)) {
             return 'holiday';
         }
         if ($this->workspace->isWeekOff($date, $user)) {
@@ -1538,14 +1625,14 @@ class PeopleWorkspaceController extends Controller
         for ($i = 0; $i < 7; $i++) {
             $day = $weekStart->copy()->addDays($i)->startOfDay();
             $entry = $entries[$day->toDateString()] ?? null;
-            if ($this->workspace->isBeforeTimesheetStart($day, $user) || $this->workspace->isWeekOff($day, $user) || in_array($day->toDateString(), $holidays, true) || (is_array($entry) && ($entry['status'] ?? null) === 'week_off')) {
+            if ($this->workspace->isBeforeTimesheetStart($day, $user) || $this->workspace->isWeekOff($day, $user) || (in_array($day->toDateString(), $holidays, true) && ! $this->workspace->isRosterWorkingOverride($day, $user)) || (is_array($entry) && ($entry['status'] ?? null) === 'week_off')) {
                 continue;
             }
             $required++;
             if (! $this->workspace->timesheetDayIsOpen($day)) {
                 return false;
             }
-            if (! $this->workspace->timesheetDayFilled($entry) || ! $this->workspace->dayMeetsMinimum($entry, $user)) {
+            if (! $this->workspace->timesheetDayFilled($entry) || ! $this->workspace->dayMeetsMinimum($entry, $user, $day)) {
                 return false;
             }
         }
@@ -1591,6 +1678,23 @@ class PeopleWorkspaceController extends Controller
             ])
             ->values()
             ->all();
+
+        if (Schema::hasTable('people_shift_overrides')) {
+            $overrides = PeopleShiftOverride::query()
+                ->where('user_id', (string) $user->id)
+                ->get(['shift_date', 'is_off']);
+            foreach ($overrides as $ov) {
+                if (! $ov->shift_date) {
+                    continue;
+                }
+                $d = $ov->shift_date->toDateString();
+                if ($ov->is_off) {
+                    $blocked[] = ['start' => $d, 'end' => $d];
+                } else {
+                    unset($holidays[$d]);
+                }
+            }
+        }
 
         $balances = PeopleLeaveBalance::query()
             ->where('user_id', $user->id)
@@ -1737,6 +1841,8 @@ class PeopleWorkspaceController extends Controller
                 $details = [];
                 $overtimeDetails = [];
                 $detailRows = [];
+                $claimedWork = 0.0;
+                $claimedOvertime = 0.0;
                 foreach ($entry['rows'] ?? [] as $row) {
                     if (! is_array($row)) {
                         continue;
@@ -1747,8 +1853,12 @@ class PeopleWorkspaceController extends Controller
                     }
                     if ($detail['kind'] === 'overtime') {
                         $overtimeDetails[] = $detail['chip'];
+                        $claimedOvertime += (float) $detail['hours_value'];
                     } else {
                         $details[] = $detail['chip'];
+                        if ($detail['kind'] !== 'leave') {
+                            $claimedWork += (float) $detail['hours_value'];
+                        }
                     }
                     $detailRows[] = $detail;
                 }
@@ -1761,6 +1871,8 @@ class PeopleWorkspaceController extends Controller
                     'details' => $details,
                     'overtimeDetails' => $overtimeDetails,
                     'rows' => $detailRows,
+                    'claimed_work_hours' => round($claimedWork, 2),
+                    'claimed_overtime_hours' => round($claimedOvertime, 2),
                     'state' => match ((string) $sheet->status) {
                         'approved' => 'approved',
                         'pending' => 'pending',
@@ -1779,15 +1891,16 @@ class PeopleWorkspaceController extends Controller
     /**
      * Every day of the current or previous month for one person.
      *
+     * @param  array<string, array<string, mixed>>  $trackingByDate
      * @return array{name: string, range: string, days: list<array<string, mixed>>}
      */
-    private function timesheetApprovalReview(?User $person, string $period): array
+    private function timesheetApprovalReview(?User $person, string $period, array $trackingByDate = []): array
     {
+        $today = $this->workspace->timesheetToday();
         $month = $period === 'last'
-            ? now()->subMonthNoOverflow()->startOfMonth()
-            : now()->startOfMonth();
+            ? $today->copy()->subMonthNoOverflow()->startOfMonth()
+            : $today->copy()->startOfMonth();
         $monthEnd = $month->copy()->endOfMonth()->startOfDay();
-        $today = now()->startOfDay();
         $extraIds = [];
         $extraNames = [];
         foreach ($this->workspace->configuredTimesheetTasks() as $extra) {
@@ -1882,6 +1995,7 @@ class PeopleWorkspaceController extends Controller
                 'state' => $state,
                 'sheet' => $sheet,
                 'actionable' => $entryStatus === 'submitted',
+                'tracking' => $trackingByDate[$key] ?? null,
             ];
         }
 

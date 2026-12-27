@@ -76,10 +76,16 @@
                         <td class="link-primary lead-sticky-col lead-sticky-col--id">{{ $lead->id }}</td>
                         <td class="lead-sticky-col lead-sticky-col--name" title="{{ $lead->name }}">{{ $lead->name ?? '—' }}</td>
                         <td class="lead-sticky-col lead-sticky-col--phone">
-                            <div class="text-nowrap">{{ $lead->phone_number }}@include('adminmodule::partials._copy-phone-btn', ['phone' => $lead->phone_number])</div>
+                            <div class="lead-phone-line">
+                                <span class="lead-phone-line__number">{{ $lead->phone_number }}</span>
+                                @include('adminmodule::partials._copy-phone-btn', ['phone' => $lead->phone_number])
+                            </div>
                             @php $extraPhones = $leadOtherPhones[$lead->id] ?? []; @endphp
                             @foreach($extraPhones as $extraPhone)
-                                <div class="small text-muted text-nowrap">+ {{ $extraPhone }}@include('adminmodule::partials._copy-phone-btn', ['phone' => $extraPhone])</div>
+                                <div class="lead-phone-line small text-muted">
+                                    <span class="lead-phone-line__number">+ {{ $extraPhone }}</span>
+                                    @include('adminmodule::partials._copy-phone-btn', ['phone' => $extraPhone])
+                                </div>
                             @endforeach
                         </td>
                         @if($showsTemperature)
@@ -217,9 +223,11 @@
                 </tbody>
             </table>
         </div>
-        <div class="d-flex justify-content-end mt-3">
-            {{ $leads->links() }}
-        </div>
+        @if($leads->hasPages())
+            <div class="d-flex justify-content-end table-leads-card__pagination">
+                {{ $leads->links() }}
+            </div>
+        @endif
     </div>
 </div>
 

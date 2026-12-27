@@ -102,6 +102,10 @@ class AiManagerAuditService
             }
         }
 
+        if (! $dryRun && ($onlyRule === null || $onlyRule === '')) {
+            $this->purgeRetired();
+        }
+
         $duration = (int) ((microtime(true) - $started) * 1000);
         \Illuminate\Support\Facades\Log::channel('ai_manager')->info('AI Manager audit finished', [
             'tier' => $tier ?: 'all',
@@ -140,8 +144,6 @@ class AiManagerAuditService
             'call.unlinked' => $this->callsUnlinked($ruleKey, $rule),
             'booking.accepted_past_schedule' => $this->bookingsAcceptedPast($ruleKey, $rule),
             'booking.followup_overdue' => $this->bookingFollowupsOverdue($ruleKey, $rule),
-            'whatsapp.draft_stale' => $this->whatsappDrafts($ruleKey, $rule),
-            'whatsapp.old_drafts' => $this->whatsappOldDrafts($ruleKey, $rule),
             default => $this->catalog->detect($ruleKey, $rule),
         };
     }
@@ -550,75 +552,14 @@ class AiManagerAuditService
         );
     }
 
-    /**
-     * @param  array<string, mixed>  $rule
-     * @return list<FindingDraft>
-     */
-    private function whatsappDrafts(string $key, array $rule): array
+    private function purgeRetired(): void
     {
-        if (! Schema::hasTable('whatsapp_bookings')) {
-            return [];
-        }
-        $hours = (int) ($rule['hours'] ?? 2);
-        $days = (int) ($rule['recent_days'] ?? 30);
-        $rows = DB::table('whatsapp_bookings')
-            ->whereIn('status', ['DRAFT', 'TENTATIVE_PENDING_HUMAN'])
-            ->whereNull('system_booking_id')
-            ->where('created_at', '<', now()->subHours($hours))
-            ->where('created_at', '>=', now()->subDays($days))
-            ->limit(200)
-            ->get();
-
-        $drafts = [];
-        foreach ($rows as $row) {
-            $drafts[] = new FindingDraft(
-                $key,
-                (string) $rule['severity'],
-                'whatsapp_booking',
-                (string) $row->id,
-                null,
-                (string) $rule['title'],
-                'A WhatsApp booking draft from '.Carbon::parse($row->created_at)->format('d M').' is still not converted.',
-                $rule['steps'],
-                url('/admin/social-inbox/whatsapp/conversations'),
-                'Visit WhatsApp',
-            );
-        }
-
-        return $drafts;
-    }
-
-    /**
-     * @param  array<string, mixed>  $rule
-     * @return list<FindingDraft>
-     */
-    private function whatsappOldDrafts(string $key, array $rule): array
-    {
-        if (! Schema::hasTable('whatsapp_bookings')) {
-            return [];
-        }
-        $days = (int) ($rule['days'] ?? 30);
-        $count = DB::table('whatsapp_bookings')
-            ->whereIn('status', ['DRAFT', 'TENTATIVE_PENDING_HUMAN'])
-            ->whereNull('system_booking_id')
-            ->where('created_at', '<', now()->subDays($days))
-            ->count();
-        if ($count === 0) {
-            return [];
-        }
-
-        return [new FindingDraft(
-            $key,
-            (string) $rule['severity'],
-            'whatsapp_booking',
-            'old',
-            null,
-            (string) $rule['title'],
-            $count.' WhatsApp booking drafts are older than '.$days.' days and still not converted.',
-            $rule['steps'],
-            url('/admin/social-inbox/whatsapp/conversations'),
-            'Visit WhatsApp',
-        )];
+        AiManagerFinding::query()
+            ->where(function ($query) {
+                $query->whereIn('rule_key', AiManagerFinding::RETIRED_RULE_KEYS)
+                    ->orWhereIn('entity_type', AiManagerFinding::RETIRED_ENTITY_TYPES);
+            })
+            ->delete();
     }
 
     private function upsert(FindingDraft $draft): void

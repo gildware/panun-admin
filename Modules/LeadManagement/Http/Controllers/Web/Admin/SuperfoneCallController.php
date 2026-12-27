@@ -49,6 +49,9 @@ class SuperfoneCallController extends Controller
         $rowsOnly = $request->boolean('rows');
         $page = $rowsOnly ? max(1, (int) $request->query('page', 1)) : 1;
         $calls = $query->paginate(20, ['*'], 'page', $page)->withQueryString();
+        if (\Illuminate\Support\Facades\Schema::hasTable('superfone_call_panel_audits')) {
+            $calls->getCollection()->load('panelAudit');
+        }
         $awaitingCallbackIds = [];
         $contactMarks = [];
         $bookingChoices = [];
@@ -894,6 +897,18 @@ class SuperfoneCallController extends Controller
     {
         $model = SuperfoneCall::withTrashed()->findOrFail($call);
         $model->load(['lead', 'followup', 'employee', 'provider', 'booking', 'customer', 'deletedByUser', 'wrapupCompletedByUser', 'wrapupRevertedByUser']);
+        if (\Illuminate\Support\Facades\Schema::hasTable('superfone_call_panel_audits')) {
+            $model->load('panelAudit');
+        }
+        try {
+            app(\Modules\AdminModule\Services\StaffActivityTracker::class)->logCallView(
+                auth()->user(),
+                $model->id,
+                $model->customer_phone_digits ?: $model->customer_phone,
+                $model->lead_id ? (int) $model->lead_id : null
+            );
+        } catch (\Throwable) {
+        }
         $bookingChoices = collect();
         if (! $model->trashed() && ! $model->booking_id && ! $model->needsLeadLink()) {
             $open = $this->calls->openBookings($model);

@@ -50,6 +50,7 @@
     <link rel="stylesheet" href="{{ asset('assets/chatting-module/css/staff-chat-entity-badges.css') }}?v={{ @filemtime(public_path('assets/chatting-module/css/staff-chat-entity-badges.css')) ?: time() }}"/>
     <link rel="stylesheet" href="{{asset('assets/admin-module')}}/css/dev.css?v={{$adminAssetVersion}}"/>
     <link rel="stylesheet" href="{{ asset('assets/admin-module/css/admin-ai-manager.css') }}?v={{ @filemtime(public_path('assets/admin-module/css/admin-ai-manager.css')) ?: time() }}"/>
+    <link rel="stylesheet" href="{{ asset('assets/admin-module/css/ai-improvise.css') }}?v={{ @filemtime(public_path('assets/admin-module/css/ai-improvise.css')) ?: time() }}"/>
     @if($adminUsesTopNav)
         <link rel="stylesheet" href="{{asset('assets/admin-module')}}/css/top-nav.css?v={{$adminAssetVersion}}"/>
         @include('adminmodule::layouts.partials._top-chrome-critical')
@@ -123,6 +124,7 @@
     @endif
 
     @include('adminmodule::partials._pending-timesheet-banner')
+    @include('adminmodule::partials._away-reason-modal')
 
     @if(admin_in_settings_module() && ! request()->routeIs('admin.settings.index', 'admin.settings.home-cache'))
         <div class="settings-module settings-module--embedded">
@@ -628,7 +630,9 @@
         return ({
             online: 'staff-header-status-pill--online',
             away: 'staff-header-status-pill--busy',
+            idle: 'staff-header-status-pill--idle',
             on_break: 'staff-header-status-pill--break',
+            background: 'staff-header-status-pill--background',
             offline: 'staff-header-status-pill--offline',
         })[status] || 'staff-header-status-pill--offline';
     };
@@ -643,11 +647,12 @@
         if (pillEl) {
             var isUtility = document.body.classList.contains('nav-top');
             var statusClass = window.pkStaffPresencePillClass(data.presence_status);
+            var isOverdue = pillEl.classList.contains('staff-header-status-pill--overdue');
             if (isUtility) {
-                pillEl.className = 'staff-header-status-pill staff-header-status-pill--utility ' + statusClass + ' dropdown-toggle border-0 rounded align-items-center d-inline-flex gap-1';
+                pillEl.className = 'staff-header-status-pill staff-header-status-pill--utility ' + statusClass + (isOverdue ? ' staff-header-status-pill--overdue' : '') + ' dropdown-toggle border-0 rounded align-items-center d-inline-flex gap-1';
                 pillEl.setAttribute('data-presence-status', data.presence_status || '');
             } else {
-                pillEl.className = 'staff-header-status-pill ' + statusClass + ' dropdown-toggle border-0 rounded align-items-center py-2 px-2 px-md-3 d-inline-flex gap-1';
+                pillEl.className = 'staff-header-status-pill ' + statusClass + (isOverdue ? ' staff-header-status-pill--overdue' : '') + ' dropdown-toggle border-0 rounded align-items-center py-2 px-2 px-md-3 d-inline-flex gap-1';
                 pillEl.setAttribute('data-presence-status', data.presence_status || '');
             }
         }
@@ -657,54 +662,13 @@
         document.querySelectorAll('.top-utility-profile-status').forEach(function (dot) {
             dot.setAttribute('data-presence-status', data.presence_status || '');
         });
+        if (data.presence_timer && typeof window.pkSyncPresenceTimer === 'function') {
+            window.pkSyncPresenceTimer(data.presence_timer);
+        }
     };
-
-    (function () {
-        var heartbeatMs = 60000;
-        function pkCurrentAdminPageLabel() {
-            var title = (document.title || '').replace(/\s*[|\-–].*$/, '').trim();
-            return title || window.location.pathname || '';
-        }
-        function sendStaffHeartbeat() {
-            if (document.hidden) {
-                return;
-            }
-            $.ajax({
-                url: '{{ route('admin.staff-presence.heartbeat') }}',
-                type: 'POST',
-                dataType: 'json',
-                data: { page: pkCurrentAdminPageLabel() },
-                headers: { 'X-CSRF-TOKEN': $('meta[name="csrf-token"]').attr('content') },
-            });
-        }
-        sendStaffHeartbeat();
-        setInterval(sendStaffHeartbeat, heartbeatMs);
-
-        $(document).on('click', '.staff-presence-btn', function (e) {
-            e.preventDefault();
-            var status = $(this).data('status');
-            var $btn = $(this);
-            $.ajax({
-                url: '{{ route('admin.staff-presence.status') }}',
-                type: 'POST',
-                dataType: 'json',
-                data: { status: status },
-                headers: { 'X-CSRF-TOKEN': $('meta[name="csrf-token"]').attr('content') },
-                success: function (response) {
-                    if (response.data) {
-                        window.pkUpdateStaffPresenceUI(response.data);
-                    }
-                    var $dropdown = $btn.closest('.dropdown');
-                    if ($dropdown.length) {
-                        var toggle = $dropdown.find('[data-bs-toggle="dropdown"]')[0];
-                        if (toggle && window.bootstrap && bootstrap.Dropdown) {
-                            bootstrap.Dropdown.getOrCreateInstance(toggle).hide();
-                        }
-                    }
-                },
-            });
-        });
-    })();
+</script>
+@include('adminmodule::partials._staff-presence-heartbeat-script')
+<script>
 
 
     $("#search-form__input").on("keyup", function () {
@@ -845,6 +809,7 @@
 @include('whatsappmodule::admin.booking-whatsapp-send-prompt')
 
 <script src="{{ asset('assets/admin-module/js/admin-ai-manager.js') }}?v={{ @filemtime(public_path('assets/admin-module/js/admin-ai-manager.js')) ?: time() }}"></script>
+<script src="{{ asset('assets/admin-module/js/ai-improvise.js') }}?v={{ @filemtime(public_path('assets/admin-module/js/ai-improvise.js')) ?: time() }}"@if(Route::has('admin.ai.improvise-text')) data-ai-improvise-url="{{ route('admin.ai.improvise-text') }}"@endif></script>
 @if(auth()->check() && Route::has('admin.calls.wrap-up.pending'))
     <div id="call-wrapup-modal-root"></div>
     <link rel="stylesheet" href="{{ asset('assets/admin-module/css/call-wrapup.css') }}?v={{ @filemtime(public_path('assets/admin-module/css/call-wrapup.css')) ?: time() }}">

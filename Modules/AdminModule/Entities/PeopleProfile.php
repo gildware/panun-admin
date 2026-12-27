@@ -75,6 +75,12 @@ class PeopleProfile extends Model
         'department',
         'employment_type',
         'work_schedule',
+        'shift_template_id',
+        'shift_start_time',
+        'shift_end_time',
+        'shift_slots',
+        'shift_grace_minutes',
+        'require_panel_login',
         'min_hours_override',
         'week_off_override',
         'date_of_birth',
@@ -95,6 +101,9 @@ class PeopleProfile extends Model
 
     protected $casts = [
         'requires_timesheet' => 'boolean',
+        'require_panel_login' => 'boolean',
+        'shift_slots' => 'array',
+        'shift_grace_minutes' => 'integer',
         'min_hours_override' => 'float',
         'week_off_override' => 'array',
         'timesheet_start_date' => 'date',
@@ -117,5 +126,20 @@ class PeopleProfile extends Model
     public function leavePolicy(): BelongsTo
     {
         return $this->belongsTo(PeopleLeavePolicy::class, 'leave_policy_id');
+    }
+
+    public function shiftTemplate(): BelongsTo
+    {
+        return $this->belongsTo(PeopleShiftTemplate::class, 'shift_template_id');
+    }
+
+    public function requiresPanelLogin(): bool
+    {
+        $attributes = $this->getAttributes();
+        if (! array_key_exists('require_panel_login', $attributes) || $attributes['require_panel_login'] === null) {
+            return true;
+        }
+
+        return (bool) $attributes['require_panel_login'];
     }
 }

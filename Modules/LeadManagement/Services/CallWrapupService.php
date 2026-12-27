@@ -1622,6 +1622,7 @@ class CallWrapupService
     {
         if ($request->routeIs(
             'admin.auth.logout',
+            'admin.ai.improvise-text',
             'admin.dashboard.phone-lookup',
             'admin.dashboard.phone-suggest',
             'admin.calls.wrap-up',

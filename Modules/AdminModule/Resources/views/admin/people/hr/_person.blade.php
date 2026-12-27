@@ -230,14 +230,35 @@
                             @endif
                         </dd>
                     </div>
+                    @php
+                        $personShiftToday = app(\Modules\AdminModule\Services\EmployeeShiftService::class)->resolveShiftForUser($user, now(\Modules\AdminModule\Services\EmployeeShiftService::TIMEZONE), $profile);
+                        $personWeeklySchedule = $workspace->rosterWeeklyScheduleFor($user);
+                        $effectiveWeekOff = $workspace->weekOffDays($user);
+                    @endphp
                     <div class="ep-fact">
                         <dt>Week off</dt>
                         <dd>
-                            @if(is_array($profile->week_off_override))
+                            @if($personWeeklySchedule !== [])
+                                {{ \Modules\AdminModule\Services\PeopleWorkspace::weekOffText($effectiveWeekOff) }} · from Shift Roster
+                            @elseif(is_array($profile->week_off_override))
                                 {{ \Modules\AdminModule\Services\PeopleWorkspace::weekOffText($profile->week_off_override) }}
                             @else
                                 Uses the company week off
                             @endif
+                        </dd>
+                    </div>
+                    <div class="ep-fact">
+                        <dt>Today's shift</dt>
+                        <dd>
+                            {{ $personShiftToday['human_window_label'] ?? $personShiftToday['window_label'] ?? '—' }}
+                            · {{ $profile->requiresPanelLogin() ? 'Panel login tracked' : 'Tracking exempt' }}
+                        </dd>
+                    </div>
+                    <div class="ep-fact is-block">
+                        <dt>Shift &amp; Activity</dt>
+                        <dd style="display:flex;flex-wrap:wrap;gap:12px;">
+                            <a href="{{ route('admin.staff-activity.shifts', ['employee' => $user->id]) }}" target="_blank" rel="noopener" style="font-weight:600;color:#2563eb;text-decoration:none;">View Shift Roster &rarr;</a>
+                            <a href="{{ route('admin.staff-activity.timeline', ['user' => $user->id]) }}" target="_blank" rel="noopener" style="font-weight:600;color:#2563eb;text-decoration:none;">Open Day Timeline &rarr;</a>
                         </dd>
                     </div>
                 </dl>

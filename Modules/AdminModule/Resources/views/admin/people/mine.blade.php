@@ -190,6 +190,19 @@
                                 <dt>Date of joining</dt>
                                 <dd class="{{ $profile->joined_on ? '' : 'is-empty' }}">{{ $profile->joined_on ? $profile->joined_on->format('j M Y') : '—' }}</dd>
                             </div>
+                            @if(! empty($myTodayShift))
+                                <div class="ep-fact">
+                                    <dt>Today's shift</dt>
+                                    <dd>{{ $myTodayShift['human_window_label'] ?? $myTodayShift['window_label'] ?? '—' }}</dd>
+                                </div>
+                                <div class="ep-fact is-block">
+                                    <dt>Shift &amp; Activity</dt>
+                                    <dd style="display:flex;flex-wrap:wrap;gap:12px;">
+                                        <a href="{{ route('admin.staff-activity.shifts', ['employee' => 'mine']) }}" style="font-weight:600;color:#2563eb;text-decoration:none;">My Shift Roster &rarr;</a>
+                                        <a href="{{ route('admin.staff-activity.timeline', ['user' => $actor->id]) }}" style="font-weight:600;color:#2563eb;text-decoration:none;">My Day Timeline &rarr;</a>
+                                    </dd>
+                                </div>
+                            @endif
                         </dl>
                     </div>
                     <form class="ep-form" id="mine-operation-form" method="post" action="{{ route('admin.people.details') }}" @if(! $operationErrors) hidden @endif>

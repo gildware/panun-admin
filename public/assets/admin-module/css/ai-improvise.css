@@ -1,0 +1,209 @@
+.ai-improvise-field {
+    display: block;
+    position: relative;
+    width: 100%;
+}
+
+.input-group > .ai-improvise-field {
+    flex: 1 1 auto;
+    width: 1%;
+    min-width: 0;
+}
+
+.ai-improvise-field:not(.ai-improvise-field--inline) > textarea:not(.staff-chat-compose-backing),
+.ai-improvise-field .staff-chat-compose-editable {
+    padding-bottom: 2.55rem !important;
+    min-height: 92px !important;
+    height: auto !important;
+}
+
+.ai-improvise-field:not(.form-floating) > textarea:not(.staff-chat-compose-backing) {
+    width: 100%;
+    margin-bottom: 0 !important;
+}
+
+.ai-improvise-field:not(.ai-improvise-field--inline) > textarea.h-69px {
+    height: auto !important;
+    min-height: 92px !important;
+}
+
+.form-floating.ai-improvise-field > textarea:not(.staff-chat-compose-backing) {
+    height: auto !important;
+    min-height: 98px;
+}
+
+.ai-improvise-field--inline > textarea {
+    padding-inline-end: 4.5rem !important;
+}
+
+.ai-improvise-field--inline:has(.ai-improvise-undo-btn:not(.d-none)) > textarea {
+    padding-inline-end: 8.6rem !important;
+}
+
+.ai-improvise-field > textarea:disabled ~ .ai-improvise-control,
+.ai-improvise-field > textarea[readonly] ~ .ai-improvise-control {
+    display: none !important;
+}
+
+.ai-improvise-control {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    flex-shrink: 0;
+}
+
+.ai-improvise-control--inside {
+    position: absolute;
+    inset-inline-end: 1.05rem;
+    bottom: 0.45rem;
+    z-index: 3;
+}
+
+.ai-improvise-field--inline > .ai-improvise-control--inside {
+    inset-inline-end: 0.45rem;
+    bottom: 0.38rem;
+}
+
+.ai-improvise-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.28rem;
+    padding: 0.34rem 0.68rem;
+    border-radius: 8px;
+    border: 1px solid rgba(99, 102, 241, 0.34);
+    background: linear-gradient(135deg, #eef2ff, #f3e8ff);
+    color: #4338ca;
+    font-size: 0.78rem;
+    font-weight: 600;
+    line-height: 1.25;
+    cursor: pointer;
+    white-space: nowrap;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05);
+    transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease, opacity 0.15s ease;
+}
+
+.ai-improvise-control--inside .ai-improvise-btn {
+    padding: 0.24rem 0.56rem;
+    border-radius: 6px;
+    font-size: 0.72rem;
+}
+
+.ai-improvise-field--inline .ai-improvise-btn {
+    padding: 0.2rem 0.52rem;
+    border-radius: 999px;
+    font-size: 0.7rem;
+}
+
+.ai-improvise-btn:hover:not(:disabled) {
+    background: linear-gradient(135deg, #e0e7ff, #ede9fe);
+    border-color: rgba(99, 102, 241, 0.58);
+    color: #3730a3;
+    box-shadow: 0 1px 3px rgba(79, 70, 229, 0.16);
+}
+
+.ai-improvise-btn:focus-visible {
+    outline: 2px solid rgba(99, 102, 241, 0.45);
+    outline-offset: 1px;
+}
+
+.ai-improvise-btn:disabled,
+.ai-improvise-btn.is-loading {
+    opacity: 0.78;
+    cursor: wait;
+}
+
+.ai-improvise-btn .ai-improvise-btn__icon {
+    font-size: 14px;
+    line-height: 1;
+}
+
+.ai-improvise-btn .ai-improvise-btn__spinner {
+    display: none;
+    width: 0.72rem;
+    height: 0.72rem;
+    border-width: 0.13em;
+}
+
+.ai-improvise-btn.is-loading .ai-improvise-btn__icon {
+    display: none;
+}
+
+.ai-improvise-btn.is-loading .ai-improvise-btn__spinner {
+    display: inline-block;
+}
+
+.ai-improvise-undo-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.2rem;
+    padding: 0.34rem 0.55rem;
+    border-radius: 8px;
+    border: 1px solid #cbd5e1;
+    background: #ffffff;
+    color: #475569;
+    font-size: 0.75rem;
+    font-weight: 500;
+    line-height: 1.25;
+    cursor: pointer;
+    white-space: nowrap;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05);
+    transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.ai-improvise-control--inside .ai-improvise-undo-btn {
+    padding: 0.24rem 0.48rem;
+    border-radius: 6px;
+    font-size: 0.72rem;
+}
+
+.ai-improvise-field--inline .ai-improvise-undo-btn {
+    padding: 0.2rem 0.45rem;
+    border-radius: 999px;
+    font-size: 0.7rem;
+}
+
+.ai-improvise-undo-btn:hover {
+    background: #f8fafc;
+    border-color: #94a3b8;
+    color: #0f172a;
+}
+
+.ai-improvise-undo-btn .material-icons {
+    font-size: 14px;
+    line-height: 1;
+}
+
+.ai-improvise-target--busy {
+    opacity: 0.68;
+    transition: opacity 0.15s ease;
+}
+
+.ai-improvise-target--flash {
+    box-shadow: 0 0 0 2px rgba(99, 102, 241, 0.35) !important;
+    transition: box-shadow 0.25s ease;
+}
+
+[data-bs-theme="dark"] .ai-improvise-btn {
+    border-color: rgba(129, 140, 248, 0.46);
+    background: linear-gradient(135deg, #272b52, #312554);
+    color: #c7d2fe;
+}
+
+[data-bs-theme="dark"] .ai-improvise-btn:hover:not(:disabled) {
+    background: linear-gradient(135deg, #313769, #3e2e6b);
+    border-color: rgba(165, 180, 252, 0.68);
+    color: #e0e7ff;
+}
+
+[data-bs-theme="dark"] .ai-improvise-undo-btn {
+    background: #1e293b;
+    border-color: rgba(148, 163, 184, 0.35);
+    color: #cbd5e1;
+}
+
+[data-bs-theme="dark"] .ai-improvise-undo-btn:hover {
+    background: #334155;
+    color: #f8fafc;
+}

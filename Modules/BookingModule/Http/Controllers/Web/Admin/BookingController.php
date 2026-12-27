@@ -3408,6 +3408,17 @@ class BookingController extends Controller
                 return redirect()->route('admin.booking.list')->withErrors(['message' => translate('Booking not found')]);
             }
 
+            try {
+                $bookingPhone = $booking->customer?->phone ?? ($booking->service_address->contact_person_number ?? null);
+                app(\Modules\AdminModule\Services\StaffActivityTracker::class)->logBookingView(
+                    auth()->user(),
+                    (string) $booking->id,
+                    is_string($bookingPhone) ? $bookingPhone : null,
+                    '/admin/booking/details/'.$booking->id
+                );
+            } catch (\Throwable) {
+            }
+
             // Load variations for each detail with proper constraints (service_id and zone_id)
             if ($booking->detail) {
                 foreach ($booking->detail as $detail) {
@@ -5300,6 +5311,41 @@ class BookingController extends Controller
         return $redirect;
     }
 
+    public function callLogWhatsAppTemplates(Request $request): JsonResponse
+    {
+        $this->authorize('booking_view');
+        $result = app(\Modules\LeadManagement\Services\CallWrapupWhatsAppService::class)
+            ->approvedTemplates($request->boolean('fresh'));
+
+        return response()->json($result, $result['ok'] ? 200 : 502);
+    }
+
+    public function callLogWhatsAppDraft(Request $request, $id): JsonResponse
+    {
+        $this->authorize('booking_view');
+        $booking = $this->booking->findOrFail($id);
+        $callStatus = strtolower(trim((string) $request->input('call_status', \Modules\LeadManagement\Services\CallWrapupService::CALL_STATUS_CONNECTED)));
+        $whatsapp = app(\Modules\LeadManagement\Services\CallWrapupWhatsAppService::class);
+        $ctx = $whatsapp->contextForBooking($booking, BookingFollowup::CALLED_PARTY_CUSTOMER, null, null, $callStatus);
+
+        $result = $whatsapp->draftFromRemarksForContext(
+            [
+                'customer_name' => (string) ($ctx['customer_name'] ?? ''),
+                'outcome' => \Modules\LeadManagement\Services\ManualCallLogWrapupService::outcomeForCallStatus($callStatus),
+            ],
+            (string) $request->input('remarks', ''),
+            $request->filled('next_followup_at') ? (string) $request->input('next_followup_at') : null,
+            $request->filled('next_followup_reason') ? (string) $request->input('next_followup_reason') : null,
+            $request->boolean('for_template_summary'),
+        );
+
+        return response()->json([
+            'ok' => true,
+            'draft' => $result['draft'],
+            'used_ai' => $result['used_ai'],
+        ]);
+    }
+
     public function storeCallLog(Request $request, $id): RedirectResponse
     {
         $this->authorize('booking_view');
@@ -5313,13 +5359,153 @@ class BookingController extends Controller
         }
 
         $validated = $validator->validated();
-        [$calledName, $calledNumber, $calledProviderId] = $this->resolveBookingCallLogCalledParty(
-            $validated['called_party_type'],
-            $booking,
-            $validated['called_provider_id'] ?? null,
-            $validated['called_name'] ?? null,
-            $validated['called_number'] ?? null,
+        $callMedium = \Modules\LeadManagement\Services\ManualCallLogWrapupService::normalizeCallSource($validated['call_medium'] ?? null);
+        $callDirection = (string) ($validated['call_direction'] ?? \Modules\LeadManagement\Services\ManualCallLogWrapupService::DIRECTION_OUTBOUND);
+        $callFormat = \Modules\LeadManagement\Services\ManualCallLogWrapupService::normalizeCallFormat($validated['call_format'] ?? null);
+        $callStatus = (string) ($validated['call_status'] ?? \Modules\LeadManagement\Services\CallWrapupService::CALL_STATUS_CONNECTED);
+        $durationSeconds = \Modules\LeadManagement\Services\ManualCallLogWrapupService::parseDurationSeconds(
+            $validated['call_duration_minutes'] ?? null,
+            $validated['call_duration_seconds'] ?? null,
         );
+
+        try {
+            $calledFromNumber = \Modules\LeadManagement\Services\ManualCallLogWrapupService::validateCalledFromNumber(
+                $validated['called_from_number'] ?? null
+            );
+        } catch (\InvalidArgumentException $e) {
+            return $this->redirectAfterBookingCallLog($request, $booking)
+                ->withInput()
+                ->withErrors(['called_from_number' => $e->getMessage()]);
+        }
+
+        if (
+            \Modules\LeadManagement\Services\ManualCallLogWrapupService::requiresRecording($callMedium, $callStatus, false)
+            && ! $request->hasFile('recording')
+        ) {
+            return $this->redirectAfterBookingCallLog($request, $booking)
+                ->withInput()
+                ->withErrors(['recording' => 'Voice recording is required for connected Direct calls.']);
+        }
+
+        try {
+            $remarks = \Modules\LeadManagement\Services\ManualCallLogWrapupService::resolveAndValidateRemarks(
+                $callStatus,
+                $validated['remarks'] ?? null
+            );
+        } catch (\InvalidArgumentException $e) {
+            return $this->redirectAfterBookingCallLog($request, $booking)
+                ->withInput()
+                ->withErrors(['remarks' => $e->getMessage()]);
+        }
+
+        $conferenceParticipants = null;
+        $includesCustomer = false;
+
+        if ($callFormat === \Modules\LeadManagement\Services\ManualCallLogWrapupService::FORMAT_CONFERENCE) {
+            $rawJson = (string) ($validated['conference_participants_json'] ?? '');
+            $decoded = json_decode($rawJson, true);
+            if (! is_array($decoded)) {
+                return $this->redirectAfterBookingCallLog($request, $booking)
+                    ->withInput()
+                    ->withErrors(['conference_participants' => 'Add at least 2 participants for a conference call.']);
+            }
+            [$bookingCustomerName, $bookingCustomerPhone] = $this->resolveBookingCallLogCalledParty(
+                BookingFollowup::CALLED_PARTY_CUSTOMER,
+                $booking,
+                null,
+                null,
+                null,
+            );
+            try {
+                $conf = \Modules\LeadManagement\Services\ManualCallLogWrapupService::resolveConferenceParticipants($decoded, [
+                    'id' => $booking->customer_id ? (string) $booking->customer_id : null,
+                    'name' => $bookingCustomerName ?: 'Customer',
+                    'phone' => $bookingCustomerPhone,
+                ]);
+            } catch (\InvalidArgumentException $e) {
+                return $this->redirectAfterBookingCallLog($request, $booking)
+                    ->withInput()
+                    ->withErrors(['conference_participants' => $e->getMessage()]);
+            }
+
+            $conferenceParticipants = $conf['participants'];
+            $includesCustomer = $conf['includes_customer'];
+            $calledPartyType = $conf['primary_party_type'];
+            $calledName = $conf['summary_name'];
+            $calledNumber = $conf['summary_number'];
+            $calledProviderId = $conf['primary_provider_id'];
+        } else {
+            $calledPartyType = (string) ($validated['called_party_type'] ?? BookingFollowup::CALLED_PARTY_CUSTOMER);
+            $includesCustomer = $calledPartyType === BookingFollowup::CALLED_PARTY_CUSTOMER;
+            [$calledName, $calledNumber, $calledProviderId] = $this->resolveBookingCallLogCalledParty(
+                $calledPartyType,
+                $booking,
+                $validated['called_provider_id'] ?? null,
+                $validated['called_name'] ?? null,
+                $validated['called_number'] ?? null,
+            );
+        }
+
+        $for = $calledPartyType === BookingFollowup::CALLED_PARTY_PROVIDER ? 'provider' : 'customer';
+        $bookingCanScheduleFollowup = ! $booking->isCustomerNonResponsive() && $booking->isOpenBookingStatus();
+        $noNewFollowup = $request->boolean('no_new_followup');
+        $nextFollowupAt = null;
+        $nextFollowupReason = null;
+
+        if ($bookingCanScheduleFollowup && ! $noNewFollowup) {
+            $submittedAt = trim((string) ($validated['next_followup_at'] ?? ''));
+            $submittedReason = trim((string) ($validated['next_followup_reason'] ?? ''));
+            $formSentFollowupFields = $request->has('next_followup_at') || $request->has('next_followup_reason');
+            $hasExistingScheduled = BookingFollowup::query()
+                ->where('booking_id', $booking->id)
+                ->where('for', $for)
+                ->where('status', 'scheduled')
+                ->where('date', '>', now())
+                ->exists();
+            $mustSchedule = $booking->requiresMandatoryNextFollowup() && ! $hasExistingScheduled;
+
+            if (($formSentFollowupFields && ($submittedAt !== '' || $submittedReason !== '' || $mustSchedule)) || $mustSchedule) {
+                if ($submittedAt === '') {
+                    return $this->redirectAfterBookingCallLog($request, $booking)
+                        ->withInput()
+                        ->withErrors(['next_followup_at' => translate('Set_the_next_follow_up')]);
+                }
+                try {
+                    $parsedNextAt = Carbon::parse($submittedAt, 'Asia/Kolkata');
+                } catch (\Throwable) {
+                    return $this->redirectAfterBookingCallLog($request, $booking)
+                        ->withInput()
+                        ->withErrors(['next_followup_at' => translate('Reschedule_date_must_be_in_the_future')]);
+                }
+                if ($parsedNextAt->lte(now('Asia/Kolkata'))) {
+                    return $this->redirectAfterBookingCallLog($request, $booking)
+                        ->withInput()
+                        ->withErrors(['next_followup_at' => translate('Reschedule_date_must_be_in_the_future')]);
+                }
+                if ($submittedReason === '') {
+                    return $this->redirectAfterBookingCallLog($request, $booking)
+                        ->withInput()
+                        ->withErrors(['next_followup_reason' => translate('Next_follow_up_reason_is_required')]);
+                }
+                $nextFollowupAt = $parsedNextAt;
+                $nextFollowupReason = $submittedReason;
+            }
+        }
+
+        $whatsapp = app(\Modules\LeadManagement\Services\CallWrapupWhatsAppService::class);
+        $whatsappPlan = null;
+        if ($includesCustomer) {
+            $waCtx = $whatsapp->contextForBooking($booking, BookingFollowup::CALLED_PARTY_CUSTOMER, null, null, $callStatus);
+            if (! empty($waCtx['applicable'])) {
+                try {
+                    $whatsappPlan = $whatsapp->preparePlanForContext($waCtx, $request->all());
+                } catch (\InvalidArgumentException $e) {
+                    return $this->redirectAfterBookingCallLog($request, $booking)
+                        ->withInput()
+                        ->withErrors(['whatsapp' => $e->getMessage()]);
+                }
+            }
+        }
 
         $recordingData = $this->resolveBookingCallLogRecordingUpload($request) ?? [];
         if ($recordingData === false) {
@@ -5328,25 +5514,66 @@ class BookingController extends Controller
                 ->withErrors(['recording' => translate('Failed_to_upload_voice_recording')]);
         }
 
-        $for = $validated['called_party_type'] === BookingFollowup::CALLED_PARTY_PROVIDER ? 'provider' : 'customer';
-
-        BookingFollowup::create(array_merge([
+        $followupAttrs = \Modules\LeadManagement\Services\ManualCallLogWrapupService::filterExistingWrapupColumns('booking_followups', array_merge([
             'booking_id' => $booking->id,
             'for' => $for,
             'date' => $validated['called_at'],
             'followup_at' => $validated['called_at'],
+            'next_followup_at' => $nextFollowupAt,
+            'reason' => $nextFollowupReason,
             'status' => 'completed',
-            'remarks' => $validated['remarks'] ?? null,
+            'remarks' => $remarks,
             'contact_channel' => BookingFollowup::CHANNEL_CALL,
-            'called_party_type' => $validated['called_party_type'],
+            'call_medium' => $callMedium,
+            'called_from_number' => $calledFromNumber,
+            'call_direction' => $callDirection,
+            'call_format' => $callFormat,
+            'call_duration_seconds' => $durationSeconds,
+            'call_status' => $callStatus,
+            'called_party_type' => $calledPartyType,
             'called_name' => $calledName,
             'called_number' => $calledNumber,
             'called_provider_id' => $calledProviderId,
+            'conference_participants' => $conferenceParticipants,
             'urgency' => BookingFollowup::URGENCY_MEDIUM,
             'created_by' => auth()->id(),
         ], $recordingData));
 
-        Toastr::success(translate('Call_log_added_successfully'));
+        $followup = BookingFollowup::create($followupAttrs);
+
+        if ($nextFollowupAt !== null) {
+            app(BookingFollowupService::class)->schedule(
+                $booking,
+                $nextFollowupAt,
+                $for,
+                $nextFollowupReason,
+                auth()->id() ? (string) auth()->id() : null,
+                BookingFollowup::URGENCY_MEDIUM
+            );
+        }
+
+        $whatsappWarning = null;
+        $whatsappStatus = null;
+        $actor = auth()->user();
+        if (is_array($whatsappPlan) && $actor instanceof \Modules\UserManagement\Entities\User) {
+            $waResult = $whatsapp->executePlanForTarget($actor, $whatsappPlan, [
+                'source' => 'manual_call_log_whatsapp',
+                'booking_id' => (string) $booking->id,
+                'booking_followup_id' => (int) $followup->id,
+            ]);
+            app(\Modules\LeadManagement\Services\ManualCallLogWrapupService::class)
+                ->persistWhatsAppOutcome($followup, $waResult);
+            $whatsappStatus = $waResult['status'];
+            $whatsappWarning = $waResult['warning'];
+        }
+
+        if ($whatsappWarning) {
+            Toastr::warning($whatsappWarning);
+        } elseif ($whatsappStatus === \Modules\LeadManagement\Services\CallWrapupWhatsAppService::STATUS_SENT) {
+            Toastr::success('Call log saved and WhatsApp update sent.');
+        } else {
+            Toastr::success(translate('Call_log_added_successfully'));
+        }
 
         return $this->redirectAfterBookingCallLog($request, $booking);
     }
@@ -5369,37 +5596,123 @@ class BookingController extends Controller
         }
 
         $validated = $validator->validated();
-        [$calledName, $calledNumber, $calledProviderId] = $this->resolveBookingCallLogCalledParty(
-            $validated['called_party_type'],
-            $booking,
-            $validated['called_provider_id'] ?? null,
-            $validated['called_name'] ?? null,
-            $validated['called_number'] ?? null,
+        $callMedium = \Modules\LeadManagement\Services\ManualCallLogWrapupService::normalizeCallSource($validated['call_medium'] ?? $followup->call_medium);
+        $callDirection = (string) ($validated['call_direction'] ?? $followup->call_direction ?? \Modules\LeadManagement\Services\ManualCallLogWrapupService::DIRECTION_OUTBOUND);
+        $callFormat = \Modules\LeadManagement\Services\ManualCallLogWrapupService::normalizeCallFormat($validated['call_format'] ?? $followup->call_format, $followup->call_medium);
+        $callStatus = (string) ($validated['call_status'] ?? $followup->call_status ?? \Modules\LeadManagement\Services\CallWrapupService::CALL_STATUS_CONNECTED);
+        $durationSeconds = \Modules\LeadManagement\Services\ManualCallLogWrapupService::parseDurationSeconds(
+            $validated['call_duration_minutes'] ?? null,
+            $validated['call_duration_seconds'] ?? null,
         );
+
+        $editInput = array_merge($request->all(), [
+            'call_log_form' => 1,
+            'call_log_mode' => 'edit',
+            'call_log_followup_id' => $followupId,
+        ]);
+
+        try {
+            $calledFromNumber = \Modules\LeadManagement\Services\ManualCallLogWrapupService::validateCalledFromNumber(
+                $validated['called_from_number'] ?? $followup->called_from_number
+            );
+        } catch (\InvalidArgumentException $e) {
+            return $this->redirectAfterBookingCallLog($request, $booking)
+                ->withInput($editInput)
+                ->withErrors(['called_from_number' => $e->getMessage()]);
+        }
+
+        if (
+            \Modules\LeadManagement\Services\ManualCallLogWrapupService::requiresRecording($callMedium, $callStatus, $followup->hasRecording())
+            && ! $request->hasFile('recording')
+        ) {
+            return $this->redirectAfterBookingCallLog($request, $booking)
+                ->withInput($editInput)
+                ->withErrors(['recording' => 'Voice recording is required for connected Direct calls.']);
+        }
+
+        try {
+            $remarks = \Modules\LeadManagement\Services\ManualCallLogWrapupService::resolveAndValidateRemarks(
+                $callStatus,
+                $validated['remarks'] ?? null
+            );
+        } catch (\InvalidArgumentException $e) {
+            return $this->redirectAfterBookingCallLog($request, $booking)
+                ->withInput($editInput)
+                ->withErrors(['remarks' => $e->getMessage()]);
+        }
+
+        $conferenceParticipants = null;
+        if ($callFormat === \Modules\LeadManagement\Services\ManualCallLogWrapupService::FORMAT_CONFERENCE) {
+            $rawJson = (string) ($validated['conference_participants_json'] ?? '');
+            $decoded = json_decode($rawJson, true);
+            if (! is_array($decoded)) {
+                return $this->redirectAfterBookingCallLog($request, $booking)
+                    ->withInput($editInput)
+                    ->withErrors(['conference_participants' => 'Add at least 2 participants for a conference call.']);
+            }
+            [$bookingCustomerName, $bookingCustomerPhone] = $this->resolveBookingCallLogCalledParty(
+                BookingFollowup::CALLED_PARTY_CUSTOMER,
+                $booking,
+                null,
+                null,
+                null,
+            );
+            try {
+                $conf = \Modules\LeadManagement\Services\ManualCallLogWrapupService::resolveConferenceParticipants($decoded, [
+                    'id' => $booking->customer_id ? (string) $booking->customer_id : null,
+                    'name' => $bookingCustomerName ?: 'Customer',
+                    'phone' => $bookingCustomerPhone,
+                ]);
+            } catch (\InvalidArgumentException $e) {
+                return $this->redirectAfterBookingCallLog($request, $booking)
+                    ->withInput($editInput)
+                    ->withErrors(['conference_participants' => $e->getMessage()]);
+            }
+
+            $conferenceParticipants = $conf['participants'];
+            $calledPartyType = $conf['primary_party_type'];
+            $calledName = $conf['summary_name'];
+            $calledNumber = $conf['summary_number'];
+            $calledProviderId = $conf['primary_provider_id'];
+        } else {
+            $calledPartyType = (string) ($validated['called_party_type'] ?? BookingFollowup::CALLED_PARTY_CUSTOMER);
+            [$calledName, $calledNumber, $calledProviderId] = $this->resolveBookingCallLogCalledParty(
+                $calledPartyType,
+                $booking,
+                $validated['called_provider_id'] ?? null,
+                $validated['called_name'] ?? null,
+                $validated['called_number'] ?? null,
+            );
+        }
 
         $recordingData = $this->resolveBookingCallLogRecordingUpload($request, $followup);
         if ($recordingData === false) {
             return $this->redirectAfterBookingCallLog($request, $booking)
-                ->withInput(array_merge($request->all(), [
-                    'call_log_form' => 1,
-                    'call_log_mode' => 'edit',
-                    'call_log_followup_id' => $followupId,
-                ]))
+                ->withInput($editInput)
                 ->withErrors(['recording' => translate('Failed_to_upload_voice_recording')]);
         }
 
-        $for = $validated['called_party_type'] === BookingFollowup::CALLED_PARTY_PROVIDER ? 'provider' : 'customer';
+        $for = $calledPartyType === BookingFollowup::CALLED_PARTY_PROVIDER ? 'provider' : 'customer';
 
-        $followup->update(array_merge([
+        $updateAttrs = \Modules\LeadManagement\Services\ManualCallLogWrapupService::filterExistingWrapupColumns('booking_followups', array_merge([
             'for' => $for,
             'date' => $validated['called_at'],
             'followup_at' => $validated['called_at'],
-            'remarks' => $validated['remarks'] ?? null,
-            'called_party_type' => $validated['called_party_type'],
+            'remarks' => $remarks,
+            'call_medium' => $callMedium,
+            'called_from_number' => $calledFromNumber,
+            'call_direction' => $callDirection,
+            'call_format' => $callFormat,
+            'call_duration_seconds' => $durationSeconds,
+            'call_status' => $callStatus,
+            'called_party_type' => $calledPartyType,
             'called_name' => $calledName,
             'called_number' => $calledNumber,
             'called_provider_id' => $calledProviderId,
+            'conference_participants' => $conferenceParticipants,
         ], $recordingData ?? []));
+
+        $followup->update($updateAttrs);
 
         Toastr::success(translate('Call_log_updated_successfully'));
 
@@ -5433,33 +5746,59 @@ class BookingController extends Controller
 
     protected function makeBookingCallLogValidator(Request $request): \Illuminate\Contracts\Validation\Validator
     {
+        $isConference = \Modules\LeadManagement\Services\ManualCallLogWrapupService::normalizeCallFormat(
+            $request->input('call_format')
+        ) === \Modules\LeadManagement\Services\ManualCallLogWrapupService::FORMAT_CONFERENCE;
+
         return Validator::make($request->all(), [
-            'called_party_type' => ['required', 'in:'.implode(',', BookingFollowup::CALLED_PARTY_TYPES)],
+            'call_medium' => ['required', 'in:'.implode(',', \Modules\LeadManagement\Services\ManualCallLogWrapupService::callMediumKeys())],
+            'called_from_number' => ['required', 'string', 'max:32'],
+            'call_direction' => ['required', 'in:'.implode(',', \Modules\LeadManagement\Services\ManualCallLogWrapupService::callDirectionKeys())],
+            'call_format' => ['required', 'in:'.implode(',', \Modules\LeadManagement\Services\ManualCallLogWrapupService::callFormatKeys())],
+            'call_status' => ['nullable', 'in:'.implode(',', \Modules\LeadManagement\Services\ManualCallLogWrapupService::callStatusKeys())],
+            'call_duration_minutes' => ['nullable', 'integer', 'min:0', 'max:600'],
+            'call_duration_seconds' => ['nullable', 'integer', 'min:0', 'max:59'],
+            'called_party_type' => [
+                Rule::requiredIf(fn () => ! $isConference),
+                'nullable',
+                'in:'.implode(',', BookingFollowup::CALLED_PARTY_TYPES),
+            ],
             'called_provider_id' => [
-                Rule::requiredIf(fn () => $request->input('called_party_type') === BookingFollowup::CALLED_PARTY_PROVIDER),
+                Rule::requiredIf(fn () => ! $isConference && $request->input('called_party_type') === BookingFollowup::CALLED_PARTY_PROVIDER),
                 'nullable',
                 'uuid',
                 'exists:providers,id',
             ],
             'called_name' => [
-                Rule::requiredIf(fn () => $request->input('called_party_type') === BookingFollowup::CALLED_PARTY_OTHER),
+                Rule::requiredIf(fn () => ! $isConference && $request->input('called_party_type') === BookingFollowup::CALLED_PARTY_OTHER),
                 'nullable',
                 'string',
                 'max:255',
             ],
             'called_number' => [
-                Rule::requiredIf(fn () => $request->input('called_party_type') === BookingFollowup::CALLED_PARTY_OTHER),
+                Rule::requiredIf(fn () => ! $isConference && $request->input('called_party_type') === BookingFollowup::CALLED_PARTY_OTHER),
                 'nullable',
                 'string',
                 'max:32',
             ],
+            'conference_participants_json' => [
+                Rule::requiredIf(fn () => $isConference),
+                'nullable',
+                'string',
+                'max:10000',
+            ],
             'called_at' => 'required|date',
             'remarks' => 'nullable|string|max:1000',
+            'next_followup_at' => 'nullable|date',
+            'next_followup_reason' => 'nullable|string|max:1000',
+            'no_new_followup' => 'nullable|in:0,1',
             'recording' => voice_recording_file_rules(),
         ], [
+            'called_from_number.required' => 'Enter the phone number you called from.',
             'called_provider_id.required' => translate('Please_select_a_provider'),
             'called_name.required' => translate('Called_name_is_required'),
             'called_number.required' => translate('Called_number_is_required'),
+            'conference_participants_json.required' => 'Add at least 2 participants for a conference call.',
             'recording.mimetypes' => translate('Please_upload_a_valid_audio_recording'),
         ]);
     }

@@ -1044,61 +1044,65 @@
 .qpl-fab {
     position: fixed;
     right: 0;
-    top: 50%;
+    top: 62%;
     transform: translateY(-50%);
     z-index: 1075;
     display: inline-flex;
-    flex-direction: column;
+    flex-direction: row;
     align-items: center;
-    justify-content: center;
-    gap: 4px;
-    padding: 10px 8px 9px 10px;
+    justify-content: flex-start;
+    gap: 0;
+    padding: 7px 6px 7px 7px;
     border: 1px solid rgba(255, 255, 255, .18);
     border-right: 0;
-    border-radius: 12px 0 0 12px;
+    border-radius: 999px 0 0 999px;
     background: linear-gradient(160deg, #43466e 0%, #2d3050 100%);
     color: #fff;
-    font-size: 10.5px;
+    font-size: 11px;
     font-weight: 700;
     line-height: 1.15;
     letter-spacing: .01em;
     cursor: grab;
     user-select: none;
     touch-action: none;
-    box-shadow: -4px 6px 20px rgba(37, 39, 77, .26), -1px 2px 6px rgba(15, 23, 42, .14);
-    transition: padding-right .16s ease, padding-left .16s ease, box-shadow .16s ease, background .16s ease, border-radius .14s ease;
+    box-shadow: -3px 4px 14px rgba(37, 39, 77, .22), -1px 2px 5px rgba(15, 23, 42, .12);
+    transition: gap .18s ease, padding .18s ease, box-shadow .16s ease, background .16s ease, border-radius .14s ease;
 }
-.qpl-fab:hover {
-    padding-right: 12px;
-    box-shadow: -6px 10px 26px rgba(37, 39, 77, .34), -2px 4px 10px rgba(15, 23, 42, .18);
+.qpl-fab:hover,
+.qpl-fab:focus-visible {
+    gap: 6px;
+    padding: 7px 11px 7px 8px;
+    box-shadow: -6px 10px 24px rgba(37, 39, 77, .32), -2px 4px 10px rgba(15, 23, 42, .18);
     background: linear-gradient(160deg, #4e5280 0%, #34385e 100%);
 }
 .qpl-fab:active {
-    padding-right: 9px;
+    padding: 7px 9px 7px 7px;
 }
 .qpl-fab.is-positioned {
-    right: auto;
     transform: none;
 }
 .qpl-fab.is-dock-left {
     border-left: 0;
     border-right: 1px solid rgba(255, 255, 255, .18);
-    border-radius: 0 12px 12px 0;
-    padding: 10px 10px 9px 8px;
-    box-shadow: 4px 6px 20px rgba(37, 39, 77, .26), 1px 2px 6px rgba(15, 23, 42, .14);
+    border-radius: 0 999px 999px 0;
+    padding: 7px 7px 7px 6px;
+    box-shadow: 3px 4px 14px rgba(37, 39, 77, .22), 1px 2px 5px rgba(15, 23, 42, .12);
 }
-.qpl-fab.is-dock-left:hover {
-    padding-right: 10px;
-    padding-left: 12px;
+.qpl-fab.is-dock-left:hover,
+.qpl-fab.is-dock-left:focus-visible {
+    gap: 6px;
+    padding: 7px 10px 7px 9px;
 }
 .qpl-fab.is-free {
     border: 1px solid rgba(255, 255, 255, .2);
-    border-radius: 12px;
-    padding: 10px 10px 9px;
-    box-shadow: 0 10px 26px rgba(37, 39, 77, .3), 0 3px 8px rgba(15, 23, 42, .16);
+    border-radius: 999px;
+    padding: 7px 7px;
+    box-shadow: 0 8px 22px rgba(37, 39, 77, .28), 0 3px 8px rgba(15, 23, 42, .16);
 }
-.qpl-fab.is-free:hover {
-    padding: 10px 10px 9px;
+.qpl-fab.is-free:hover,
+.qpl-fab.is-free:focus-visible {
+    gap: 6px;
+    padding: 7px 11px 7px 8px;
 }
 .qpl-fab.is-dragging {
     cursor: grabbing;
@@ -1109,30 +1113,46 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 28px;
-    height: 28px;
+    width: 26px;
+    height: 26px;
     border-radius: 999px;
     background: rgba(255, 255, 255, .16);
     color: #fff;
     flex-shrink: 0;
 }
 .qpl-fab__icon .material-symbols-outlined {
-    font-size: 17px;
+    font-size: 16px;
 }
-.qpl-fab__label {
+.qpl-fab__label,
+.qpl-fab__kbd {
     white-space: nowrap;
+    max-width: 0;
+    opacity: 0;
+    overflow: hidden;
+    padding: 0;
+    transition: max-width .18s ease, opacity .16s ease, padding .16s ease;
+}
+.qpl-fab:hover .qpl-fab__label,
+.qpl-fab:focus-visible .qpl-fab__label {
+    max-width: 96px;
+    opacity: 1;
 }
 .qpl-fab__kbd {
-    font-size: 9px;
+    font-size: 9.5px;
     font-weight: 600;
-    padding: 1px 5px;
     border-radius: 999px;
-    background: rgba(255, 255, 255, .14);
-    color: rgba(255, 255, 255, .86);
+    background: rgba(255, 255, 255, .16);
+    color: rgba(255, 255, 255, .92);
+}
+.qpl-fab:hover .qpl-fab__kbd,
+.qpl-fab:focus-visible .qpl-fab__kbd {
+    max-width: 48px;
+    opacity: 1;
+    padding: 2px 6px;
 }
 @media (max-width: 575px) {
     .qpl-fab {
-        padding: 9px 7px 9px 9px;
+        padding: 7px 6px 7px 7px;
     }
     .qpl-fab__label,
     .qpl-fab__kbd {

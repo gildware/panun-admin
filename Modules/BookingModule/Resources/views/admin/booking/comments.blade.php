@@ -61,12 +61,18 @@
                             @csrf
                             <input type="hidden" name="redirect_web_page" value="comments">
                             @include('leadmanagement::admin.leads.partials._comment-compose')
-                            <textarea name="body"
-                                      id="bookingCommentBody"
-                                      class="form-control form-control-sm staff-chat-message-input staff-chat-compose-plain lead-comment-compose__input w-100"
-                                      rows="2"
-                                      maxlength="5000"
-                                      placeholder="{{ translate('Write_a_comment') }}"></textarea>
+                            <div class="ai-improvise-field">
+                                <textarea name="body"
+                                          id="bookingCommentBody"
+                                          class="form-control form-control-sm staff-chat-message-input staff-chat-compose-plain lead-comment-compose__input w-100"
+                                          rows="3"
+                                          maxlength="5000"
+                                          placeholder="{{ translate('Write_a_comment') }}"></textarea>
+                                @include('adminmodule::partials._ai-improvise-button', [
+                                    'target' => '#bookingCommentBody',
+                                    'context' => 'comment',
+                                ])
+                            </div>
                             @include('leadmanagement::admin.leads.partials._comment-attachments-compose')
                             <div class="lead-comment-compose__footer d-flex flex-wrap align-items-center gap-2 pt-2">
                                 <div class="lead-comment-compose__tags d-flex flex-wrap align-items-center gap-1">

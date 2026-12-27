@@ -14,6 +14,17 @@ class AiManagerFinding extends Model
 
     protected $table = 'ai_manager_findings';
 
+    /** @var list<string> */
+    public const RETIRED_RULE_KEYS = [
+        'whatsapp.draft_stale',
+        'whatsapp.old_drafts',
+    ];
+
+    /** @var list<string> */
+    public const RETIRED_ENTITY_TYPES = [
+        'whatsapp_booking',
+    ];
+
     protected $fillable = [
         'rule_key',
         'severity',
@@ -59,9 +70,16 @@ class AiManagerFinding extends Model
         return $this->belongsTo(User::class, 'owner_user_id');
     }
 
+    public function scopeExcludingRetired(Builder $query): Builder
+    {
+        return $query
+            ->whereNotIn('rule_key', self::RETIRED_RULE_KEYS)
+            ->whereNotIn('entity_type', self::RETIRED_ENTITY_TYPES);
+    }
+
     public function scopeCurrentlyOpen(Builder $query): Builder
     {
-        return $query->where(function (Builder $inner) {
+        return $query->excludingRetired()->where(function (Builder $inner) {
             $inner->where('status', 'open')
                 ->orWhere(function (Builder $snoozed) {
                     $snoozed->where('status', 'snoozed')
@@ -75,6 +93,11 @@ class AiManagerFinding extends Model
 
     public function isCurrentlyOpen(): bool
     {
+        if (in_array($this->rule_key, self::RETIRED_RULE_KEYS, true)
+            || in_array($this->entity_type, self::RETIRED_ENTITY_TYPES, true)) {
+            return false;
+        }
+
         if ($this->status === 'open') {
             return true;
         }

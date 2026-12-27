@@ -51,6 +51,28 @@ $logo = getBusinessSettingsImageFullPath(key: 'business_logo', settingType: 'bus
                     <span class="link-title">Workspace</span>
                 </a>
             </li>
+            @if(auth()->check())
+            @php
+                $asideUser = auth()->user();
+                $asideCanManageShifts = $asideUser->user_type === 'super-admin'
+                    || is_team_lead()
+                    || (\Illuminate\Support\Facades\Schema::hasTable('people_profiles') && app(\Modules\AdminModule\Services\PeopleWorkspace::class)->canReviewApprovals($asideUser));
+            @endphp
+            <li>
+                <a href="{{ route('admin.staff-activity.shifts') }}"
+                   class="{{ request()->is('admin/staff-activity/shifts*') ? 'active-menu' : '' }}">
+                    <span class="material-icons" title="Shift Roster">calendar_month</span>
+                    <span class="link-title">Shift Roster</span>
+                </a>
+            </li>
+            <li>
+                <a href="{{ $asideCanManageShifts ? route('admin.staff-activity.index') : route('admin.staff-activity.timeline', ['user' => (string) $asideUser->id]) }}"
+                   class="{{ request()->is('admin/staff-activity*') && ! request()->is('admin/staff-activity/shifts*') ? 'active-menu' : '' }}">
+                    <span class="material-icons" title="{{ $asideCanManageShifts ? 'Shift & Activity' : 'My Timeline' }}">{{ $asideCanManageShifts ? 'schedule' : 'timeline' }}</span>
+                    <span class="link-title">{{ $asideCanManageShifts ? 'Shift & Activity' : 'My Timeline' }}</span>
+                </a>
+            </li>
+            @endif
             @if(auth()->user() && \Illuminate\Support\Facades\Schema::hasTable('people_profiles') && app(\Modules\AdminModule\Services\PeopleWorkspace::class)->canReviewApprovals(auth()->user()))
             <li>
                 <a href="{{ route('admin.people.approvals') }}" class="{{ request()->routeIs('admin.people.approvals') ? 'active-menu' : '' }}">

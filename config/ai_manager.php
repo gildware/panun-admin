@@ -271,33 +271,6 @@ return [
                 'Log the follow-up.',
             ],
         ],
-        'whatsapp.draft_stale' => [
-            'enabled' => true,
-            'severity' => 'high',
-            'tier' => 'fast',
-            'group' => 'comms',
-            'hours' => 2,
-            'recent_days' => 30,
-            'title' => 'WhatsApp booking draft is not converted',
-            'steps' => [
-                'Open the WhatsApp chat.',
-                'Confirm the service, address and time.',
-                'Convert the draft to a booking, or cancel it.',
-            ],
-        ],
-        'whatsapp.old_drafts' => [
-            'enabled' => true,
-            'severity' => 'medium',
-            'tier' => 'standard',
-            'group' => 'comms',
-            'days' => 30,
-            'title' => 'Old WhatsApp booking drafts need a clean-up',
-            'steps' => [
-                'Open the WhatsApp inbox.',
-                'Review drafts older than 30 days.',
-                'Convert, cancel, or close each one.',
-            ],
-        ],
         'lead.reschedule_loop' => [
             'enabled' => true,
             'severity' => 'medium',

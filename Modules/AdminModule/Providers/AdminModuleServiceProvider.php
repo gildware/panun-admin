@@ -50,6 +50,9 @@ class AdminModuleServiceProvider extends ServiceProvider
                 \Modules\AdminModule\Console\AssistantBuildCatalogCommand::class,
                 \Modules\AdminModule\Console\BuildLeadQualificationCourseCommand::class,
                 \Modules\AdminModule\Console\BuildServiceProviderAgreementCourseCommand::class,
+                \Modules\AdminModule\Console\SweepStaffPresenceCommand::class,
+                \Modules\AdminModule\Console\RunStaffShiftWatchdogCommand::class,
+                \Modules\AdminModule\Console\AuditSuperfoneCallPanelCommand::class,
             ]);
         }
     }

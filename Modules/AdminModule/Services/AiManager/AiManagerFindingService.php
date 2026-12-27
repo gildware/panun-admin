@@ -26,7 +26,7 @@ class AiManagerFindingService
 
     public function visibleQuery(User $user): Builder
     {
-        $query = AiManagerFinding::query();
+        $query = AiManagerFinding::query()->excludingRetired();
         if ($user->user_type === 'super-admin' || AdminAssistantAccess::seesTeamFindings($user)) {
             return $query;
         }

@@ -3,6 +3,7 @@
     <button type="button"
             class="qpl-fab js-qpl-fab-open"
             id="qpl-floating-btn"
+            data-title-base="{{ translate('Quick_Number_Search') }}"
             title="{{ translate('Quick_Number_Search') }} (Alt+P)"
             aria-label="{{ translate('Quick_Number_Search') }}"
             aria-haspopup="dialog"
@@ -11,7 +12,7 @@
             <span class="material-symbols-outlined">phone_in_talk</span>
         </span>
         <span class="qpl-fab__label">Quick Search</span>
-        <span class="qpl-fab__kbd" aria-hidden="true">Alt+P</span>
+        <span class="qpl-fab__kbd js-qpl-fab-kbd" aria-hidden="true">Alt+P</span>
     </button>
 
     <div class="qpl-modal-overlay js-qpl-modal"

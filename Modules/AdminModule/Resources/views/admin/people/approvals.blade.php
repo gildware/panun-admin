@@ -69,6 +69,58 @@
             word-break: break-word;
             white-space: pre-wrap;
         }
+        #viewTimesheetDayModal .people-ts-tracking-box {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px 14px;
+            margin-bottom: 14px;
+            padding: 12px 14px;
+            border: 1px solid #dbeafe;
+            border-radius: 10px;
+            background: #eff6ff;
+            font-size: 13px;
+            color: #1e3a8a;
+        }
+        #viewTimesheetDayModal .people-ts-tracking-meta {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px 14px;
+            align-items: center;
+        }
+        .people-ts-track-cell {
+            display: flex;
+            flex-direction: column;
+            gap: 3px;
+            min-width: 135px;
+        }
+        .people-ts-track-main {
+            display: inline-flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 6px;
+            font-size: 13px;
+            font-weight: 600;
+            color: #111827;
+        }
+        .people-ts-track-sub {
+            font-size: 11.5px;
+            color: #6b7280;
+        }
+        .people-ts-track-pill {
+            display: inline-flex;
+            align-items: center;
+            padding: 1px 7px;
+            border-radius: 999px;
+            font-size: 11px;
+            font-weight: 700;
+            line-height: 1.5;
+        }
+        .people-ts-track-pill.is-good { background: #dcfce7; color: #166534; }
+        .people-ts-track-pill.is-warn { background: #fef3c7; color: #92400e; }
+        .people-ts-track-pill.is-bad { background: #fee2e2; color: #991b1b; }
+        .people-ts-track-pill.is-muted { background: #fff; color: #64748b; border: 1px solid #cbd5e1; }
         @media (max-width: 640px) {
             #viewTimesheetDayModal .people-ts-detail-meta { grid-template-columns: 1fr; }
         }
@@ -107,6 +159,14 @@
                                 <span class="people-ws-tab-count">{{ $pendingTimesheets > 99 ? '99+' : $pendingTimesheets }}</span>
                             @endif
                         </a>
+                        @if(! empty($canReviewAway))
+                            <a href="{{ route('admin.staff-activity.index') }}#pending-away-reviews" title="Review staff away and break explanations on the Live Shift Board">
+                                Away &amp; Breaks
+                                @if(! empty($pendingAwayReviews))
+                                    <span class="people-ws-tab-count">{{ $pendingAwayReviews > 99 ? '99+' : $pendingAwayReviews }}</span>
+                                @endif
+                            </a>
+                        @endif
                     </nav>
                     <form class="people-approval-filters" method="get" action="{{ route('admin.people.approvals') }}">
                         <input type="hidden" name="tab" value="{{ $tab }}">
@@ -365,6 +425,7 @@
                                         <th>Filled for</th>
                                         <th>Work detail</th>
                                         <th>Overtime</th>
+                                        <th>Tracked activity</th>
                                         <th>Status</th>
                                         <th>Actions</th>
                                     </tr>
@@ -375,6 +436,18 @@
                                         $sheet = $row['sheet'];
                                         $filledFor = $row['filled_for']->format('l, j F Y');
                                         $overtimeDetails = $row['overtimeDetails'] ?? [];
+                                        $track = $row['tracking'] ?? null;
+                                        $trackCompliance = is_array($track) ? ($track['compliance_pct'] ?? null) : null;
+                                        $trackTone = $trackCompliance === null ? 'is-muted' : ($trackCompliance >= 85 ? 'is-good' : ($trackCompliance >= 65 ? 'is-warn' : 'is-bad'));
+                                        $claimedWork = (float) ($row['claimed_work_hours'] ?? 0);
+                                        $claimedOt = (float) ($row['claimed_overtime_hours'] ?? 0);
+                                        $trackedActiveHours = is_array($track) ? round(((int) ($track['active_seconds'] ?? 0)) / 3600, 2) : 0.0;
+                                        $trackedOffShiftHours = is_array($track) ? round(((int) ($track['off_shift_work_seconds'] ?? 0)) / 3600, 2) : 0.0;
+                                        $hasWorkGap = $claimedWork >= 2.0 && ($trackedActiveHours < ($claimedWork * 0.5) || ($claimedWork - $trackedActiveHours) >= 2.5);
+                                        $hasOtGap = $claimedOt >= 0.5 && $trackedOffShiftHours < ($claimedOt * 0.5);
+                                        $timelineUrl = is_array($track) && ! empty($track['timeline_url'])
+                                            ? $track['timeline_url']
+                                            : route('admin.staff-activity.timeline', ['user' => $row['user_id'], 'date' => $row['filled_for']->toDateString()]);
                                     @endphp
                                     <tr>
                                         <td>{{ $row['person'] }}</td>
@@ -402,6 +475,40 @@
                                                 </div>
                                             @endif
                                         </td>
+                                        <td>
+                                            <div class="people-ts-track-cell">
+                                                @if(is_array($track) && ! empty($track['has_presence']))
+                                                    <span class="people-ts-track-main">
+                                                        <span>{{ $track['active_label'] }}</span>
+                                                        @if($trackCompliance !== null)
+                                                            <span class="people-ts-track-pill {{ $trackTone }}">{{ $trackCompliance }}%</span>
+                                                        @endif
+                                                        @if((int) ($track['ghost_minutes'] ?? 0) >= 30)
+                                                            <span class="people-ts-track-pill is-bad" title="Low-signal / ghost online detected">Ghost {{ $track['ghost_minutes'] }}m</span>
+                                                        @endif
+                                                        @if($hasWorkGap)
+                                                            <span class="people-ts-track-pill is-bad" title="Claimed {{ \Modules\AdminModule\Services\PeopleWorkspace::hoursText($claimedWork) }}h work vs {{ $track['active_label'] }} tracked">Claim/Live gap</span>
+                                                        @endif
+                                                        @if($hasOtGap)
+                                                            <span class="people-ts-track-pill is-warn" title="Claimed {{ \Modules\AdminModule\Services\PeopleWorkspace::hoursText($claimedOt) }}h OT vs {{ $track['off_shift_work_label'] }} off-shift tracked">OT unverified</span>
+                                                        @endif
+                                                    </span>
+                                                    <span class="people-ts-track-sub">
+                                                        {{ ! empty($track['shift_label']) ? 'Shift '.$track['shift_label'] : '' }}{{ ! empty($track['first_login']) ? ' · In '.$track['first_login'] : '' }}
+                                                    </span>
+                                                @else
+                                                    <span class="people-ts-track-main">
+                                                        <span class="people-ts-track-pill is-muted">No presence</span>
+                                                        @if($hasWorkGap)
+                                                            <span class="people-ts-track-pill is-bad" title="Claimed {{ \Modules\AdminModule\Services\PeopleWorkspace::hoursText($claimedWork) }}h with no panel presence">Unverified</span>
+                                                        @endif
+                                                    </span>
+                                                    @if(is_array($track) && ! empty($track['shift_label']))
+                                                        <span class="people-ts-track-sub">Shift {{ $track['shift_label'] }}</span>
+                                                    @endif
+                                                @endif
+                                            </div>
+                                        </td>
                                         <td>@include('adminmodule::admin.people._badge', ['status' => $row['state']])</td>
                                         <td class="actions">
                                             <div class="people-ws-actions">
@@ -413,10 +520,19 @@
                                                         data-bs-target="#viewTimesheetDayModal"
                                                         data-title="{{ $row['person'] }} · {{ $filledFor }}"
                                                         data-rows="{{ json_encode($row['rows'], JSON_UNESCAPED_UNICODE) }}"
+                                                        data-tracking="{{ json_encode($track, JSON_UNESCAPED_UNICODE) }}"
                                                         title="View timesheet details"
                                                         aria-label="View timesheet details"
                                                     ><span class="material-icons" aria-hidden="true">visibility</span></button>
                                                 @endif
+                                                <a
+                                                    class="btn-pw people-ts-view-btn"
+                                                    href="{{ $timelineUrl }}"
+                                                    target="_blank"
+                                                    rel="noopener"
+                                                    title="Open Day Timeline"
+                                                    aria-label="Open Day Timeline"
+                                                ><span class="material-icons" aria-hidden="true">timeline</span></a>
                                                 <a class="btn-pw" href="{{ route('admin.people.approvals', ['tab' => 'timesheet', 'employee' => $row['user_id'], 'view' => $row['user_id'], 'period' => $timesheetPeriod]) }}">View all</a>
                                                 <button
                                                     class="btn-pw good"
@@ -444,7 +560,7 @@
                                         </td>
                                     </tr>
                                 @empty
-                                    <tr><td colspan="7" class="people-ws-note">No timesheets submitted for approval in this month.</td></tr>
+                                    <tr><td colspan="8" class="people-ws-note">No timesheets submitted for approval in this month.</td></tr>
                                 @endforelse
                                 </tbody>
                             </table>
@@ -458,6 +574,10 @@
                                         <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
                                     </div>
                                     <div class="modal-body">
+                                        <div class="people-ts-tracking-box" id="view-timesheet-day-tracking" hidden>
+                                            <div class="people-ts-tracking-meta" id="view-timesheet-day-tracking-meta"></div>
+                                            <a class="btn-pw" id="view-timesheet-day-timeline-link" href="#" target="_blank" rel="noopener">Open Day Timeline</a>
+                                        </div>
                                         <p class="people-ws-note" id="view-timesheet-day-empty" hidden>No work entries for this day.</p>
                                         <div class="people-ts-detail-list" id="view-timesheet-day-rows"></div>
                                     </div>
@@ -551,6 +671,9 @@
                                     var title = document.getElementById('viewTimesheetDayModalLabel');
                                     var list = document.getElementById('view-timesheet-day-rows');
                                     var empty = document.getElementById('view-timesheet-day-empty');
+                                    var trackingBox = document.getElementById('view-timesheet-day-tracking');
+                                    var trackingMeta = document.getElementById('view-timesheet-day-tracking-meta');
+                                    var timelineLink = document.getElementById('view-timesheet-day-timeline-link');
 
                                     function text(value) {
                                         return value == null || String(value).trim() === '' ? '—' : String(value);
@@ -570,6 +693,39 @@
                                         }
                                         if (!button || !list) return;
                                         if (title) title.textContent = button.getAttribute('data-title') || 'Timesheet details';
+                                        if (trackingBox && trackingMeta) {
+                                            var track = null;
+                                            try {
+                                                track = JSON.parse(button.getAttribute('data-tracking') || 'null');
+                                            } catch (error) {
+                                                track = null;
+                                            }
+                                            if (track && typeof track === 'object') {
+                                                var bits = [];
+                                                if (track.shift_label) bits.push('Shift: ' + track.shift_label);
+                                                if (track.has_presence) {
+                                                    if (track.first_login) bits.push('First login: ' + track.first_login);
+                                                    bits.push('Tracked active: ' + (track.active_label || '0m'));
+                                                    if (track.off_shift_work_seconds > 0 && track.off_shift_work_label) {
+                                                        bits.push('Off-shift: ' + track.off_shift_work_label);
+                                                    }
+                                                    if (track.compliance_pct != null) bits.push('Compliance: ' + track.compliance_pct + '%');
+                                                    if (track.ghost_minutes >= 30) bits.push('Ghost online: ' + track.ghost_minutes + 'm');
+                                                } else {
+                                                    bits.push('No panel presence logged for this day');
+                                                }
+                                                trackingMeta.textContent = bits.join(' · ');
+                                                if (timelineLink && track.timeline_url) {
+                                                    timelineLink.href = track.timeline_url;
+                                                    timelineLink.hidden = false;
+                                                } else if (timelineLink) {
+                                                    timelineLink.hidden = true;
+                                                }
+                                                trackingBox.hidden = false;
+                                            } else {
+                                                trackingBox.hidden = true;
+                                            }
+                                        }
                                         list.innerHTML = '';
                                         var rows = [];
                                         try {

@@ -350,7 +350,54 @@ class EmployeeController extends Controller
                     ? array_values(array_intersect(PeopleWorkspace::DAY_KEYS, $data['week_off_override'] ?? []))
                     : null;
                 $profile->save();
+
+                // Keep Shift Roster weekly schedules in sync if this employee already has custom weekly rows
+                if (\Illuminate\Support\Facades\Schema::hasTable('people_shift_weekly_schedules')) {
+                    $existingWeekly = \Modules\AdminModule\Entities\PeopleShiftWeeklySchedule::query()
+                        ->where('user_id', (string) $employee->id)
+                        ->get()
+                        ->keyBy('day_of_week');
+                    if ($existingWeekly->isNotEmpty()) {
+                        $effectiveOff = $profile->week_off_override ?? app(PeopleWorkspace::class)->weekOffDays();
+                        $fallbackSlots = null;
+                        foreach ($existingWeekly as $row) {
+                            if (! $row->is_off && is_array($row->shift_slots) && $row->shift_slots !== []) {
+                                $fallbackSlots = $row->shift_slots;
+                                break;
+                            }
+                        }
+                        if ($fallbackSlots === null) {
+                            $st = $profile->shift_start_time ?: '09:00';
+                            $et = $profile->shift_end_time ?: '18:00';
+                            $fallbackSlots = [['start' => $st, 'end' => $et]];
+                        }
+                        foreach (PeopleWorkspace::DAY_KEYS as $dk) {
+                            $shouldBeOff = in_array($dk, $effectiveOff, true);
+                            $row = $existingWeekly->get($dk);
+                            if ($row) {
+                                if ((bool) $row->is_off !== $shouldBeOff) {
+                                    $row->forceFill([
+                                        'is_off' => $shouldBeOff,
+                                        'shift_slots' => $shouldBeOff ? null : ($row->shift_slots ?: $fallbackSlots),
+                                        'updated_by' => auth()->id() ? (string) auth()->id() : null,
+                                    ])->save();
+                                }
+                            } else {
+                                \Modules\AdminModule\Entities\PeopleShiftWeeklySchedule::query()->create([
+                                    'user_id' => (string) $employee->id,
+                                    'day_of_week' => $dk,
+                                    'is_off' => $shouldBeOff,
+                                    'shift_slots' => $shouldBeOff ? null : $fallbackSlots,
+                                    'updated_by' => auth()->id() ? (string) auth()->id() : null,
+                                ]);
+                            }
+                        }
+                    }
+                }
             });
+
+            app(\Modules\AdminModule\Services\EmployeeShiftService::class)->clearCache();
+            app(PeopleWorkspace::class)->forgetShiftCache($employee);
 
             $nextDepartment = (string) ($data['department'] ?? '');
             $fresh = $profile->fresh();

@@ -197,12 +197,16 @@
 
         if (typeof MutationObserver === 'function') {
             var observer = new MutationObserver(syncMoreMenu);
-            ['whatsapp_unread_count', 'staff_message_count', 'support_message_count', 'notification_external_count', 'staff-header-status-pill'].forEach(function (id) {
+            ['whatsapp_unread_count', 'staff_message_count', 'support_message_count', 'notification_external_count'].forEach(function (id) {
                 var el = document.getElementById(id);
                 if (el) {
                     observer.observe(el, { attributes: true, childList: true, characterData: true, subtree: true });
                 }
             });
+            var presencePill = document.getElementById('staff-header-status-pill');
+            if (presencePill) {
+                observer.observe(presencePill, { attributes: true, attributeFilter: ['data-presence-status'] });
+            }
         }
 
         syncMoreMenu();

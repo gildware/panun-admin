@@ -16,6 +16,12 @@
         <h1>Configuration</h1>
         <p>When timesheets begin, additional hours people can add, the least a working day must contain for full-time and part-time employees, and which days are week off.</p>
     </div>
+    <div class="people-ws-head-actions">
+        <a class="btn-pw" href="{{ route('admin.staff-activity.shifts') }}">Shift Roster</a>
+        @if(auth()->user()?->user_type === 'super-admin')
+            <a class="btn-pw" href="{{ route('admin.staff-activity.settings') }}">Shift &amp; Activity Settings</a>
+        @endif
+    </div>
 </div>
 
 <form class="people-ws-card" method="post" action="{{ route('admin.hr.configuration') }}">

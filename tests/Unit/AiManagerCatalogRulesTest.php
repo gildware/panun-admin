@@ -178,6 +178,136 @@ class AiManagerCatalogRulesTest extends TestCase
         $this->assertSame('service_subcategory', $drafts[0]->focusKey);
     }
 
+    public function test_whatsapp_draft_findings_are_excluded_from_my_issues_and_purged_by_audit(): void
+    {
+        Schema::dropIfExists('ai_manager_findings');
+        Schema::dropIfExists('ai_manager_runs');
+        Schema::dropIfExists('whatsapp_bookings');
+
+        Schema::create('ai_manager_findings', function (Blueprint $table) {
+            $table->uuid('id')->primary();
+            $table->string('rule_key', 80);
+            $table->string('severity', 16);
+            $table->string('entity_type', 40);
+            $table->string('entity_id', 64);
+            $table->string('fingerprint', 191)->unique();
+            $table->uuid('owner_user_id')->nullable();
+            $table->string('title');
+            $table->text('problem');
+            $table->json('fix_steps');
+            $table->string('visit_url', 500);
+            $table->string('visit_label', 80)->default('Visit page');
+            $table->string('focus_key', 80)->nullable();
+            $table->string('status', 20)->default('open');
+            $table->timestamp('first_detected_at')->nullable();
+            $table->timestamp('last_detected_at')->nullable();
+            $table->timestamp('notified_at')->nullable();
+            $table->timestamp('snoozed_until')->nullable();
+            $table->string('dismiss_reason', 500)->nullable();
+            $table->timestamp('resolved_at')->nullable();
+            $table->uuid('resolved_by')->nullable();
+            $table->timestamps();
+        });
+
+        Schema::create('ai_manager_runs', function (Blueprint $table) {
+            $table->id();
+            $table->string('rule_key', 80)->nullable();
+            $table->unsignedInteger('found')->default(0);
+            $table->unsignedInteger('resolved')->default(0);
+            $table->unsignedInteger('duration_ms')->default(0);
+            $table->text('error')->nullable();
+            $table->timestamps();
+        });
+
+        Schema::create('whatsapp_bookings', function (Blueprint $table) {
+            $table->id();
+            $table->string('status', 40);
+            $table->string('system_booking_id')->nullable();
+            $table->timestamps();
+        });
+
+        \Illuminate\Support\Facades\DB::table('whatsapp_bookings')->insert([
+            'status' => 'DRAFT',
+            'system_booking_id' => null,
+            'created_at' => now()->subDays(3),
+            'updated_at' => now()->subDays(3),
+        ]);
+
+        $now = now();
+        \Modules\AdminModule\Entities\AiManagerFinding::query()->create([
+            'rule_key' => 'whatsapp.draft_stale',
+            'severity' => 'high',
+            'entity_type' => 'whatsapp_booking',
+            'entity_id' => '1',
+            'fingerprint' => 'whatsapp.draft_stale:whatsapp_booking:1',
+            'title' => 'WhatsApp booking draft is not converted',
+            'problem' => 'Stale draft',
+            'fix_steps' => ['Open chat'],
+            'visit_url' => '/admin/social-inbox/whatsapp/conversations',
+            'status' => 'open',
+            'first_detected_at' => $now,
+            'last_detected_at' => $now,
+        ]);
+        \Modules\AdminModule\Entities\AiManagerFinding::query()->create([
+            'rule_key' => 'whatsapp.old_drafts',
+            'severity' => 'medium',
+            'entity_type' => 'whatsapp_booking',
+            'entity_id' => 'old',
+            'fingerprint' => 'whatsapp.old_drafts:whatsapp_booking:old',
+            'title' => 'Old WhatsApp booking drafts need a clean-up',
+            'problem' => 'Old drafts',
+            'fix_steps' => ['Open chat'],
+            'visit_url' => '/admin/social-inbox/whatsapp/conversations',
+            'status' => 'open',
+            'first_detected_at' => $now,
+            'last_detected_at' => $now,
+        ]);
+        \Modules\AdminModule\Entities\AiManagerFinding::query()->create([
+            'rule_key' => 'whatsapp.human_waiting',
+            'severity' => 'critical',
+            'entity_type' => 'whatsapp_user',
+            'entity_id' => '42',
+            'fingerprint' => 'whatsapp.human_waiting:whatsapp_user:42',
+            'title' => 'WhatsApp customer is waiting for a person',
+            'problem' => 'Waiting for agent',
+            'fix_steps' => ['Reply'],
+            'visit_url' => '/admin/social-inbox/whatsapp/conversations',
+            'status' => 'open',
+            'first_detected_at' => $now,
+            'last_detected_at' => $now,
+        ]);
+
+        $super = new \Modules\UserManagement\Entities\User;
+        $super->id = '00000000-0000-0000-0000-000000000001';
+        $super->user_type = 'super-admin';
+
+        $findingService = app(\Modules\AdminModule\Services\AiManager\AiManagerFindingService::class);
+        $this->assertSame(1, $findingService->openCount($super));
+        $this->assertSame(
+            ['whatsapp.human_waiting'],
+            \Modules\AdminModule\Entities\AiManagerFinding::query()->currentlyOpen()->pluck('rule_key')->all()
+        );
+
+        $controller = app(\Modules\AdminModule\Http\Controllers\Web\Admin\AiManagerController::class);
+        $visibleMethod = new \ReflectionMethod($controller, 'visibleQuery');
+        $visibleMethod->setAccessible(true);
+        $visibleKeys = $visibleMethod->invoke($controller, $super, true)->pluck('rule_key')->all();
+        $this->assertSame(['whatsapp.human_waiting'], $visibleKeys);
+
+        $audit = app(\Modules\AdminModule\Services\AiManager\AiManagerAuditService::class);
+        $detectMethod = new \ReflectionMethod($audit, 'detect');
+        $detectMethod->setAccessible(true);
+        $this->assertSame([], $detectMethod->invoke($audit, 'whatsapp.draft_stale', ['severity' => 'high', 'steps' => []]));
+        $this->assertSame([], $detectMethod->invoke($audit, 'whatsapp.old_drafts', ['severity' => 'medium', 'steps' => []]));
+
+        config(['ai_manager.rules' => []]);
+        $audit->run('fast');
+
+        $this->assertSame(0, \Illuminate\Support\Facades\DB::table('ai_manager_findings')->whereIn('rule_key', ['whatsapp.draft_stale', 'whatsapp.old_drafts'])->count());
+        $this->assertSame(0, \Illuminate\Support\Facades\DB::table('ai_manager_findings')->where('entity_type', 'whatsapp_booking')->count());
+        $this->assertSame(1, \Illuminate\Support\Facades\DB::table('ai_manager_findings')->where('rule_key', 'whatsapp.human_waiting')->count());
+    }
+
     private function ensureLeadAiTables(): void
     {
         Schema::dropIfExists('bookings');

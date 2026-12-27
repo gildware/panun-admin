@@ -11,7 +11,19 @@
         $profileName = auth()->user()?->email ?? translate('profile');
     }
     $headerPresenceService = app(\Modules\AdminModule\Services\StaffPresenceService::class);
-    $currentHeaderPresence = $headerPresenceService->resolveDisplayStatus(auth()->user());
+    $currentHeaderPresenceTimer = $headerPresenceService->currentUserPresenceTimerData(auth()->user());
+    $currentHeaderPresence = $currentHeaderPresenceTimer['presence_status'];
+    $currentHeaderPresenceElapsed = (int) ($currentHeaderPresenceTimer['period_elapsed_seconds'] ?? 0);
+    $currentHeaderPresenceExpected = $currentHeaderPresenceTimer['expected_minutes'] ?? null;
+    $currentHeaderPresenceOverdue = $currentHeaderPresenceExpected && $currentHeaderPresenceElapsed > ($currentHeaderPresenceExpected * 60);
+    $currentHeaderPresenceExpectedLabel = $currentHeaderPresenceExpected
+        ? ($currentHeaderPresenceExpected >= 60
+            ? intdiv((int) $currentHeaderPresenceExpected, 60) . 'h' . (((int) $currentHeaderPresenceExpected % 60) > 0 ? ' ' . ((int) $currentHeaderPresenceExpected % 60) . 'm' : '')
+            : (int) $currentHeaderPresenceExpected . 'm')
+        : null;
+    $currentHeaderPresenceTimerHtml = $headerPresenceService->formatTimerHtml($currentHeaderPresenceElapsed)
+        . ($currentHeaderPresenceExpectedLabel ? ' <span class="staff-timer-part--sep">/</span> ' . e($currentHeaderPresenceExpectedLabel) : '');
+    $currentHeaderTodayTotals = $currentHeaderPresenceTimer['today_totals'] ?? [];
 @endphp
 
 <div class="top-chrome top-utility-short">
@@ -77,22 +89,26 @@
             @include('adminmodule::layouts.partials._workspace-switcher')
         </div>
         <div class="top-utility-scroll">
-            <div class="dropdown top-utility-item top-utility-presence top-utility-phone-overflow">
+            <div class="dropdown top-utility-item top-utility-presence">
                 <button type="button"
                         id="staff-header-status-pill"
-                        class="staff-header-status-pill staff-header-status-pill--utility {{ $headerPresenceService->statusPillClass($currentHeaderPresence) }} dropdown-toggle border-0 rounded align-items-center d-inline-flex gap-1"
+                        class="staff-header-status-pill staff-header-status-pill--utility {{ $headerPresenceService->statusPillClass($currentHeaderPresence) }} {{ $currentHeaderPresenceOverdue ? 'staff-header-status-pill--overdue' : '' }} dropdown-toggle border-0 rounded align-items-center d-inline-flex gap-1"
                         data-bs-toggle="dropdown"
                         data-bs-offset="0,6"
                         data-bs-popper-config='{"strategy":"fixed"}'
                         data-presence-status="{{ $currentHeaderPresence }}"
+                        data-presence-timer='@json($currentHeaderPresenceTimer)'
                         aria-expanded="false"
                         title="{{ translate('Your_Status') }}">
                     <span class="staff-status-dot"></span>
                     <span id="staff-header-presence-label">{{ $headerPresenceService->statusLabel($currentHeaderPresence) }}</span>
+                    <span class="staff-presence-timer-sep" aria-hidden="true">·</span>
+                    <span id="staff-header-presence-timer" class="staff-presence-timer js-presence-live-timer">{!! $currentHeaderPresenceTimerHtml !!}</span>
                 </button>
-                <ul class="dropdown-menu dropdown-menu-end staff-presence-menu py-2">
-                    <li class="px-3 pb-2 mb-1 border-bottom">
+                <ul class="dropdown-menu dropdown-menu-start staff-presence-menu py-2">
+                    <li class="px-3 pb-2 mb-1 border-bottom d-flex align-items-center justify-content-between gap-2">
                         <span class="small text-muted">{{ translate('Your_Status') }}</span>
+                        <span class="staff-presence-menu-live js-presence-live-summary">{{ $headerPresenceService->statusLabel($currentHeaderPresence) }} · {!! $currentHeaderPresenceTimerHtml !!}</span>
                     </li>
                     <li>
                         <button type="button" class="dropdown-item d-flex align-items-center gap-2 staff-presence-btn {{ $currentHeaderPresence === 'online' ? 'active' : '' }}" data-status="online">
@@ -101,17 +117,65 @@
                         </button>
                     </li>
                     <li>
-                        <button type="button" class="dropdown-item d-flex align-items-center gap-2 staff-presence-btn {{ $currentHeaderPresence === 'away' ? 'active' : '' }}" data-status="away">
-                            <span class="rounded-circle bg-warning" style="width:8px;height:8px;"></span>
-                            {{ translate('Busy') }}
-                        </button>
-                    </li>
-                    <li>
                         <button type="button" class="dropdown-item d-flex align-items-center gap-2 staff-presence-btn {{ $currentHeaderPresence === 'on_break' ? 'active' : '' }}" data-status="on_break">
                             <span class="rounded-circle bg-info" style="width:8px;height:8px;"></span>
                             {{ translate('On_Break') }}
                         </button>
                     </li>
+                    <li><hr class="dropdown-divider my-1"></li>
+                    <li class="px-3 py-1">
+                        <div class="staff-presence-breakdown" data-presence-breakdown>
+                            <div class="staff-presence-breakdown__title">Today&rsquo;s Live Timers</div>
+                            <div class="staff-presence-breakdown__row {{ $currentHeaderPresence === 'online' ? 'is-active' : '' }}" data-presence-row="online">
+                                <span class="staff-presence-breakdown__label"><i class="staff-presence-breakdown__dot bg-success"></i>{{ translate('Online') }}</span>
+                                <span class="staff-presence-breakdown__val" data-presence-total="online">{!! $headerPresenceService->formatTimerHtml((int) ($currentHeaderTodayTotals['online'] ?? 0)) !!}</span>
+                            </div>
+                            <div class="staff-presence-breakdown__row {{ $currentHeaderPresence === 'idle' ? 'is-active' : '' }}" data-presence-row="idle">
+                                <span class="staff-presence-breakdown__label"><i class="staff-presence-breakdown__dot bg-warning"></i>Idle</span>
+                                <span class="staff-presence-breakdown__val" data-presence-total="idle">{!! $headerPresenceService->formatTimerHtml((int) ($currentHeaderTodayTotals['idle'] ?? 0)) !!}</span>
+                            </div>
+                            <div class="staff-presence-breakdown__row {{ $currentHeaderPresence === 'on_break' ? 'is-active' : '' }}" data-presence-row="on_break">
+                                <span class="staff-presence-breakdown__label"><i class="staff-presence-breakdown__dot bg-info"></i>{{ translate('On_Break') }}</span>
+                                <span class="staff-presence-breakdown__val" data-presence-total="on_break">{!! $headerPresenceService->formatTimerHtml((int) ($currentHeaderTodayTotals['on_break'] ?? 0)) !!}</span>
+                            </div>
+                            <div class="staff-presence-breakdown__row {{ $currentHeaderPresence === 'offline' ? 'is-active' : '' }}" data-presence-row="offline">
+                                <span class="staff-presence-breakdown__label"><i class="staff-presence-breakdown__dot bg-danger"></i>{{ translate('Offline') }}</span>
+                                <span class="staff-presence-breakdown__val" data-presence-total="offline">{!! $headerPresenceService->formatTimerHtml((int) ($currentHeaderTodayTotals['offline'] ?? 0)) !!}</span>
+                            </div>
+                        </div>
+                    </li>
+                    @if(auth()->check())
+                    @php
+                        $presenceMenuUser = auth()->user();
+                        $presenceCanManage = $presenceMenuUser->user_type === 'super-admin'
+                            || is_team_lead()
+                            || (\Illuminate\Support\Facades\Schema::hasTable('people_profiles') && app(\Modules\AdminModule\Services\PeopleWorkspace::class)->canReviewApprovals($presenceMenuUser));
+                    @endphp
+                    <li><hr class="dropdown-divider my-1"></li>
+                    <li>
+                        <a class="dropdown-item d-flex align-items-center gap-2"
+                           href="{{ route('admin.staff-activity.shifts') }}">
+                            <span class="material-symbols-outlined" style="font-size:17px;">calendar_month</span>
+                            Shift Roster
+                        </a>
+                    </li>
+                    <li>
+                        <a class="dropdown-item d-flex align-items-center gap-2"
+                           href="{{ route('admin.staff-activity.timeline', ['user' => (string) $presenceMenuUser->id]) }}">
+                            <span class="material-symbols-outlined" style="font-size:17px;">timeline</span>
+                            My Day Timeline
+                        </a>
+                    </li>
+                    @if($presenceCanManage)
+                    <li>
+                        <a class="dropdown-item d-flex align-items-center gap-2"
+                           href="{{ route('admin.staff-activity.index') }}">
+                            <span class="material-symbols-outlined" style="font-size:17px;">schedule</span>
+                            Live Shift Board
+                        </a>
+                    </li>
+                    @endif
+                    @endif
                 </ul>
             </div>
 
@@ -189,10 +253,12 @@
                 </button>
                 <div class="top-utility-more-panel" id="top-utility-more-panel" hidden>
                     <div class="top-utility-more-section">
-                        <div class="top-utility-more-heading">{{ translate('Your_Status') }}</div>
+                        <div class="top-utility-more-heading d-flex align-items-center justify-content-between gap-2">
+                            <span>{{ translate('Your_Status') }}</span>
+                            <span class="staff-presence-menu-live js-presence-live-summary">{{ $headerPresenceService->statusLabel($currentHeaderPresence) }} · {!! $currentHeaderPresenceTimerHtml !!}</span>
+                        </div>
                         <div class="top-utility-more-status">
                             <button type="button" class="staff-presence-btn {{ $currentHeaderPresence === 'online' ? 'active' : '' }}" data-status="online">{{ translate('Online') }}</button>
-                            <button type="button" class="staff-presence-btn {{ $currentHeaderPresence === 'away' ? 'active' : '' }}" data-status="away">{{ translate('Busy') }}</button>
                             <button type="button" class="staff-presence-btn {{ $currentHeaderPresence === 'on_break' ? 'active' : '' }}" data-status="on_break">{{ translate('On_Break') }}</button>
                         </div>
                     </div>
@@ -312,13 +378,42 @@
                         </div>
                     </div>
                     <div class="px-3 py-2 d-md-none">
-                        <div class="small text-muted mb-2">{{ translate('Your_Status') }}</div>
+                        <div class="small text-muted mb-2 d-flex align-items-center justify-content-between gap-2">
+                            <span>{{ translate('Your_Status') }}</span>
+                            <span class="staff-presence-menu-live js-presence-live-summary">{{ $headerPresenceService->statusLabel($currentHeaderPresence) }} · {!! $currentHeaderPresenceTimerHtml !!}</span>
+                        </div>
                         <div class="top-utility-more-status">
                             <button type="button" class="staff-presence-btn {{ $currentHeaderPresence === 'online' ? 'active' : '' }}" data-status="online">{{ translate('Online') }}</button>
-                            <button type="button" class="staff-presence-btn {{ $currentHeaderPresence === 'away' ? 'active' : '' }}" data-status="away">{{ translate('Busy') }}</button>
                             <button type="button" class="staff-presence-btn {{ $currentHeaderPresence === 'on_break' ? 'active' : '' }}" data-status="on_break">{{ translate('On_Break') }}</button>
                         </div>
                     </div>
+                    @if(auth()->check())
+                    @php
+                        $profileMenuUser = auth()->user();
+                        $profileCanManage = $profileMenuUser->user_type === 'super-admin'
+                            || is_team_lead()
+                            || (\Illuminate\Support\Facades\Schema::hasTable('people_profiles') && app(\Modules\AdminModule\Services\PeopleWorkspace::class)->canReviewApprovals($profileMenuUser));
+                    @endphp
+                    <div class="dropdown-divider my-1"></div>
+                    <a class="dropdown-item d-flex align-items-center gap-2"
+                       href="{{ route('admin.staff-activity.shifts') }}">
+                        <span class="material-symbols-outlined" style="font-size:18px;">calendar_month</span>
+                        <span>Shift Roster</span>
+                    </a>
+                    <a class="dropdown-item d-flex align-items-center gap-2"
+                       href="{{ route('admin.staff-activity.timeline', ['user' => (string) $profileMenuUser->id]) }}">
+                        <span class="material-symbols-outlined" style="font-size:18px;">timeline</span>
+                        <span>My Day Timeline</span>
+                    </a>
+                    @if($profileCanManage)
+                    <a class="dropdown-item d-flex align-items-center gap-2"
+                       href="{{ route('admin.staff-activity.index') }}">
+                        <span class="material-symbols-outlined" style="font-size:18px;">schedule</span>
+                        <span>Live Shift Board</span>
+                    </a>
+                    @endif
+                    <div class="dropdown-divider my-1"></div>
+                    @endif
                     <a class="dropdown-item admin-logout" data-turbo="false">
                         <span class="text-truncate cursor-pointer" title="{{ translate('Sign Out') }}">{{ translate('Sign_Out') }}</span>
                     </a>
@@ -368,7 +463,7 @@
             0% { transform: rotate(0deg); }
             100% { transform: rotate(360deg); }
         }
-        .staff-presence-menu { min-width: 11rem; }
+        .staff-presence-menu { min-width: 14.5rem; }
         .staff-presence-menu .dropdown-item.active { font-weight: 600; }
     </style>
 @endpush

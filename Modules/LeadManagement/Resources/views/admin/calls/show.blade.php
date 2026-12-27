@@ -453,6 +453,30 @@
                         @endif
                     </span>
                     @php $headerCallStatusMeta = $wrapupStatus === 'wrapped' ? $call->wrapupCallStatusMeta() : null; @endphp
+                    @if($call->relationLoaded('panelAudit') && $call->panelAudit)
+                        @php
+                            $showAuditMeta = \Modules\AdminModule\Entities\SuperfoneCallPanelAudit::statusMeta($call->panelAudit->audit_status);
+                            $showAuditStyle = match ($showAuditMeta['tone']) {
+                                'ok' => 'background:#ecfdf5;color:#059669;border:1px solid #a7f3d0',
+                                'bad' => 'background:#fef2f2;color:#dc2626;border:1px solid #fecaca',
+                                'info' => 'background:#f0f9ff;color:#0284c7;border:1px solid #bae6fd',
+                                default => 'background:#fffbeb;color:#d97706;border:1px solid #fde68a',
+                            };
+                            $auditTimelineUrl = $call->employee_user_id
+                                ? route('admin.staff-activity.timeline', ['user' => $call->employee_user_id, 'date' => ($call->started_at ?? $call->created_at)->copy()->timezone('Asia/Kolkata')->toDateString()])
+                                : null;
+                        @endphp
+                        @if($auditTimelineUrl)
+                            <a href="{{ $auditTimelineUrl }}" style="text-decoration:none;display:inline-flex;align-items:center;gap:4px;font-size:11.5px;font-weight:700;padding:2px 9px;border-radius:99px;{{ $showAuditStyle }}"
+                               title="Panel status during call: {{ $call->panelAudit->presence_during_call }}{{ $call->panelAudit->matched_surface ? ' · Surface: '.$call->panelAudit->matched_surface : '' }}">
+                                Panel: {{ $showAuditMeta['label'] }}
+                            </a>
+                        @else
+                            <span style="display:inline-flex;align-items:center;gap:4px;font-size:11.5px;font-weight:700;padding:2px 9px;border-radius:99px;{{ $showAuditStyle }}">
+                                Panel: {{ $showAuditMeta['label'] }}
+                            </span>
+                        @endif
+                    @endif
                     @if($headerCallStatusMeta)
                         <span class="call-show-pill call-show-pill--status-{{ $headerCallStatusMeta['tone'] }}">
                             <span class="material-icons" aria-hidden="true">{{ $headerCallStatusMeta['icon'] }}</span>

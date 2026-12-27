@@ -16,6 +16,9 @@ class AiManagerSettingsTest extends TestCase
         $this->assertSame(5, $defaults['audit']['fast_minutes']);
         $this->assertArrayHasKey('booking.unassigned', $defaults['rules']);
         $this->assertArrayHasKey('whatsapp.human_waiting', $defaults['rules']);
+        $this->assertArrayHasKey('whatsapp.unread_inbound', $defaults['rules']);
+        $this->assertArrayNotHasKey('whatsapp.draft_stale', $defaults['rules']);
+        $this->assertArrayNotHasKey('whatsapp.old_drafts', $defaults['rules']);
         $this->assertArrayHasKey('task.overdue', $defaults['rules']);
         $this->assertArrayHasKey('customer.phone_format', $defaults['rules']);
         $this->assertSame('lead.no_followup', array_key_exists('lead.no_followup', $defaults['rules']) ? 'lead.no_followup' : '');

@@ -121,7 +121,11 @@ class LoginController extends Controller
                 if (!adminSetupGuideWelcomeAcknowledged($user->id)) {
                     session(['admin_show_setup_welcome' => true]);
                 }
-                app(StaffPresenceService::class)->markOnlineOnLogin(auth()->user());
+                $resolvedDevice = app(\Modules\AdminModule\Services\StaffDeviceService::class)->resolveDevice($request);
+                $deviceType = $resolvedDevice['device_type'];
+                $sessionId = $request->hasSession() ? $request->session()->getId() : null;
+                app(StaffPresenceService::class)->markOnlineOnLogin(auth()->user(), $request->ip(), $deviceType, $sessionId, $resolvedDevice);
+                app(\Modules\AdminModule\Services\StaffActivityTracker::class)->logAuth(auth()->user(), 'auth.login', $request->ip(), $deviceType);
                 app(\Modules\ChattingModule\Services\StaffGroupChannelService::class)->ensureGroupForUser(auth()->user());
                 return redirect()->route('admin.workspace.choose');
             }
@@ -445,7 +449,11 @@ class LoginController extends Controller
             $redirect_route = in_array(auth()->user()->user_type, ADMIN_USER_TYPES) ? 'admin.auth.login' : 'provider.auth.login';
 
             if (in_array(auth()->user()->user_type, ADMIN_USER_TYPES)) {
-                app(StaffPresenceService::class)->markOffline(auth()->user());
+                $resolvedDevice = app(\Modules\AdminModule\Services\StaffDeviceService::class)->resolveDevice($request);
+                $deviceType = $resolvedDevice['device_type'];
+                $sessionId = $request->hasSession() ? $request->session()->getId() : null;
+                app(\Modules\AdminModule\Services\StaffActivityTracker::class)->logAuth(auth()->user(), 'auth.logout', $request->ip(), $deviceType);
+                app(StaffPresenceService::class)->markOffline(auth()->user(), 'logout', $request->ip(), $deviceType, $sessionId);
             } else {
                 $request->session()->forget('modalClosed');
             }

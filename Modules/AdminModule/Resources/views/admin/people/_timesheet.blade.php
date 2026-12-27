@@ -216,7 +216,8 @@
                         $dayState = (string) ($card['state'] ?? 'pending');
                         $closed = in_array($dayState, ['holiday', 'future', 'today', 'off', 'before'], true);
                         $startOpen = ($useOld && ! $closed) || ($autoOpenDate === $card['date'] && ! $closed && $open);
-                        $minHours = (float) ($board['minHours'] ?? 0);
+                        $minHours = (float) ($card['requiredHours'] ?? $board['minHours'] ?? 0);
+                        $track = is_array($card['tracking'] ?? null) ? $card['tracking'] : null;
                         $submitHint = '';
                         if ($taskCount < 1) {
                             $submitHint = $minHours > 0
@@ -279,7 +280,7 @@
                         ];
                         [$statusLabel, $statusClass] = $statusPills[$dayState] ?? ['Pending', 'pending'];
                     @endphp
-                    <form class="ts-day {{ $startOpen ? '' : 'is-collapsed' }} is-{{ $dayState === 'today' ? 'future' : $dayState }}{{ $closed ? ' is-locked' : '' }}" id="ts-day-{{ $card['date'] }}" method="post" action="{{ route('admin.people.timesheet.day') }}" data-open="{{ $open ? '1' : '0' }}" data-date="{{ $card['date'] }}" @if($startOpen && $autoOpenDate === $card['date']) data-auto-open="1" @endif>
+                    <form class="ts-day {{ $startOpen ? '' : 'is-collapsed' }} is-{{ $dayState === 'today' ? 'future' : $dayState }}{{ $closed ? ' is-locked' : '' }}" id="ts-day-{{ $card['date'] }}" method="post" action="{{ route('admin.people.timesheet.day') }}" data-open="{{ $open ? '1' : '0' }}" data-date="{{ $card['date'] }}" data-min-hours="{{ $minHours }}" @if($startOpen && $autoOpenDate === $card['date']) data-auto-open="1" @endif>
                         @csrf
                         <input type="hidden" name="work_date" value="{{ $card['date'] }}">
                         <input type="hidden" name="month" value="{{ $board['month'] }}">
@@ -298,7 +299,7 @@
                             </div>
                             <div class="ts-day-aside">
                             @if(! in_array($dayState, ['weekoff', 'holiday', 'future', 'today', 'off', 'before'], true))
-                            <p class="ts-day-time" title="Time filled / required (overtime counted separately)"><b class="ts-day-total {{ $open ? 'is-open' : '' }}" data-day-total>{{ $fmt($rowHours, true) }}</b><span class="ts-day-split">/</span><b class="ts-day-target">{{ $fmt((float) ($board['minHours'] ?? 0), true) }}</b></p>
+                            <p class="ts-day-time" title="Time filled / required (overtime counted separately)"><b class="ts-day-total {{ $open ? 'is-open' : '' }}" data-day-total>{{ $fmt($rowHours, true) }}</b><span class="ts-day-split">/</span><b class="ts-day-target">{{ $fmt($minHours, true) }}</b></p>
                             @endif
                             <div class="ts-day-status">
                             @if($dayState === 'holiday')
@@ -338,6 +339,32 @@
                         <div class="ts-day-body" id="ts-body-{{ $card['date'] }}" @if(! $startOpen) hidden @endif>
                         @if($dayState === 'rejected')
                             <p class="ts-reject-note">Rejected{{ filled($card['rejectNote'] ?? '') ? ': '.$card['rejectNote'] : '' }}. Fill this day again.</p>
+                        @endif
+                        @if(is_array($track) && (! empty($track['shift_label']) || ! empty($track['has_presence'])))
+                            <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 12px;margin:0 0 10px;padding:8px 12px;border:1px solid #e5e7eb;border-radius:8px;background:#f8fafc;font-size:12px;color:#374151;">
+                                <div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;">
+                                    @if(! empty($track['shift_label']))
+                                        <span><strong>Shift:</strong> {{ $track['shift_label'] }}</span>
+                                    @endif
+                                    @if(! empty($track['has_presence']))
+                                        @if(! empty($track['first_login']))
+                                            <span><strong>First login:</strong> {{ $track['first_login'] }}</span>
+                                        @endif
+                                        <span><strong>Tracked active:</strong> {{ $track['active_label'] }}</span>
+                                        @if((int) ($track['off_shift_work_seconds'] ?? 0) > 0)
+                                            <span><strong>Off-shift work:</strong> {{ $track['off_shift_work_label'] }}</span>
+                                        @endif
+                                        @if(isset($track['compliance_pct']) && $track['compliance_pct'] !== null)
+                                            <span><strong>Compliance:</strong> {{ $track['compliance_pct'] }}%</span>
+                                        @endif
+                                    @else
+                                        <span style="color:#6b7280;">No panel presence recorded for this day</span>
+                                    @endif
+                                </div>
+                                @if(! empty($track['timeline_url']))
+                                    <a href="{{ $track['timeline_url'] }}" target="_blank" rel="noopener" style="font-weight:600;color:#2563eb;text-decoration:none;white-space:nowrap;">View Day Timeline &rarr;</a>
+                                @endif
+                            </div>
                         @endif
                         <div class="ts-day-clip">
                         <div class="ts-sheet-wrap">
@@ -655,14 +682,26 @@
         return submitHint(day) === '';
     }
 
+    function dayMinHours(day) {
+        if (day) {
+            var attr = day.getAttribute('data-min-hours');
+            if (attr !== null && attr !== '') {
+                var parsed = Number(attr);
+                if (!Number.isNaN(parsed)) return parsed;
+            }
+        }
+        return minHours;
+    }
+
     function submitHint(day) {
         var totals = dayTotals(day);
-        var least = fmt(minHours, false);
+        var required = dayMinHours(day);
+        var least = fmt(required, false);
         if (totals.count < 1 || totals.hours <= 0) {
-            return minHours > 0 ? ('Add a task and at least ' + least + '.') : 'Add a task with hours.';
+            return required > 0 ? ('Add a task and at least ' + least + '.') : 'Add a task with hours.';
         }
         if (totals.all > 24) return 'A day cannot be more than 24h.';
-        if (minHours > 0 && totals.hours + 0.001 < minHours) return 'A day needs at least ' + least + ' (overtime does not count).';
+        if (required > 0 && totals.hours + 0.001 < required) return 'A day needs at least ' + least + ' (overtime does not count).';
         var intervals = [];
         var rows = day.querySelectorAll('.ts-row');
         for (var i = 0; i < rows.length; i++) {
@@ -791,7 +830,8 @@
             }
             var totalNode = day.querySelector('[data-day-total]');
             var submit = day.querySelector('.ts-submit');
-            var short = minHours > 0 && hours + 0.001 < minHours;
+            var required = dayMinHours(day);
+            var short = required > 0 && hours + 0.001 < required;
             if (totalNode) {
                 totalNode.textContent = fmt(hours, true);
                 totalNode.classList.toggle('is-short', day.getAttribute('data-open') === '1' && short);

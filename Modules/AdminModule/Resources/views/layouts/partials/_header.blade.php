@@ -68,7 +68,8 @@
             border-color: #86efac !important;
             color: #047857 !important;
         }
-        .staff-header-status-pill--busy {
+        .staff-header-status-pill--busy,
+        .staff-header-status-pill--idle {
             background: #fffbeb !important;
             border-color: #fcd34d !important;
             color: #b45309 !important;
@@ -78,15 +79,92 @@
             border-color: #67e8f9 !important;
             color: #0e7490 !important;
         }
-        .staff-header-status-pill--offline {
-            background: #f1f5f9 !important;
-            border-color: #cbd5e1 !important;
-            color: #475569 !important;
+        .staff-header-status-pill--background {
+            background: #eef2ff !important;
+            border-color: #c7d2fe !important;
+            color: #4338ca !important;
+        }
+        .staff-header-status-pill--offline,
+        .staff-header-status-pill--overdue {
+            background: #fef2f2 !important;
+            border-color: #fca5a5 !important;
+            color: #b91c1c !important;
+        }
+        .staff-presence-timer-sep {
+            opacity: 0.45;
+            font-weight: 600;
+        }
+        .staff-presence-timer {
+            font-variant-numeric: tabular-nums;
+            font-weight: 700;
+            letter-spacing: 0.01em;
+        }
+        .staff-timer-part--h {
+            color: #7e22ce;
+        }
+        .staff-timer-part--m {
+            color: #0369a1;
+        }
+        .staff-timer-part--s {
+            color: #c2410c;
+        }
+        .staff-timer-part--sep {
+            opacity: 0.6;
         }
         .staff-presence-menu {
-            min-width: 11rem;
+            min-width: 14rem;
         }
         .staff-presence-menu .dropdown-item.active {
+            font-weight: 600;
+        }
+        .staff-presence-menu-live {
+            font-size: 0.72rem;
+            font-weight: 700;
+            font-variant-numeric: tabular-nums;
+            color: #334155;
+        }
+        .staff-presence-breakdown {
+            display: flex;
+            flex-direction: column;
+            gap: 0.2rem;
+        }
+        .staff-presence-breakdown__title {
+            font-size: 0.65rem;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.04em;
+            color: #64748b;
+            margin-bottom: 0.1rem;
+        }
+        .staff-presence-breakdown__row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 0.5rem;
+            font-size: 0.75rem;
+            color: #475569;
+            padding: 0.12rem 0.35rem;
+            border-radius: 0.3rem;
+        }
+        .staff-presence-breakdown__row.is-active {
+            background: #f1f5f9;
+            color: #0f172a;
+            font-weight: 700;
+        }
+        .staff-presence-breakdown__label {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.35rem;
+        }
+        .staff-presence-breakdown__dot {
+            width: 7px;
+            height: 7px;
+            border-radius: 50%;
+            display: inline-block;
+            flex-shrink: 0;
+        }
+        .staff-presence-breakdown__val {
+            font-variant-numeric: tabular-nums;
             font-weight: 600;
         }
 
@@ -107,7 +185,19 @@
                 <div class="header-right">
                     @php
                         $headerPresenceService = app(\Modules\AdminModule\Services\StaffPresenceService::class);
-                        $currentHeaderPresence = $headerPresenceService->resolveDisplayStatus(auth()->user());
+                        $currentHeaderPresenceTimer = $headerPresenceService->currentUserPresenceTimerData(auth()->user());
+                        $currentHeaderPresence = $currentHeaderPresenceTimer['presence_status'];
+                        $currentHeaderPresenceElapsed = (int) ($currentHeaderPresenceTimer['period_elapsed_seconds'] ?? 0);
+                        $currentHeaderPresenceExpected = $currentHeaderPresenceTimer['expected_minutes'] ?? null;
+                        $currentHeaderPresenceOverdue = $currentHeaderPresenceExpected && $currentHeaderPresenceElapsed > ($currentHeaderPresenceExpected * 60);
+                        $currentHeaderPresenceExpectedLabel = $currentHeaderPresenceExpected
+                            ? ($currentHeaderPresenceExpected >= 60
+                                ? intdiv((int) $currentHeaderPresenceExpected, 60) . 'h' . (((int) $currentHeaderPresenceExpected % 60) > 0 ? ' ' . ((int) $currentHeaderPresenceExpected % 60) . 'm' : '')
+                                : (int) $currentHeaderPresenceExpected . 'm')
+                            : null;
+                        $currentHeaderPresenceTimerHtml = $headerPresenceService->formatTimerHtml($currentHeaderPresenceElapsed)
+                            . ($currentHeaderPresenceExpectedLabel ? ' <span class="staff-timer-part--sep">/</span> ' . e($currentHeaderPresenceExpectedLabel) : '');
+                        $currentHeaderTodayTotals = $currentHeaderPresenceTimer['today_totals'] ?? [];
                     @endphp
                     <ul class="nav justify-content-end align-items-center gap-3 gap-md-4">
                         @if(!is_admin_employee())
@@ -149,18 +239,22 @@
                             <div class="dropdown">
                                 <button type="button"
                                         id="staff-header-status-pill"
-                                        class="staff-header-status-pill dropdown-toggle border-0 rounded align-items-center py-2 px-2 px-md-3 d-inline-flex gap-1 {{ $headerPresenceService->statusPillClass($currentHeaderPresence) }}"
+                                        class="staff-header-status-pill dropdown-toggle border-0 rounded align-items-center py-2 px-2 px-md-3 d-inline-flex gap-1 {{ $headerPresenceService->statusPillClass($currentHeaderPresence) }} {{ $currentHeaderPresenceOverdue ? 'staff-header-status-pill--overdue' : '' }}"
                                         data-bs-toggle="dropdown"
                                         data-bs-offset="0,12"
                                         data-presence-status="{{ $currentHeaderPresence }}"
+                                        data-presence-timer='@json($currentHeaderPresenceTimer)'
                                         aria-expanded="false"
                                         title="{{ translate('Your_Status') }}">
                                     <span class="staff-status-dot"></span>
-                                    <span id="staff-header-presence-label" class="d-none d-md-block">{{ $headerPresenceService->statusLabel($currentHeaderPresence) }}</span>
+                                    <span id="staff-header-presence-label">{{ $headerPresenceService->statusLabel($currentHeaderPresence) }}</span>
+                                    <span class="staff-presence-timer-sep" aria-hidden="true">·</span>
+                                    <span id="staff-header-presence-timer" class="staff-presence-timer js-presence-live-timer">{!! $currentHeaderPresenceTimerHtml !!}</span>
                                 </button>
                                 <ul class="dropdown-menu dropdown-menu-end staff-presence-menu py-2">
-                                    <li class="px-3 pb-2 mb-1 border-bottom">
+                                    <li class="px-3 pb-2 mb-1 border-bottom d-flex align-items-center justify-content-between gap-2">
                                         <span class="small text-muted">{{ translate('Your_Status') }}</span>
+                                        <span class="staff-presence-menu-live js-presence-live-summary">{{ $headerPresenceService->statusLabel($currentHeaderPresence) }} · {!! $currentHeaderPresenceTimerHtml !!}</span>
                                     </li>
                                     <li>
                                         <button type="button" class="dropdown-item d-flex align-items-center gap-2 staff-presence-btn {{ $currentHeaderPresence === 'online' ? 'active' : '' }}" data-status="online">
@@ -169,16 +263,32 @@
                                         </button>
                                     </li>
                                     <li>
-                                        <button type="button" class="dropdown-item d-flex align-items-center gap-2 staff-presence-btn {{ $currentHeaderPresence === 'away' ? 'active' : '' }}" data-status="away">
-                                            <span class="rounded-circle bg-warning" style="width:8px;height:8px;"></span>
-                                            {{ translate('Busy') }}
-                                        </button>
-                                    </li>
-                                    <li>
                                         <button type="button" class="dropdown-item d-flex align-items-center gap-2 staff-presence-btn {{ $currentHeaderPresence === 'on_break' ? 'active' : '' }}" data-status="on_break">
                                             <span class="rounded-circle bg-info" style="width:8px;height:8px;"></span>
                                             {{ translate('On_Break') }}
                                         </button>
+                                    </li>
+                                    <li><hr class="dropdown-divider my-1"></li>
+                                    <li class="px-3 py-1">
+                                        <div class="staff-presence-breakdown" data-presence-breakdown>
+                                            <div class="staff-presence-breakdown__title">Today&rsquo;s Live Timers</div>
+                                            <div class="staff-presence-breakdown__row {{ $currentHeaderPresence === 'online' ? 'is-active' : '' }}" data-presence-row="online">
+                                                <span class="staff-presence-breakdown__label"><i class="staff-presence-breakdown__dot bg-success"></i>{{ translate('Online') }}</span>
+                                                <span class="staff-presence-breakdown__val" data-presence-total="online">{!! $headerPresenceService->formatTimerHtml((int) ($currentHeaderTodayTotals['online'] ?? 0)) !!}</span>
+                                            </div>
+                                            <div class="staff-presence-breakdown__row {{ $currentHeaderPresence === 'idle' ? 'is-active' : '' }}" data-presence-row="idle">
+                                                <span class="staff-presence-breakdown__label"><i class="staff-presence-breakdown__dot bg-warning"></i>Idle</span>
+                                                <span class="staff-presence-breakdown__val" data-presence-total="idle">{!! $headerPresenceService->formatTimerHtml((int) ($currentHeaderTodayTotals['idle'] ?? 0)) !!}</span>
+                                            </div>
+                                            <div class="staff-presence-breakdown__row {{ $currentHeaderPresence === 'on_break' ? 'is-active' : '' }}" data-presence-row="on_break">
+                                                <span class="staff-presence-breakdown__label"><i class="staff-presence-breakdown__dot bg-info"></i>{{ translate('On_Break') }}</span>
+                                                <span class="staff-presence-breakdown__val" data-presence-total="on_break">{!! $headerPresenceService->formatTimerHtml((int) ($currentHeaderTodayTotals['on_break'] ?? 0)) !!}</span>
+                                            </div>
+                                            <div class="staff-presence-breakdown__row {{ $currentHeaderPresence === 'offline' ? 'is-active' : '' }}" data-presence-row="offline">
+                                                <span class="staff-presence-breakdown__label"><i class="staff-presence-breakdown__dot bg-danger"></i>{{ translate('Offline') }}</span>
+                                                <span class="staff-presence-breakdown__val" data-presence-total="offline">{!! $headerPresenceService->formatTimerHtml((int) ($currentHeaderTodayTotals['offline'] ?? 0)) !!}</span>
+                                            </div>
+                                        </div>
                                     </li>
                                 </ul>
                             </div>

@@ -4,6 +4,12 @@
 
 @push('css_or_js')
     <style>
+        /* Align Calls page outer edges with top sub-navigation chrome */
+        @media (min-width: 480px) {
+            .calls-index-container {
+                padding-inline: 0 !important;
+            }
+        }
         .calls-filter-bar { display: flex; align-items: flex-end; flex-wrap: wrap; gap: 0.5rem 0.4rem; width: 100%; margin-bottom: 0; }
         .calls-filter-field { display: flex; flex-direction: column; gap: 0.15rem; flex: 1 1 100px; min-width: 96px; }
         .calls-filter-field--search { flex: 1.5 1 155px; min-width: 145px; }
@@ -30,7 +36,7 @@
         .calls-list-table td.calls-mobile-break,
         .calls-list-table td.calls-card-line,
         .calls-card-only { display: none; }
-        .calls-select-cell { width: 32px; text-align: center; overflow: visible !important; text-overflow: clip !important; }
+        .calls-select-cell { width: 36px; text-align: center; overflow: visible !important; text-overflow: clip !important; }
         .calls-select-cell .form-check-input { margin: 0; cursor: pointer; }
         .calls-bulk-bar {
             display: flex;
@@ -44,18 +50,149 @@
         .calls-bulk-bar[hidden] { display: none !important; }
         .calls-bulk-bar__meta { font-size: 0.8125rem; font-weight: 600; color: #111827; }
         .calls-bulk-bar__actions { display: inline-flex; align-items: center; gap: 0.4rem; }
-        .calls-list-table.table > :not(caption) > * > * { height: 38px; padding: 0 0.35rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; vertical-align: middle; }
+        .calls-list-table.table > :not(caption) > * > * {
+            height: auto;
+            padding: 0.45rem 0.65rem;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            vertical-align: middle;
+        }
+        .calls-list-table.table > thead > tr > th {
+            height: 40px;
+            padding: 0.45rem 0.85rem 0.45rem 0.65rem;
+        }
+        .calls-list-table.table > thead > tr > th.calls-select-cell,
+        .calls-list-table.table > tbody > tr > td.calls-select-cell {
+            padding-inline: 0.35rem;
+        }
+        .calls-list-table.table > tbody > tr > td {
+            height: 46px;
+        }
+        .calls-list-table td[data-col="time"],
+        .calls-list-table td[data-col="phone"],
+        .calls-list-table td[data-col="duration"] {
+            font-variant-numeric: tabular-nums;
+        }
+        .calls-employee-cell {
+            display: inline-flex;
+            flex-direction: column;
+            align-items: flex-start;
+            justify-content: center;
+            gap: 0.2rem;
+            max-width: 100%;
+            line-height: 1.2;
+        }
+        .calls-employee-cell__name {
+            max-width: 100%;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+        .calls-audit-pill {
+            display: inline-flex;
+            align-items: center;
+            max-width: 100%;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            font-size: 0.66rem;
+            font-weight: 700;
+            line-height: 1.15;
+            padding: 0.12rem 0.45rem;
+            border-radius: 999px;
+            white-space: nowrap;
+        }
+        .calls-audit-pill--ok { background: #ecfdf5; color: #059669; border: 1px solid #a7f3d0; }
+        .calls-audit-pill--bad { background: #fef2f2; color: #dc2626; border: 1px solid #fecaca; }
+        .calls-audit-pill--info { background: #f0f9ff; color: #0284c7; border: 1px solid #bae6fd; }
+        .calls-audit-pill--warn { background: #fffbeb; color: #d97706; border: 1px solid #fde68a; }
         .calls-list-table.table > :not(caption) > * > *.calls-actions-cell {
             height: auto;
-            min-height: 38px;
+            min-height: 46px;
             overflow: visible;
             text-overflow: clip;
-            padding: 0.25rem 0.4rem;
+            padding: 0.4rem 0.65rem;
             text-align: left;
             vertical-align: middle;
             white-space: nowrap;
         }
         @media (min-width: 768px) {
+            .calls-list-table thead th[data-col="select"],
+            .calls-list-table tbody td[data-col="select"],
+            .calls-list-table thead th[data-col="time"],
+            .calls-list-table tbody td[data-col="time"],
+            .calls-list-table thead th[data-col="phone"],
+            .calls-list-table tbody td[data-col="phone"] {
+                position: sticky;
+                background-clip: padding-box;
+            }
+            .calls-list-table thead th[data-col="select"],
+            .calls-list-table tbody td[data-col="select"] {
+                inset-inline-start: 0;
+            }
+            .calls-list-table thead th[data-col="time"],
+            .calls-list-table tbody td[data-col="time"] {
+                inset-inline-start: var(--calls-sticky-time-left, 0px);
+            }
+            .calls-list-table thead th[data-col="phone"],
+            .calls-list-table tbody td[data-col="phone"] {
+                inset-inline-start: var(--calls-sticky-phone-left, 148px);
+            }
+            .calls-list-table thead th[data-col="select"],
+            .calls-list-table thead th[data-col="time"],
+            .calls-list-table thead th[data-col="phone"] {
+                z-index: 4;
+                background-color: #fff;
+                box-shadow: inset 0 -1px 0 #e5e7eb;
+            }
+            .calls-list-table thead th[data-col="phone"] {
+                box-shadow: inset -1px 0 0 #e5e7eb, inset 0 -1px 0 #e5e7eb;
+            }
+            .calls-list-table tbody td[data-col="select"],
+            .calls-list-table tbody td[data-col="time"],
+            .calls-list-table tbody td[data-col="phone"] {
+                z-index: 2;
+                background-color: #fff;
+            }
+            .calls-list-table tbody td[data-col="phone"] {
+                box-shadow: inset -1px 0 0 #e5e7eb;
+            }
+            .calls-list-scroll.is-scrollable-x:not(.is-scrolled-start) .calls-list-table thead th[data-col="phone"] {
+                box-shadow: inset -1px 0 0 #e5e7eb, inset 0 -1px 0 #e5e7eb, 8px 0 12px -8px rgba(15, 23, 42, 0.22);
+            }
+            .calls-list-scroll.is-scrollable-x:not(.is-scrolled-start) .calls-list-table tbody td[data-col="phone"] {
+                box-shadow: inset -1px 0 0 #e5e7eb, 8px 0 12px -8px rgba(15, 23, 42, 0.18);
+            }
+            .calls-list-table.table-striped > tbody > tr:nth-of-type(odd) > td[data-col="select"],
+            .calls-list-table.table-striped > tbody > tr:nth-of-type(odd) > td[data-col="time"],
+            .calls-list-table.table-striped > tbody > tr:nth-of-type(odd) > td[data-col="phone"] {
+                background-color: #f3f5f8;
+            }
+            .calls-list-table.table-hover > tbody > tr:hover > td[data-col="select"],
+            .calls-list-table.table-hover > tbody > tr:hover > td[data-col="time"],
+            .calls-list-table.table-hover > tbody > tr:hover > td[data-col="phone"] {
+                background-color: #e7eef6;
+            }
+            .calls-list-table.table > tbody > tr.calls-row--needs-callback > td[data-col="select"],
+            .calls-list-table.table > tbody > tr.calls-row--needs-callback > td[data-col="time"],
+            .calls-list-table.table > tbody > tr.calls-row--needs-callback > td[data-col="phone"] {
+                background-color: #fdecea;
+            }
+            .calls-list-table.table > tbody > tr.calls-row--contacted > td[data-col="select"],
+            .calls-list-table.table > tbody > tr.calls-row--contacted > td[data-col="time"],
+            .calls-list-table.table > tbody > tr.calls-row--contacted > td[data-col="phone"] {
+                background-color: #e7f6ee;
+            }
+            .calls-list-table.table > tbody > tr.calls-row--not-picked > td[data-col="select"],
+            .calls-list-table.table > tbody > tr.calls-row--not-picked > td[data-col="time"],
+            .calls-list-table.table > tbody > tr.calls-row--not-picked > td[data-col="phone"] {
+                background-color: #fff4e5;
+            }
+            .calls-list-table.table-hover > tbody > tr.calls-row--needs-callback:hover > td[data-col="select"],
+            .calls-list-table.table-hover > tbody > tr.calls-row--needs-callback:hover > td[data-col="time"],
+            .calls-list-table.table-hover > tbody > tr.calls-row--needs-callback:hover > td[data-col="phone"] {
+                background-color: #f8d7d4;
+            }
             .calls-list-table thead th.calls-actions-cell,
             .calls-list-table tbody td.calls-actions-cell {
                 position: sticky;
@@ -68,7 +205,7 @@
                 box-shadow: inset 1px 0 0 #e5e7eb, inset 0 -1px 0 #e5e7eb;
             }
             .calls-list-table tbody td.calls-actions-cell {
-                z-index: 1;
+                z-index: 2;
                 background-color: #fff;
                 box-shadow: inset 1px 0 0 #e5e7eb;
             }
@@ -85,13 +222,13 @@
                 background-color: #e7eef6;
             }
             .calls-list-table.table > tbody > tr.calls-row--needs-callback > td.calls-actions-cell {
-                background-color: #fff6f6;
+                background-color: #fdecea;
             }
             .calls-list-table.table > tbody > tr.calls-row--contacted > td.calls-actions-cell {
-                background-color: #f3fbf6;
+                background-color: #e7f6ee;
             }
             .calls-list-table.table > tbody > tr.calls-row--not-picked > td.calls-actions-cell {
-                background-color: #fffaf3;
+                background-color: #fff4e5;
             }
             .calls-list-table.table-hover > tbody > tr.calls-row--needs-callback:hover > td.calls-actions-cell {
                 background-color: #f8d7d4;
@@ -150,7 +287,6 @@
         .calls-list-table .calls-link-lead-btn,
         .calls-list-table .calls-unmatch-btn,
         .calls-list-table .calls-new-lead-btn,
-        .calls-list-table .calls-contact-btn,
         .calls-list-table .calls-revert-wrapup-btn {
             display: inline-flex;
             align-items: center;
@@ -166,10 +302,7 @@
             white-space: nowrap;
             box-sizing: border-box;
         }
-        .calls-list-table .calls-contact-btn {
-            min-height: 22px;
-            padding: 0.1rem 0.35rem;
-        }
+        .calls-list-table .calls-contact-btn,
         .calls-list-table .calls-view-btn,
         .calls-list-table .calls-delete-btn {
             display: inline-flex;
@@ -182,6 +315,7 @@
             border-radius: 6px;
             flex: 0 0 26px;
         }
+        .calls-list-table .calls-contact-btn .material-icons,
         .calls-list-table .calls-view-btn .material-icons,
         .calls-list-table .calls-delete-btn .material-icons {
             margin: 0;
@@ -189,8 +323,9 @@
         .calls-view-btn { border-color: #cbd5e1; color: #374151; background: #fff; }
         .calls-view-btn:hover,
         .calls-view-btn:focus { border-color: #94a3b8; color: #111827; background: #f1f5f9; }
+        .calls-contact-btn .material-icons,
         .calls-view-btn .material-icons { font-size: 16px; line-height: 1; }
-        .calls-contact-btn { border-radius: 8px; font-weight: 600; line-height: 1.2; white-space: nowrap; }
+        .calls-contact-btn { background: #fff; }
         #call-contact-modal .call-contact-channels { display: flex; flex-direction: column; gap: 0.45rem; }
         #call-contact-modal .form-check { margin-bottom: 0; }
         #call-contact-modal .form-check-label { font-weight: 600; }
@@ -291,8 +426,8 @@
         .call-pill--wrapup-wrapped { background: #e7f6ee; color: #0f7a3a; }
         .call-pill--wrapup-not-relevant { background: #f1f3f5; color: #4b5563; }
         .call-pill--wrapup-status-warn { background: #fff4e5; color: #92400e; }
-        .calls-wrapup-pills { display: inline-flex; flex-direction: column; align-items: flex-start; gap: 0.16rem; vertical-align: middle; max-width: 100%; }
-        .calls-result-pills { display: inline-flex; flex-direction: column; align-items: flex-start; gap: 0.15rem; vertical-align: middle; max-width: 100%; }
+        .calls-wrapup-pills { display: inline-flex; flex-direction: column; align-items: flex-start; gap: 0.2rem; vertical-align: middle; max-width: 100%; }
+        .calls-result-pills { display: inline-flex; flex-direction: column; align-items: flex-start; gap: 0.2rem; vertical-align: middle; max-width: 100%; }
         .calls-list-table.table > tbody > tr.calls-row--needs-callback > * {
             --bs-table-bg: #fff6f6;
             --bs-table-accent-bg: #fdecea;
@@ -331,8 +466,7 @@
         .calls-list-table.table > tbody > tr.calls-row--needs-callback > td,
         .calls-list-table.table > tbody > tr.calls-row--contacted > td,
         .calls-list-table.table > tbody > tr.calls-row--not-picked > td {
-            height: 64px;
-            overflow: visible;
+            height: auto;
         }
         .call-pill--unanswered { background: #fff4e5; color: #b45309; }
         .call-pill--other { background: #fff4e5; color: #b45309; }
@@ -629,6 +763,7 @@
             .calls-list-table td.calls-actions-cell .btn--primary { color: #2563eb !important; border-color: #bfdbfe !important; background: #eff6ff !important; }
             .calls-list-table td.calls-actions-cell .calls-unmatch-btn { color: #dc2626 !important; border-color: #fecaca !important; background: #fff !important; }
             .calls-list-table td.calls-actions-cell .calls-revert-wrapup-btn { color: #92400e !important; border-color: #fcd34d !important; background: #fffbeb !important; }
+            .calls-list-table td.calls-actions-cell .calls-contact-btn,
             .calls-list-table td.calls-actions-cell .calls-view-btn,
             .calls-list-table td.calls-actions-cell .calls-delete-btn {
                 width: 100%;
@@ -668,7 +803,7 @@
     @endphp
 
     <div class="main-content">
-        <div class="container-fluid">
+        <div class="container-fluid calls-index-container">
             <div class="card calls-filter-card mb-3">
                 <div class="card-body">
             @php
@@ -876,11 +1011,11 @@
                     <table class="table table-striped table-hover table-sm align-middle mb-0 calls-list-table" id="calls-list-table">
                         <colgroup>
                             @if(is_super_admin() && ! $showingDeleted)
-                                <col data-col="select" style="width: 32px">
+                                <col data-col="select" style="width: 36px">
                             @endif
                             <col data-col="time">
-                            <col data-col="direction">
                             <col data-col="phone">
+                            <col data-col="direction">
                             <col data-col="employee">
                             <col data-col="result">
                             <col data-col="duration">
@@ -911,8 +1046,8 @@
                                 </th>
                             @endif
                             <th data-col="time"><span class="calls-th"><span class="calls-th-label">{{ translate('Time') }}</span> @include('leadmanagement::admin.calls._sort_icons', ['column' => 'started_at'])</span></th>
-                            <th data-col="direction"><span class="calls-th"><span class="calls-th-label">{{ translate('Direction') }}</span> @include('leadmanagement::admin.calls._sort_icons', ['column' => 'direction'])</span></th>
                             <th data-col="phone"><span class="calls-th"><span class="calls-th-label">{{ translate('Phone') }}</span> @include('leadmanagement::admin.calls._sort_icons', ['column' => 'phone'])</span></th>
+                            <th data-col="direction"><span class="calls-th"><span class="calls-th-label">{{ translate('Direction') }}</span> @include('leadmanagement::admin.calls._sort_icons', ['column' => 'direction'])</span></th>
                             <th data-col="employee"><span class="calls-th"><span class="calls-th-label">{{ translate('Employee') }}</span> @include('leadmanagement::admin.calls._sort_icons', ['column' => 'employee'])</span></th>
                             <th data-col="result"><span class="calls-th"><span class="calls-th-label">{{ translate('Result') }}</span> @include('leadmanagement::admin.calls._sort_icons', ['column' => 'outcome'])</span></th>
                             <th data-col="duration"><span class="calls-th"><span class="calls-th-label">{{ translate('Duration') }}</span> @include('leadmanagement::admin.calls._sort_icons', ['column' => 'duration'])</span></th>
@@ -1747,15 +1882,17 @@
                 });
                 table.style.width = '';
                 table.style.tableLayout = '';
+                table.style.removeProperty('--calls-sticky-time-left');
+                table.style.removeProperty('--calls-sticky-phone-left');
                 if (scroller) {
                     scroller.style.overflowX = '';
-                    scroller.classList.remove('is-scrollable-x', 'is-scrolled-end');
+                    scroller.classList.remove('is-scrollable-x', 'is-scrolled-start', 'is-scrolled-end');
                 }
             };
 
-            var storageKey = 'admin-calls-column-widths-v3';
+            var storageKey = 'admin-calls-column-widths-v4';
             var minFlex = 72;
-            var selectWidth = 32;
+            var selectWidth = 36;
             var actionsMinWidth = 136;
             var rtl = document.documentElement.getAttribute('dir') === 'rtl';
             var widths = [];
@@ -1808,17 +1945,17 @@
             var minFor = function (index) {
                 if (isSelect(index)) return selectWidth;
                 var key = colKey(index);
-                if (key === 'time') return 138;
-                if (key === 'direction') return 94;
-                if (key === 'phone') return 106;
-                if (key === 'employee') return 112;
-                if (key === 'result') return 106;
-                if (key === 'duration') return 88;
-                if (key === 'recording') return 96;
-                if (key === 'party') return 146;
-                if (key === 'lead') return 112;
-                if (key === 'booking') return 102;
-                if (key === 'wrapup') return 102;
+                if (key === 'time') return 148;
+                if (key === 'direction') return 104;
+                if (key === 'phone') return 120;
+                if (key === 'employee') return 128;
+                if (key === 'result') return 138;
+                if (key === 'duration') return 100;
+                if (key === 'recording') return 108;
+                if (key === 'party') return 170;
+                if (key === 'lead') return 134;
+                if (key === 'booking') return 112;
+                if (key === 'wrapup') return 144;
                 if (key === 'actions') return actionsMinWidth;
                 return minFlex;
             };
@@ -1826,7 +1963,7 @@
             var maxFor = function (index) {
                 var key = colKey(index);
                 if (key === 'actions') return Math.max(actionsMinWidth + 24, 160);
-                if (key === 'wrapup') return 150;
+                if (key === 'wrapup') return 180;
                 if (key === 'result' || key === 'party') return 320;
                 if (key === 'time' || key === 'phone' || key === 'employee') return 240;
                 if (key === 'duration' || key === 'recording') return 120;
@@ -1836,7 +1973,9 @@
             var syncScrollEdge = function () {
                 if (!scroller) return;
                 var maxScroll = scroller.scrollWidth - scroller.clientWidth;
+                var atStart = Math.abs(scroller.scrollLeft) <= 1;
                 var atEnd = maxScroll <= 1 || Math.abs(scroller.scrollLeft) >= maxScroll - 2;
+                scroller.classList.toggle('is-scrolled-start', atStart);
                 scroller.classList.toggle('is-scrolled-end', atEnd);
             };
 
@@ -1871,12 +2010,22 @@
 
             var applyWidths = function () {
                 var total = 0;
+                var timeLeft = 0;
+                var phoneLeft = 0;
                 widths.forEach(function (width, index) {
                     var px = Math.max(minFor(index), Math.round(width));
                     widths[index] = px;
                     cols[index].style.width = px + 'px';
+                    var key = colKey(index);
+                    if (key === 'select') {
+                        timeLeft = px;
+                    } else if (key === 'time') {
+                        phoneLeft = timeLeft + px;
+                    }
                     total += px;
                 });
+                table.style.setProperty('--calls-sticky-time-left', timeLeft + 'px');
+                table.style.setProperty('--calls-sticky-phone-left', phoneLeft + 'px');
                 var available = containerWidth();
                 var overflows = total > available + 1;
                 table.style.tableLayout = 'fixed';

@@ -53,7 +53,6 @@
         'booking_followup' => 'Booking',
         'call' => 'Call',
         'provider' => 'Provider',
-        'whatsapp_booking' => 'WhatsApp',
         'whatsapp_user' => 'WhatsApp',
         'task_ticket' => 'Task',
         'customer' => 'Customer',

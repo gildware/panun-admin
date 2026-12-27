@@ -24,7 +24,7 @@ class AiManagerController extends Controller
         'booking' => ['booking', 'booking_followup'],
         'call' => ['call'],
         'provider' => ['provider'],
-        'whatsapp' => ['whatsapp_booking', 'whatsapp_user'],
+        'whatsapp' => ['whatsapp_user'],
         'task' => ['task_ticket'],
         'customer' => ['customer'],
         'intake' => ['web_request'],
@@ -194,6 +194,7 @@ class AiManagerController extends Controller
     private function visibleQuery(User $user, bool $isSuper): Builder
     {
         return AiManagerFinding::query()
+            ->excludingRetired()
             ->when(! $isSuper, function (Builder $query) use ($user) {
                 $query->where(function (Builder $inner) use ($user) {
                     $inner->where('owner_user_id', $user->id)->orWhereNull('owner_user_id');

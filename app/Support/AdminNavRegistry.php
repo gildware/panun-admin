@@ -498,6 +498,15 @@ class AdminNavRegistry
         ];
 
         $user = auth()->user();
+        if ($user) {
+            $items[] = self::entry('people', 'People', null, 'Shift Roster', route('admin.staff-activity.shifts'), [
+                'admin/staff-activity/shifts*',
+            ], ['admin.staff-activity.shifts']);
+            $items[] = self::entry('people', 'People', null, 'My Day Timeline', route('admin.staff-activity.timeline', ['user' => (string) $user->id]), [
+                'admin/staff-activity/employee/*',
+            ], ['admin.staff-activity.timeline']);
+        }
+
         if ($user && Schema::hasTable('people_profiles') && app(PeopleWorkspace::class)->canReviewApprovals($user)) {
             $items[] = self::entry('people', 'People', null, 'Approval Request', route('admin.people.approvals'), [
                 'admin/people/approvals*',
@@ -505,6 +514,9 @@ class AdminNavRegistry
         }
 
         if (Gate::allows('people_hr')) {
+            $items[] = self::entry('people', 'People', null, 'Shift & Activity', route('admin.staff-activity.index'), [
+                'admin/staff-activity*',
+            ], ['admin.staff-activity.index', 'admin.staff-activity.timeline', 'admin.staff-activity.settings']);
             $items[] = self::entry('people', 'People', null, 'Attendance', route('admin.hr.attendance'), [
                 'admin/hr/attendance*',
             ], ['admin.hr.attendance']);

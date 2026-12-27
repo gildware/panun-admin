@@ -286,7 +286,7 @@ class PeoplePayroll
                     continue;
                 }
 
-                $workingDays = max(0, PeopleWorkspace::countWorkingDays($start, $end, $holidays, $workspace->weekOffDays($person)) - $workspace->extraWeekOffCount($person, $start, $end, $holidays));
+                $workingDays = max(0, $workspace->workingDaysForUser($person, $start, $end, $holidays));
                 $lopDays = $this->unpaidDays($person, $start, $end, $holidays, $workspace);
                 if ($countMissingDays) {
                     $lopDays += $this->unapprovedDays($person, $start, $end, $holidays, $workspace);
@@ -348,7 +348,7 @@ class PeoplePayroll
         foreach ($requests as $request) {
             $from = $request->starts_on->greaterThan($start) ? $request->starts_on->copy() : Carbon::parse($start->toDateString());
             $to = $request->ends_on->lessThan($end) ? $request->ends_on->copy() : Carbon::parse($end->toDateString());
-            $span = PeopleWorkspace::countWorkingDays($from, $to, $holidays, $workspace->weekOffDays($person));
+            $span = $workspace->workingDaysForUser($person, $from, $to, $holidays);
             $days += min($span, (float) $request->days);
         }
 
@@ -361,7 +361,6 @@ class PeoplePayroll
     private function unapprovedDays(User $person, CarbonInterface $start, CarbonInterface $end, array $holidays, PeopleWorkspace $workspace): float
     {
         $holidayMap = array_flip($holidays);
-        $weekOff = array_flip($workspace->weekOffDays($person));
         $sheets = PeopleTimesheet::query()
             ->where('user_id', $person->id)
             ->whereDate('week_starts_on', '>=', Carbon::parse($start->toDateString())->startOfWeek(Carbon::MONDAY)->toDateString())
@@ -381,7 +380,7 @@ class PeoplePayroll
             : PeopleProfile::query()->where('user_id', $person->id)->first();
         $joined = $profile?->joined_on?->toDateString();
         $left = $profile?->last_working_day?->toDateString();
-        $today = now()->startOfDay();
+        $today = $workspace->timesheetToday();
 
         $manual = [];
         if (Schema::hasTable('people_attendance_marks')) {
@@ -415,10 +414,12 @@ class PeoplePayroll
 
             $week = $cursor->copy()->startOfWeek(Carbon::MONDAY)->toDateString();
             $sheet = $sheets->get($week);
-            $dayKey = PeopleWorkspace::DAY_KEYS[$cursor->dayOfWeekIso - 1] ?? '';
             $markedEntry = $sheet?->entries[$key] ?? null;
             $markedOff = is_array($markedEntry) && ($markedEntry['status'] ?? null) === 'week_off';
-            $working = ! isset($weekOff[$dayKey]) && ! $markedOff && ! isset($holidayMap[$key]);
+            $workingOverride = $workspace->isRosterWorkingOverride($cursor, $person);
+            $working = $workingOverride
+                ? ! $markedOff
+                : (! $workspace->isWeekOff($cursor, $person) && ! $markedOff && ! isset($holidayMap[$key]));
             if (! $working) {
                 $cursor->addDay();
 

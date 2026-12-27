@@ -1426,6 +1426,13 @@ class WhatsAppController extends Controller
             ? $this->resolveWhatsappThreadPhoneKey($rawRequestPhone, $normalizedForThread)
             : $rawRequestPhone;
 
+        if ($request->boolean('full') || $request->boolean('mark_seen')) {
+            try {
+                app(\Modules\AdminModule\Services\StaffActivityTracker::class)->logWhatsAppThreadOpen(auth()->user(), $phone);
+            } catch (\Throwable) {
+            }
+        }
+
         $focusMessageId = (int) $request->get('focus_message_id', 0);
         $hasFocus = $focusMessageId > 0;
 

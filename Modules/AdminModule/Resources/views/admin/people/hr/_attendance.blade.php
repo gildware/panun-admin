@@ -125,9 +125,15 @@
         @endphp
         <div class="people-ws-grid-3 people-att-hour-widgets">
             <article class="people-ws-card people-ws-stat">
-                <div class="label">Logged / supposed</div>
-                <div class="value">{{ $hoursText((float) ($personHours['logged'] ?? 0)) }} <span class="people-att-hour-slash">/</span> {{ $hoursText((float) ($personHours['supposed'] ?? 0)) }}</div>
-                <div class="sub">Work {{ $hoursText((float) ($personHours['work'] ?? 0)) }} · day target {{ $hoursText((float) ($personRow['day_hours'] ?? 0)) }}</div>
+                @if(! empty($personRow['requires_timesheet']))
+                    <div class="label">Logged / supposed</div>
+                    <div class="value">{{ $hoursText((float) ($personHours['logged'] ?? 0)) }} <span class="people-att-hour-slash">/</span> {{ $hoursText((float) ($personHours['supposed'] ?? 0)) }}</div>
+                    <div class="sub">Work {{ $hoursText((float) ($personHours['work'] ?? 0)) }} · day target {{ $hoursText((float) ($personRow['day_hours'] ?? 0)) }}</div>
+                @else
+                    <div class="label">Attendance mode</div>
+                    <div class="value" style="font-size:20px">Hand-marked</div>
+                    <div class="sub">Skips timesheet · day target {{ $hoursText((float) ($personRow['day_hours'] ?? 0)) }}</div>
+                @endif
             </article>
             <article class="people-ws-card people-ws-stat is-overtime">
                 <div class="label">Overtime hours</div>
@@ -146,6 +152,8 @@
                     <strong>{{ $personRow['name'] }}</strong>
                     @if($personRow['code'] !== '')<span>{{ $personRow['code'] }}</span>@endif
                     @if(($personRow['joined'] ?? '') !== '')<span>Joined {{ $personRow['joined'] }}</span>@endif
+                    <a href="{{ route('admin.staff-activity.shifts', ['employee' => $personRow['user_id'], 'month' => $period]) }}" target="_blank" rel="noopener" style="margin-left:8px;font-size:12px;font-weight:600;color:#2563eb;text-decoration:none;">Shift Roster</a>
+                    <a href="{{ route('admin.staff-activity.timeline', ['user' => $personRow['user_id']]) }}" target="_blank" rel="noopener" style="margin-left:8px;font-size:12px;font-weight:600;color:#2563eb;text-decoration:none;">Day Timeline</a>
                 </div>
                 <ul class="people-att-cal-counts">
                     <li><i class="people-att-mark is-present">P</i> {{ $personRow['counts']['present'] }} present</li>
@@ -180,12 +188,18 @@
                             @php
                                 $day = $slot['day'];
                                 $cell = $slot['cell'];
-                                $bits = explode(' · ', (string) ($cell['title'] ?? ''), 2);
+                                $plainTitle = (string) ($cell['plain_title'] ?? $cell['title'] ?? '');
+                                $bits = explode(' · ', $plainTitle, 2);
                                 $status = $bits[1] ?? '';
                                 $workHours = (float) ($cell['work'] ?? 0);
                                 $overtimeHours = (float) ($cell['overtime'] ?? 0);
                                 $leaveHours = (float) ($cell['leave'] ?? 0);
                                 $hasHours = $workHours > 0 || $overtimeHours > 0 || $leaveHours > 0;
+                                $cellTrack = is_array($cell['tracking'] ?? null) ? $cell['tracking'] : null;
+                                $hasTrackedPresence = is_array($cellTrack) && ! empty($cellTrack['has_presence']) && (int) ($cellTrack['active_seconds'] ?? 0) > 0;
+                                $cellTimelineUrl = is_array($cellTrack) && ! empty($cellTrack['timeline_url'])
+                                    ? $cellTrack['timeline_url']
+                                    : route('admin.staff-activity.timeline', ['user' => $personRow['user_id'], 'date' => $day['date']]);
                             @endphp
                             <div class="people-att-cal-cell is-{{ $cell['kind'] }}{{ ! empty($day['today']) ? ' is-today' : '' }}" title="{{ $cell['title'] }}">
                                 <span class="people-att-cal-num">{{ $day['day'] }}</span>
@@ -213,6 +227,13 @@
                                     </ul>
                                 @elseif($status !== '')
                                     <span class="people-att-cal-status">{{ $status }}</span>
+                                @endif
+                                @if($hasTrackedPresence)
+                                    <a href="{{ $cellTimelineUrl }}" target="_blank" rel="noopener" style="display:inline-block;margin-top:3px;font-size:10.5px;font-weight:600;color:#2563eb;text-decoration:none;" title="Open Day Timeline">
+                                        Live {{ $cellTrack['active_label'] }}@if(isset($cellTrack['compliance_pct']) && $cellTrack['compliance_pct'] !== null) ({{ $cellTrack['compliance_pct'] }}%)@endif
+                                    </a>
+                                @elseif($cell['kind'] !== 'future' && $cell['kind'] !== 'before' && $cell['kind'] !== 'after')
+                                    <a href="{{ $cellTimelineUrl }}" target="_blank" rel="noopener" style="display:inline-block;margin-top:3px;font-size:10.5px;color:#6b7280;text-decoration:none;" title="Open Day Timeline">Timeline</a>
                                 @endif
                             </div>
                         @endif
@@ -275,7 +296,16 @@
                                     <option value="half" @selected(($cell['hand'] ?? null) === 'half')>HD</option>
                                 </select>
                             @elseif($cell['mark'] !== '')
-                                <span class="people-att-mark is-{{ $cell['kind'] }}{{ ! empty($cell['hand']) ? ' is-manual' : '' }}">{{ $cell['mark'] }}</span>
+                                @php
+                                    $rowTimelineUrl = is_array($cell['tracking'] ?? null) && ! empty($cell['tracking']['timeline_url'])
+                                        ? $cell['tracking']['timeline_url']
+                                        : route('admin.staff-activity.timeline', ['user' => $row['user_id'], 'date' => $days[$index]['date']]);
+                                @endphp
+                                @if(! in_array($cell['kind'], ['future', 'before', 'after'], true))
+                                    <a href="{{ $rowTimelineUrl }}" target="_blank" rel="noopener" style="text-decoration:none;"><span class="people-att-mark is-{{ $cell['kind'] }}{{ ! empty($cell['hand']) ? ' is-manual' : '' }}">{{ $cell['mark'] }}</span></a>
+                                @else
+                                    <span class="people-att-mark is-{{ $cell['kind'] }}{{ ! empty($cell['hand']) ? ' is-manual' : '' }}">{{ $cell['mark'] }}</span>
+                                @endif
                             @endif
                         </td>
                     @endforeach

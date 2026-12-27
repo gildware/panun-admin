@@ -363,7 +363,7 @@
             </div>
         @endif
 
-        @if(! is_admin_employee() || is_team_lead())
+        @if(app(\Modules\AdminModule\Services\StaffPresenceService::class)->canManageAllStaffActivity(auth()->user()))
             <div class="mb-3 mt-2" id="section-employee-status">
                 @include('adminmodule::admin.partials._staff-presence-widget')
             </div>
@@ -694,41 +694,131 @@
                         el.textContent = summary[key] || 0;
                     }
                 });
-                response.data.staff.forEach(function (member) {
-                    var row = document.querySelector('#staff-presence-tbody tr[data-staff-id="' + member.id + '"]');
-                    if (!row) {
-                        return;
-                    }
-                    var badge = row.querySelector('.staff-presence-badge');
-                    if (badge) {
-                        badge.textContent = member.presence_label;
-                        badge.className = 'staff-presence-badge ' + (statusBadgeClass[member.presence_status] || 'staff-presence-badge--offline');
-                    }
-                    var dot = row.querySelector('.staff-presence-dot');
-                    if (dot) {
-                        dot.className = 'staff-presence-dot ' + (statusDotClass[member.presence_status] || 'bg-secondary');
-                    }
-                    var pageCell = row.querySelector('.staff-last-visited-page');
-                    if (pageCell) {
-                        pageCell.textContent = member.last_visited_page_label || '—';
-                        pageCell.setAttribute('title', member.last_visited_page || '');
-                    }
-                    var map = {
-                        '.staff-last-offline-today': member.last_offline_period_today,
-                        '.staff-total-offline-today': member.total_offline_today,
-                        '.staff-last-away-today': member.last_away_period_today,
-                        '.staff-total-away-today': member.total_away_today,
-                        '.staff-last-break-today': member.last_break_period_today,
-                        '.staff-total-break-today': member.total_break_today,
-                        '.staff-total-online-today': member.total_online_today
-                    };
-                    Object.keys(map).forEach(function (selector) {
-                        var cell = row.querySelector(selector);
-                        if (cell) {
-                            cell.textContent = map[selector] || '—';
-                        }
+                if (response.data.board) {
+                    var bs = response.data.board.summary || {};
+                    ['missing_on_shift', 'active_on_shift', 'idle_or_bg_on_shift', 'working_off_shift', 'mobile_on_shift', 'pending_away_reviews'].forEach(function (key) {
+                        var el = document.querySelector('[data-board-summary="' + key + '"]');
+                        if (el) el.textContent = bs[key] || 0;
                     });
-                });
+                    var mobileWrap = document.querySelector('[data-board-summary-wrap="mobile_on_shift"]');
+                    if (mobileWrap) {
+                        mobileWrap.style.display = (bs.mobile_on_shift || 0) > 0 ? '' : 'none';
+                    }
+                    var pendingWrap = document.querySelector('[data-board-summary-wrap="pending_away_reviews"]');
+                    if (pendingWrap) {
+                        pendingWrap.style.display = (bs.pending_away_reviews || 0) > 0 ? '' : 'none';
+                    }
+                    var asOf = document.getElementById('sa-board-asof');
+                    if (asOf && response.data.board.as_of_label) {
+                        asOf.textContent = 'LIVE · ' + response.data.board.as_of_label;
+                    }
+
+                    // Issue #10: Live-update the dashboard Live Shift Board rows from board.rows
+                    var tbody = document.getElementById('staff-presence-tbody');
+                    var rows = Array.isArray(response.data.board.rows) ? response.data.board.rows : [];
+                    if (tbody && rows.length) {
+                        var trunc = function (str, max) {
+                            var s = String(str || '');
+                            return s.length > max ? s.slice(0, max - 1) + '…' : s;
+                        };
+                        tbody.innerHTML = rows.map(function (row) {
+                            var statusPillClass = row.is_missing_on_shift ? 'sa-p-bad'
+                                : (row.is_working_off_shift ? 'sa-p-ai'
+                                : (row.presence_status === 'online' ? 'sa-p-ok'
+                                : ((row.presence_status === 'idle' || row.presence_status === 'away') ? 'sa-p-warn'
+                                : ((row.presence_status === 'on_break' || row.presence_status === 'background') ? 'sa-p-info' : 'sa-p-slate'))));
+                            var statusDotClass = row.is_missing_on_shift ? 'sa-d-bad'
+                                : (row.is_working_off_shift ? 'sa-d-ai'
+                                : (row.presence_status === 'online' ? 'sa-d-ok'
+                                : ((row.presence_status === 'idle' || row.presence_status === 'away') ? 'sa-d-warn'
+                                : ((row.presence_status === 'on_break' || row.presence_status === 'background') ? 'sa-d-info' : 'sa-d-slate'))));
+                            var liveText = row.is_missing_on_shift ? 'Offline · Missing'
+                                : (row.is_working_off_shift ? 'Active · Off-Shift'
+                                : (row.presence_status === 'online' ? ('Active · ' + (row.last_visited_page_label || 'Panel'))
+                                : (row.presence_status === 'idle' ? ('Idle' + ((row.current_state_minutes || 0) > 0 ? ' · ' + row.current_state_minutes + 'm' : ''))
+                                : (row.presence_status === 'background' ? ('Background' + ((row.current_state_minutes || 0) > 0 ? ' · ' + row.current_state_minutes + 'm' : ''))
+                                : (row.presence_label || 'Offline')))));
+
+                            var devCount = parseInt(row.active_devices_count || 0, 10) || 0;
+                            var devTone = (row.is_mobile_only_now && row.is_on_shift_now) ? 'sa-p-bad'
+                                : (row.is_mobile_only_now ? 'sa-p-warn' : (devCount >= 2 ? 'sa-p-info' : 'sa-p-slate'));
+                            var devHtml = '';
+                            if (devCount > 0) {
+                                devHtml = '<div style="margin-top:3px">'
+                                    + '<span class="sa-pill ' + devTone + '" style="font-size:10.5px;padding:1px 7px" title="' + escapeHtml(row.active_devices_tooltip || '') + '">'
+                                    + devCount + ' ' + (devCount === 1 ? 'device' : 'devices') + ' · ' + escapeHtml(row.active_devices_label || '')
+                                    + '</span>'
+                                    + (row.has_desktop_mode_spoof ? ' <span class="sa-pill sa-p-bad" style="font-size:10.5px;padding:1px 7px">Desktop Mode</span>' : '')
+                                    + '</div>';
+                            }
+
+                            var loginHtml = '';
+                            if (row.first_login_label) {
+                                loginHtml = '<span>' + escapeHtml(row.first_login_label) + '</span>'
+                                    + (row.login_badge ? '<span class="sa-pill sa-p-' + escapeHtml(row.login_tone || 'slate') + '" style="margin-left:4px">' + escapeHtml(row.login_badge) + '</span>' : '');
+                            } else if (row.login_badge) {
+                                loginHtml = '<b style="color:var(--sa-bad)">' + escapeHtml(row.login_badge) + '</b>';
+                            } else {
+                                loginHtml = '<span style="color:var(--sa-muted)">—</span>';
+                            }
+                            if (row.alert_note) {
+                                loginHtml += '<br><small style="color:var(--sa-muted);font-size:11.5px">' + escapeHtml(row.alert_note) + '</small>';
+                            }
+
+                            var activeAwayHtml = '';
+                            if (row.is_working_off_shift && (row.on_shift_active_seconds || 0) === 0) {
+                                activeAwayHtml = '<span class="sa-pill sa-p-ai">' + escapeHtml(row.off_shift_work_label || '0m') + ' off-shift work</span>';
+                            } else if (row.is_scheduled) {
+                                activeAwayHtml = '<span>' + escapeHtml(row.on_shift_active_label || '0m') + ' active</span>';
+                                if ((row.on_shift_away_seconds || 0) > 0) {
+                                    activeAwayHtml += ' · <b style="color:' + (row.on_shift_away_seconds >= 900 ? 'var(--sa-bad)' : 'var(--sa-warn)') + '">' + escapeHtml(row.on_shift_away_label || '0m') + ' away</b>';
+                                }
+                                if ((row.on_shift_break_seconds || 0) > 0) {
+                                    var overTxt = (row.is_break_over_budget && row.break_over_label) ? (' (+' + escapeHtml(row.break_over_label) + ' over)') : '';
+                                    activeAwayHtml += '<br><small style="color:' + (row.is_break_over_budget ? 'var(--sa-bad)' : 'var(--sa-info)') + ';font-weight:600">' + escapeHtml(row.on_shift_break_label || '0m') + ' break' + overTxt + '</small>';
+                                }
+                                if ((row.off_shift_work_seconds || 0) >= 300) {
+                                    activeAwayHtml += '<br><small style="color:var(--sa-ai);font-weight:600">+' + escapeHtml(row.off_shift_work_label || '0m') + ' off-shift</small>';
+                                }
+                                if ((row.desktop_seconds || 0) > 0 || (row.mobile_seconds || 0) > 0) {
+                                    var mobCol = ((row.mobile_seconds || 0) > 0 && (row.desktop_seconds || 0) === 0) ? 'var(--sa-bad)' : 'var(--sa-muted)';
+                                    activeAwayHtml += '<br><small style="color:var(--sa-muted)">Laptop <b>' + escapeHtml(row.desktop_label || '0m') + '</b> · <span style="color:' + mobCol + '">Phone <b>' + escapeHtml(row.mobile_label || '0m') + '</b></span></small>';
+                                }
+                            } else if ((row.off_shift_work_seconds || 0) > 0) {
+                                activeAwayHtml = '<span class="sa-pill sa-p-ai">' + escapeHtml(row.off_shift_work_label || '0m') + ' off-shift work</span>';
+                            } else {
+                                activeAwayHtml = '<span style="color:var(--sa-muted)">—</span>';
+                            }
+
+                            var callsHtml = '';
+                            var totalCalls = parseInt(row.total_calls || 0, 10) || 0;
+                            var offlineCalls = parseInt(row.offline_calls || 0, 10) || 0;
+                            var checkedCalls = parseInt(row.checked_live_calls || 0, 10) || 0;
+                            if (offlineCalls > 0 && totalCalls === offlineCalls) {
+                                callsHtml = '<span class="sa-pill sa-p-bad">' + offlineCalls + ' Offline ' + (offlineCalls === 1 ? 'Call' : 'Calls') + '</span>';
+                            } else if (totalCalls > 0) {
+                                var pct = Math.round((checkedCalls / totalCalls) * 100);
+                                var callPill = offlineCalls > 0 ? 'sa-p-bad' : (pct >= 75 ? 'sa-p-ok' : 'sa-p-warn');
+                                callsHtml = '<span class="sa-pill ' + callPill + '">' + checkedCalls + ' / ' + totalCalls + ' Checked Live</span>';
+                                if (offlineCalls > 0) {
+                                    callsHtml += '<span class="sa-pill sa-p-bad" style="margin-left:3px">' + offlineCalls + ' Offline</span>';
+                                }
+                            } else {
+                                callsHtml = '<span style="color:var(--sa-muted);font-size:12px">No calls yet</span>';
+                            }
+
+                            return '<tr data-staff-id="' + escapeHtml(row.id) + '"' + (row.is_missing_on_shift ? ' class="sa-row-alert"' : '') + '>'
+                                + '<td><a href="' + escapeHtml(row.timeline_url || '#') + '" class="sa-emp"><span class="sa-ava" style="background:' + escapeHtml(row.avatar_color || '#43466e') + '">' + escapeHtml(row.initials || 'ST') + '</span><div><b>' + escapeHtml(row.name || '') + '</b><small>' + escapeHtml(row.subtitle || row.email || '') + '</small></div></a></td>'
+                                + '<td style="white-space:nowrap;font-weight:500">' + escapeHtml(row.shift_label || '') + '</td>'
+                                + '<td><span class="sa-pill ' + statusPillClass + '"><span class="sa-dot ' + statusDotClass + '"></span>' + escapeHtml(trunc(liveText, 34)) + '</span>' + devHtml + '</td>'
+                                + '<td>' + loginHtml + '</td>'
+                                + '<td style="white-space:nowrap">' + activeAwayHtml + '</td>'
+                                + '<td>' + callsHtml + '</td>'
+                                + '<td style="text-align:right"><a href="' + escapeHtml(row.timeline_url || '#') + '" class="sa-btn-xs">View Timeline</a></td>'
+                                + '</tr>';
+                        }).join('');
+                    }
+                }
             });
         }
 

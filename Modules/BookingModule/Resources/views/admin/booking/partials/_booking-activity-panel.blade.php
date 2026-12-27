@@ -77,12 +77,18 @@
                 @csrf
                 <input type="hidden" name="redirect_web_page" value="details">
                 @include('leadmanagement::admin.leads.partials._comment-compose')
-                <textarea name="body"
-                          id="bookingCommentBody"
-                          class="form-control form-control-sm staff-chat-message-input staff-chat-compose-plain lead-comment-compose__input w-100"
-                          rows="2"
-                          maxlength="5000"
-                          placeholder="{{ translate('Write_a_comment') }}"></textarea>
+                <div class="ai-improvise-field">
+                    <textarea name="body"
+                              id="bookingCommentBody"
+                              class="form-control form-control-sm staff-chat-message-input staff-chat-compose-plain lead-comment-compose__input w-100"
+                              rows="3"
+                              maxlength="5000"
+                              placeholder="{{ translate('Write_a_comment') }}"></textarea>
+                    @include('adminmodule::partials._ai-improvise-button', [
+                        'target' => '#bookingCommentBody',
+                        'context' => 'comment',
+                    ])
+                </div>
                 @include('leadmanagement::admin.leads.partials._comment-attachments-compose')
                 <div class="comment-compose__footer">
                     <button type="button" class="tag-btn staff-tag-trigger" data-tag-type="staff">{{ translate('Staff') }}</button>
@@ -171,6 +177,8 @@
                         <tr>
                             <th>{{ translate('Who_You_Called') }}</th>
                             <th>{{ translate('When_You_Called') }}</th>
+                            <th>{{ translate('Duration') }}</th>
+                            <th>{{ translate('Status') }}</th>
                             <th>{{ translate('Remarks') }}</th>
                             <th>{{ translate('Recording') }}</th>
                             @can('booking_view')
@@ -185,6 +193,21 @@
                             $callLogFollowup = ($callLog['type'] ?? '') === 'followup' ? ($callLog['followup'] ?? null) : null;
                             $hasRecording = $callLogFollowup?->hasRecording() && $callLogFollowup?->recording_url;
                             $canManageCallLog = $callLogFollowup && auth()->user()?->can('booking_view');
+                            $mediumLabel = $callLogFollowup?->callMediumLabel();
+                            $directionLabel = $callLogFollowup?->callDirectionLabel();
+                            $isConference = $callLogFollowup ? $callLogFollowup->isConferenceCall() : false;
+                            $confSummary = $isConference ? $callLogFollowup->conferenceSummaryLabel() : null;
+                            $fromNumber = $callLogFollowup ? trim((string) ($callLogFollowup->called_from_number ?? '')) : '';
+                            $durationLabel = $callLogFollowup ? $callLogFollowup->callDurationLabel() : '—';
+                            $statusLabel = $callLogFollowup?->callStatusShortLabel();
+                            $statusClass = $callLogFollowup && $callLogFollowup->callStatusTone() === 'ok' ? 'chip--success' : 'chip--warning';
+                            $waLabel = $callLogFollowup?->whatsappStatusLabel();
+                            $waClass = match ($callLogFollowup?->whatsapp_status) {
+                                'sent', 'already_sent' => 'chip--success',
+                                'failed' => 'chip--danger',
+                                'skipped' => 'chip--warning',
+                                default => 'chip--info',
+                            };
                         @endphp
                         <tr class="booking-call-log-row {{ $loop->even ? 'booking-call-log-row--alt' : '' }}">
                             <td>
@@ -197,14 +220,49 @@
                                     };
                                 @endphp
                                 <div class="d-flex flex-column gap-1">
-                                    <span class="chip chip--primary align-self-start">{{ $partyLabel }}</span>
-                                    <span>{{ $callLog['called_name'] ?: '—' }}</span>
+                                    <div class="d-flex flex-wrap gap-1">
+                                        @if($mediumLabel)
+                                            <span class="chip chip--info">{{ $mediumLabel }}</span>
+                                        @endif
+                                        @if($directionLabel)
+                                            <span class="chip {{ $callLogFollowup->call_direction === 'inbound' ? 'chip--success' : 'chip--info' }}">{{ $directionLabel }}</span>
+                                        @endif
+                                        @if($isConference)
+                                            <span class="chip chip--warning">Conference</span>
+                                        @else
+                                            <span class="chip chip--primary">{{ $partyLabel }}</span>
+                                        @endif
+                                    </div>
+                                    @if($confSummary)
+                                        <span class="small fw-semibold">{{ $confSummary }}</span>
+                                    @else
+                                        <span>{{ $callLog['called_name'] ?: '—' }}</span>
+                                    @endif
                                     @if(!empty($callLog['called_number']))
                                         <span class="text-muted small">{{ $callLog['called_number'] }}</span>
+                                    @endif
+                                    @if($fromNumber !== '')
+                                        <span class="text-muted small">From: {{ $fromNumber }}</span>
                                     @endif
                                 </div>
                             </td>
                             <td class="text-nowrap">{{ $calledAt?->format('d M Y, h:i A') ?? '—' }}</td>
+                            <td class="text-nowrap">{{ $durationLabel }}</td>
+                            <td class="text-nowrap">
+                                <div class="d-flex flex-column gap-1 align-items-start">
+                                    @if($statusLabel)
+                                        <span class="chip {{ $statusClass }}">{{ $statusLabel }}</span>
+                                    @else
+                                        —
+                                    @endif
+                                    @if($waLabel)
+                                        <span class="chip {{ $waClass }}"
+                                              @if(!empty($callLogFollowup->whatsapp_skip_reason)) title="{{ $callLogFollowup->whatsapp_skip_reason }}" @elseif(!empty($callLogFollowup->whatsapp_error)) title="{{ $callLogFollowup->whatsapp_error }}" @endif>
+                                            {{ $waLabel }}
+                                        </span>
+                                    @endif
+                                </div>
+                            </td>
                             <td>{{ $callLog['remarks'] ?: '—' }}</td>
                             <td class="text-nowrap">
                                 @if($hasRecording)
@@ -227,6 +285,15 @@
                                                     data-called-number="{{ $callLogFollowup->called_number }}"
                                                     data-called-at="{{ ($callLogFollowup->followup_at ?? $callLogFollowup->date ?? $callLogFollowup->created_at)?->format('Y-m-d\TH:i') }}"
                                                     data-remarks="{{ $callLogFollowup->remarks }}"
+                                                    data-call-medium="{{ \Modules\LeadManagement\Services\ManualCallLogWrapupService::normalizeCallSource($callLogFollowup->call_medium) }}"
+                                                    data-called-from-number="{{ $callLogFollowup->called_from_number }}"
+                                                    data-call-direction="{{ $callLogFollowup->call_direction }}"
+                                                    data-call-format="{{ \Modules\LeadManagement\Services\ManualCallLogWrapupService::normalizeCallFormat($callLogFollowup->call_format, $callLogFollowup->call_medium) }}"
+                                                    data-conference-participants="{{ json_encode($callLogFollowup->conferenceParticipantList()) }}"
+                                                    data-call-status="{{ $callLogFollowup->call_status }}"
+                                                    data-duration-seconds="{{ $callLogFollowup->call_duration_seconds }}"
+                                                    data-whatsapp-status-label="{{ $callLogFollowup->whatsappStatusLabel() }}"
+                                                    data-whatsapp-skip-reason="{{ $callLogFollowup->whatsapp_skip_reason }}"
                                                     data-has-recording="{{ $callLogFollowup->hasRecording() ? '1' : '0' }}"
                                                     data-recording-name="{{ $callLogFollowup->recording_original_name }}">
                                                 <span class="material-icons" aria-hidden="true">edit</span>
@@ -246,7 +313,7 @@
                         </tr>
                         @if($hasRecording)
                             <tr class="voice-call-details-row d-none">
-                                <td colspan="{{ auth()->user()?->can('booking_view') ? 5 : 4 }}" class="p-0 border-0">
+                                <td colspan="{{ auth()->user()?->can('booking_view') ? 7 : 6 }}" class="p-0 border-0">
                                     @include('bookingmodule::admin.booking.partials._booking_followup_recording_details_panel', ['followup' => $callLogFollowup, 'booking' => $booking])
                                 </td>
                             </tr>

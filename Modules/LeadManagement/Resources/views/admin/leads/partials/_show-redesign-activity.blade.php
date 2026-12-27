@@ -489,28 +489,67 @@
                                 if ($agentName === '') {
                                     $agentName = trim((string) ($creator->email ?? ''));
                                 }
-                                $statusLabel = match ($callLogFollowup->followup_status) {
-                                    \Modules\LeadManagement\Entities\LeadFollowup::STATUS_TAKEN => translate('Taken'),
-                                    \Modules\LeadManagement\Entities\LeadFollowup::STATUS_RESCHEDULE => translate('Reschedule'),
-                                    default => null,
-                                };
-                                $statusClass = $callLogFollowup->followup_status === \Modules\LeadManagement\Entities\LeadFollowup::STATUS_RESCHEDULE
-                                    ? 'chip--warning'
-                                    : 'chip--success';
+                                $durationLabel = $callLogFollowup->callDurationLabel();
+                                if ($callLogFollowup->callStatusShortLabel()) {
+                                    $statusLabel = $callLogFollowup->callStatusShortLabel();
+                                    $statusClass = $callLogFollowup->callStatusTone() === 'ok' ? 'chip--success' : 'chip--warning';
+                                } else {
+                                    $statusLabel = match ($callLogFollowup->followup_status) {
+                                        \Modules\LeadManagement\Entities\LeadFollowup::STATUS_TAKEN => translate('Taken'),
+                                        \Modules\LeadManagement\Entities\LeadFollowup::STATUS_RESCHEDULE => translate('Reschedule'),
+                                        default => null,
+                                    };
+                                    $statusClass = $callLogFollowup->followup_status === \Modules\LeadManagement\Entities\LeadFollowup::STATUS_RESCHEDULE
+                                        ? 'chip--warning'
+                                        : 'chip--success';
+                                }
                             }
+                            $manualMediumLabel = (!$superfone && $callLogFollowup) ? $callLogFollowup->callMediumLabel() : null;
+                            $manualDirectionLabel = (!$superfone && $callLogFollowup) ? $callLogFollowup->callDirectionLabel() : null;
+                            $manualIsConference = (!$superfone && $callLogFollowup) ? $callLogFollowup->isConferenceCall() : false;
+                            $manualConfSummary = $manualIsConference ? $callLogFollowup->conferenceSummaryLabel() : null;
+                            $manualFromNumber = (!$superfone && $callLogFollowup) ? trim((string) ($callLogFollowup->called_from_number ?? '')) : '';
+                            $manualWaLabel = (!$superfone && $callLogFollowup) ? $callLogFollowup->whatsappStatusLabel() : null;
+                            $manualWaClass = match ($callLogFollowup?->whatsapp_status) {
+                                'sent', 'already_sent' => 'chip--success',
+                                'failed' => 'chip--danger',
+                                'skipped' => 'chip--warning',
+                                default => 'chip--info',
+                            };
                         @endphp
                         <tr class="lead-call-log-row {{ $loop->even ? 'lead-call-log-row--alt' : '' }}">
                             <td>
                                 <div class="d-flex flex-column gap-1">
-                                    @if($superfone)
-                                        <span class="chip {{ $superfone->direction === 'OUTBOUND' ? 'chip--info' : 'chip--success' }} align-self-start">
-                                            {{ $superfone->direction === 'OUTBOUND' ? translate('Outbound') : translate('Inbound') }}
-                                        </span>
+                                    <div class="d-flex flex-wrap gap-1">
+                                        @if($superfone)
+                                            <span class="chip {{ $superfone->direction === 'OUTBOUND' ? 'chip--info' : 'chip--success' }}">
+                                                {{ $superfone->direction === 'OUTBOUND' ? translate('Outbound') : translate('Inbound') }}
+                                            </span>
+                                        @elseif($manualMediumLabel || $manualDirectionLabel || $manualIsConference)
+                                            @if($manualMediumLabel)
+                                                <span class="chip chip--info">{{ $manualMediumLabel }}</span>
+                                            @endif
+                                            @if($manualDirectionLabel)
+                                                <span class="chip {{ $callLogFollowup->call_direction === 'inbound' ? 'chip--success' : 'chip--info' }}">{{ $manualDirectionLabel }}</span>
+                                            @endif
+                                            @if($manualIsConference)
+                                                <span class="chip chip--warning">Conference</span>
+                                            @endif
+                                        @endif
+                                        @if(!$manualIsConference)
+                                            <span class="chip chip--primary">{{ $partyLabel }}</span>
+                                        @endif
+                                    </div>
+                                    @if($manualConfSummary)
+                                        <span class="small fw-semibold">{{ $manualConfSummary }}</span>
+                                    @else
+                                        <span>{{ $callLog['called_name'] ?: '—' }}</span>
                                     @endif
-                                    <span class="chip chip--primary align-self-start">{{ $partyLabel }}</span>
-                                    <span>{{ $callLog['called_name'] ?: '—' }}</span>
                                     @if(!empty($callLog['called_number']))
                                         <span class="text-muted small">{{ $callLog['called_number'] }}</span>
+                                    @endif
+                                    @if($manualFromNumber !== '')
+                                        <span class="text-muted small">From: {{ $manualFromNumber }}</span>
                                     @endif
                                 </div>
                             </td>
@@ -524,11 +563,19 @@
                             <td class="text-nowrap">{{ $durationLabel }}</td>
                             <td>{{ $agentName !== '' ? $agentName : '—' }}</td>
                             <td class="text-nowrap">
-                                @if($statusLabel)
-                                    <span class="chip {{ $statusClass }}">{{ $statusLabel }}</span>
-                                @else
-                                    —
-                                @endif
+                                <div class="d-flex flex-column gap-1 align-items-start">
+                                    @if($statusLabel)
+                                        <span class="chip {{ $statusClass }}">{{ $statusLabel }}</span>
+                                    @else
+                                        —
+                                    @endif
+                                    @if($manualWaLabel)
+                                        <span class="chip {{ $manualWaClass }}"
+                                              @if(!empty($callLogFollowup->whatsapp_skip_reason)) title="{{ $callLogFollowup->whatsapp_skip_reason }}" @elseif(!empty($callLogFollowup->whatsapp_error)) title="{{ $callLogFollowup->whatsapp_error }}" @endif>
+                                            {{ $manualWaLabel }}
+                                        </span>
+                                    @endif
+                                </div>
                             </td>
                             <td class="call-log-remarks">{{ $displayRemarks !== '' ? $displayRemarks : '—' }}</td>
                             <td class="text-nowrap">
@@ -560,6 +607,15 @@
                                                     data-called-number="{{ $callLogFollowup->called_number }}"
                                                     data-called-at="{{ ($callLogFollowup->followup_at ?? $callLogFollowup->created_at)?->format('Y-m-d\TH:i') }}"
                                                     data-remarks="{{ $callLogFollowup->remarks }}"
+                                                    data-call-medium="{{ \Modules\LeadManagement\Services\ManualCallLogWrapupService::normalizeCallSource($callLogFollowup->call_medium) }}"
+                                                    data-called-from-number="{{ $callLogFollowup->called_from_number }}"
+                                                    data-call-direction="{{ $callLogFollowup->call_direction }}"
+                                                    data-call-format="{{ \Modules\LeadManagement\Services\ManualCallLogWrapupService::normalizeCallFormat($callLogFollowup->call_format, $callLogFollowup->call_medium) }}"
+                                                    data-conference-participants="{{ json_encode($callLogFollowup->conferenceParticipantList()) }}"
+                                                    data-call-status="{{ $callLogFollowup->call_status }}"
+                                                    data-duration-seconds="{{ $callLogFollowup->call_duration_seconds }}"
+                                                    data-whatsapp-status-label="{{ $callLogFollowup->whatsappStatusLabel() }}"
+                                                    data-whatsapp-skip-reason="{{ $callLogFollowup->whatsapp_skip_reason }}"
                                                     data-has-recording="{{ $callLogFollowup->hasRecording() ? '1' : '0' }}"
                                                     data-recording-name="{{ $callLogFollowup->recording_original_name }}">
                                                 <span class="material-icons" aria-hidden="true">edit</span>
@@ -620,12 +676,18 @@
                 @csrf
                 @if(!empty($inModal))<input type="hidden" name="in_modal" value="1">@endif
                 @include('leadmanagement::admin.leads.partials._comment-compose')
-                <textarea name="body"
-                          id="leadCommentBody"
-                          class="form-control form-control-sm staff-chat-message-input staff-chat-compose-plain lead-comment-compose__input w-100"
-                          rows="2"
-                          maxlength="5000"
-                          placeholder="{{ translate('Write_a_comment') }}"></textarea>
+                <div class="ai-improvise-field">
+                    <textarea name="body"
+                              id="leadCommentBody"
+                              class="form-control form-control-sm staff-chat-message-input staff-chat-compose-plain lead-comment-compose__input w-100"
+                              rows="3"
+                              maxlength="5000"
+                              placeholder="{{ translate('Write_a_comment') }}"></textarea>
+                    @include('adminmodule::partials._ai-improvise-button', [
+                        'target' => '#leadCommentBody',
+                        'context' => 'comment',
+                    ])
+                </div>
                 @include('leadmanagement::admin.leads.partials._comment-attachments-compose')
                 <div class="lead-comment-compose__footer d-flex flex-wrap align-items-center gap-2 pt-2">
                     <div class="lead-comment-compose__tags d-flex flex-wrap align-items-center gap-1">

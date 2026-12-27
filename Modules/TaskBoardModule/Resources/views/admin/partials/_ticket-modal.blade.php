@@ -31,11 +31,17 @@
                         <div class="ticket-section-label">{{ translate('Description') }}</div>
                         <div class="staff-chat-compose-wrap position-relative">
                             @include('taskboardmodule::admin.partials._mention-toolbar')
-                            <textarea name="description"
-                                      id="ticketDescription"
-                                      class="form-control ticket-description-input staff-chat-message-input"
-                                      rows="8"
-                                      placeholder="{{ translate('Use_@to_tag_staff_or_toolbar_for_entities') }}"></textarea>
+                            <div class="ai-improvise-field">
+                                <textarea name="description"
+                                          id="ticketDescription"
+                                          class="form-control ticket-description-input staff-chat-message-input"
+                                          rows="8"
+                                          placeholder="{{ translate('Use_@to_tag_staff_or_toolbar_for_entities') }}"></textarea>
+                                @include('adminmodule::partials._ai-improvise-button', [
+                                    'target' => '#ticketDescription',
+                                    'context' => 'task_description',
+                                ])
+                            </div>
                         </div>
                     </div>
 
@@ -53,10 +59,16 @@
                             <div id="ticketCommentsList" class="ticket-comments-list"></div>
                             <div class="staff-chat-compose-wrap position-relative ticket-comment-compose" id="commentComposeWrap">
                                 @include('taskboardmodule::admin.partials._mention-toolbar')
-                                <textarea id="ticketCommentBody"
-                                          class="form-control staff-chat-message-input border-0"
-                                          rows="3"
-                                          placeholder="{{ translate('Write_a_comment_use_@to_tag') }}"></textarea>
+                                <div class="ai-improvise-field">
+                                    <textarea id="ticketCommentBody"
+                                              class="form-control staff-chat-message-input border-0"
+                                              rows="3"
+                                              placeholder="{{ translate('Write_a_comment_use_@to_tag') }}"></textarea>
+                                    @include('adminmodule::partials._ai-improvise-button', [
+                                        'target' => '#ticketCommentBody',
+                                        'context' => 'comment',
+                                    ])
+                                </div>
                                 <div id="ticketCommentFilesPreview" class="ticket-comment-files-preview d-flex flex-wrap gap-2 mt-2"></div>
                                 <div class="d-flex justify-content-between align-items-center gap-2 mt-2">
                                     <div class="d-flex align-items-center gap-3">

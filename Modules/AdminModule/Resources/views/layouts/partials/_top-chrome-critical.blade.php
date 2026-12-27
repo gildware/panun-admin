@@ -109,6 +109,37 @@
     body.nav-top .top-utility-profile-btn { height: 2.15rem; }
     body.nav-top .workspace-switch-btn { padding: 0 0.7rem 0 0.8rem; font-size: 0.875rem; overflow: hidden; max-width: 100%; }
     body.nav-top .staff-header-status-pill--utility { font-size: 0.75rem; padding: 0 0.65rem; border-radius: 0.45rem !important; }
+    body.nav-top .staff-header-status-pill--utility .staff-presence-timer-sep { opacity: 0.45; font-weight: 600; }
+    body.nav-top .staff-header-status-pill--utility .staff-presence-timer { font-variant-numeric: tabular-nums; font-weight: 700; letter-spacing: 0.01em; }
+    .staff-timer-part--h { color: #7e22ce; }
+    .staff-timer-part--m { color: #0369a1; }
+    .staff-timer-part--s { color: #c2410c; }
+    .staff-timer-part--sep { opacity: 0.6; }
+    body.nav-top .staff-header-status-pill--utility.staff-header-status-pill--idle,
+    body.nav-top .staff-header-status-pill--utility[data-presence-status="idle"] { background: #fffbeb; border-color: #f59e0b !important; color: #b45309; }
+    body.nav-top .staff-header-status-pill--utility.staff-header-status-pill--idle .staff-status-dot,
+    body.nav-top .staff-header-status-pill--utility[data-presence-status="idle"] .staff-status-dot { background-color: #f59e0b; animation: pkPresencePulse 1.8s ease-in-out infinite; }
+    body.nav-top .staff-header-status-pill--utility.staff-header-status-pill--background,
+    body.nav-top .staff-header-status-pill--utility[data-presence-status="background"] { background: #eef2ff; border-color: #a5b4fc !important; color: #4338ca; }
+    body.nav-top .staff-header-status-pill--utility.staff-header-status-pill--background .staff-status-dot,
+    body.nav-top .staff-header-status-pill--utility[data-presence-status="background"] .staff-status-dot { background-color: #6366f1; }
+    body.nav-top .staff-header-status-pill--utility.staff-header-status-pill--offline,
+    body.nav-top .staff-header-status-pill--utility[data-presence-status="offline"] { background: #fef2f2; border-color: #fca5a5 !important; color: #b91c1c; }
+    body.nav-top .staff-header-status-pill--utility.staff-header-status-pill--offline .staff-status-dot,
+    body.nav-top .staff-header-status-pill--utility[data-presence-status="offline"] .staff-status-dot { background-color: #dc2626; animation: pkPresencePulse 1.4s ease-in-out infinite; }
+    body.nav-top .staff-header-status-pill--utility.staff-header-status-pill--break .staff-status-dot,
+    body.nav-top .staff-header-status-pill--utility.staff-header-status-pill--busy .staff-status-dot { animation: pkPresencePulse 1.8s ease-in-out infinite; }
+    body.nav-top .staff-header-status-pill--utility.staff-header-status-pill--overdue { background: #fef2f2 !important; border-color: #f87171 !important; color: #b91c1c !important; }
+    body.nav-top .staff-header-status-pill--utility.staff-header-status-pill--overdue .staff-status-dot { background-color: #dc2626 !important; }
+    @keyframes pkPresencePulse { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: 0.45; transform: scale(0.85); } }
+    .staff-presence-menu-live { font-size: 0.72rem; font-weight: 700; font-variant-numeric: tabular-nums; color: #334155; }
+    .staff-presence-breakdown { display: flex; flex-direction: column; gap: 0.2rem; }
+    .staff-presence-breakdown__title { font-size: 0.65rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: #64748b; margin-bottom: 0.1rem; }
+    .staff-presence-breakdown__row { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; font-size: 0.75rem; color: #475569; padding: 0.12rem 0.35rem; border-radius: 0.3rem; }
+    .staff-presence-breakdown__row.is-active { background: #f1f5f9; color: #0f172a; font-weight: 700; }
+    .staff-presence-breakdown__label { display: inline-flex; align-items: center; gap: 0.35rem; }
+    .staff-presence-breakdown__dot { width: 7px; height: 7px; border-radius: 50%; display: inline-block; flex-shrink: 0; }
+    .staff-presence-breakdown__val { font-variant-numeric: tabular-nums; font-weight: 600; }
     body.nav-top .top-utility-profile-avatar { width: 1.65rem; height: 1.65rem; }
     body.nav-top .top-utility-user-wrap { margin-left: 0; flex-shrink: 0; }
 
@@ -153,7 +184,8 @@
     body.nav-top .top-chrome.top-utility-tight .top-chrome-mode-toggle { width: 2.15rem; padding: 0; }
     body.nav-top .top-chrome.top-utility-tight .top-utility-profile-btn { max-width: none; width: auto; padding: 0.2rem 0.45rem 0.2rem 0.22rem; gap: 0.25rem; }
 
-    body.nav-top .top-chrome.top-utility-compact .top-utility-scroll { gap: 0.35rem; justify-content: flex-end; }
+    body.nav-top .top-chrome.top-utility-compact .top-utility-scroll { gap: 0.35rem; justify-content: flex-start; }
+    body.nav-top .top-chrome.top-utility-compact .top-utility-presence { margin-right: auto; }
     body.nav-top .top-chrome.top-utility-compact .top-utility-action-btn .top-utility-btn-label,
     body.nav-top .top-chrome.top-utility-compact .top-utility-action-btn .top-utility-label-full,
     body.nav-top .top-chrome.top-utility-compact .top-utility-action-btn .top-utility-label-short,
@@ -192,7 +224,10 @@
     }
     @media only screen and (min-width: 768px) and (max-width: 1023px) {
         body.nav-top #top-chrome-mode-toggle,
-        body.nav-top .top-utility-presence { display: none !important; }
+        body.nav-top .top-utility-phone-overflow { display: none !important; }
+        body.nav-top .top-utility-scroll { justify-content: flex-start !important; }
+        body.nav-top .top-utility-presence { display: inline-flex !important; margin-right: auto; flex-shrink: 0; }
+        body.nav-top .staff-header-status-pill--utility { font-size: 0.72rem; padding: 0 0.55rem; }
         body.nav-top { --top-chrome-nav-height: 4.85rem; }
         body.nav-top .top-nav-scroll { overflow: visible !important; width: auto !important; flex: 1 1 auto; }
         body.nav-top .top-nav-inner { display: flex !important; flex-wrap: wrap !important; width: 100% !important; max-width: 100% !important; }
@@ -225,22 +260,46 @@
         body.nav-top #top-nav-mobile-toggle.top-nav-mobile-toggle { display: inline-flex !important; }
         body.nav-top #top-chrome-mode-toggle { display: none !important; }
         body.nav-top:not(.top-chrome-hidden) #top-chrome-visibility-toggle.top-chrome-visibility-toggle { display: none !important; }
-        body.nav-top .top-utility-bar { display: flex !important; padding: 0.4rem 0.5rem !important; gap: 0.35rem; }
+        body.nav-top .top-utility-bar { display: flex !important; align-items: center; padding: 0.38rem 0.45rem !important; gap: 0.25rem; }
         body.nav-top .top-utility-phone-overflow,
-        body.nav-top .top-utility-presence,
         body.nav-top .top-utility-brand-text { display: none !important; }
         body.nav-top .top-utility-more { display: block !important; }
-        body.nav-top .top-utility-scroll { overflow: visible !important; flex: 0 0 auto; }
-        body.nav-top .top-utility-brand-wrap { flex: 1 1 auto; min-width: 0; }
-        body.nav-top .workspace-switch-btn { padding: 0 0.45rem; height: 2rem; font-size: 0.75rem; gap: 0.25rem; }
+        body.nav-top .top-utility-brand-wrap { flex: 0 0 auto; min-width: 0; gap: 0.25rem; }
+        body.nav-top .top-utility-brand-logo { max-width: 2.1rem; height: 1.2rem; object-fit: contain; }
+        body.nav-top .top-utility-scroll { overflow: visible !important; flex: 1 1 auto; justify-content: flex-start !important; gap: 0.25rem; min-width: 0; }
+        body.nav-top .top-utility-presence { display: inline-flex !important; margin-right: auto; flex-shrink: 0; min-width: 0; }
+        body.nav-top .staff-header-status-pill--utility { height: 2rem; font-size: 0.7rem; padding: 0 0.45rem; gap: 0.25rem !important; max-width: 100%; }
+        body.nav-top .staff-header-status-pill--utility #staff-header-presence-label { display: inline !important; }
+        body.nav-top .staff-presence-menu { max-width: calc(100vw - 1rem); }
+        body.nav-top .workspace-switch-btn { padding: 0 0.4rem; height: 2rem; font-size: 0.75rem; gap: 0.22rem; }
         body.nav-top .workspace-switch-btn > span:not(.workspace-switch-dot) { display: none !important; }
         body.nav-top .top-utility-search-label,
         body.nav-top .top-utility-action-btn .d-lg-inline,
         body.nav-top .top-utility-profile-name { display: none !important; }
         body.nav-top .top-utility-action-btn,
-        body.nav-top .top-utility-search-btn { width: 2.15rem; min-width: 2.15rem; max-width: 2.15rem; padding: 0; justify-content: center; }
-        body.nav-top .top-utility-profile-btn { width: 2.15rem; max-width: 2.15rem; padding: 0; justify-content: center; }
+        body.nav-top .top-utility-search-btn { width: 2rem; min-width: 2rem; max-width: 2rem; height: 2rem; padding: 0; justify-content: center; }
+        body.nav-top .top-utility-profile-btn { width: 2rem; max-width: 2rem; height: 2rem; padding: 0; justify-content: center; }
         body.nav-top .top-utility-more-panel { position: fixed !important; top: 3.35rem !important; right: 0.5rem !important; left: auto !important; }
+    }
+    @media only screen and (max-width: 479px) {
+        body.nav-top .top-utility-bar { padding: 0.35rem 0.35rem !important; gap: 0.2rem; }
+        body.nav-top .top-utility-brand-wrap { gap: 0.2rem; }
+        body.nav-top #top-nav-mobile-toggle.top-nav-mobile-toggle { width: 1.85rem; height: 1.85rem; }
+        body.nav-top .top-utility-brand-logo { max-width: 1.55rem; height: 1.1rem; }
+        body.nav-top .workspace-switch-btn { height: 1.85rem; padding: 0 0.32rem; gap: 0.16rem; }
+        body.nav-top .top-utility-scroll { gap: 0.2rem; }
+        body.nav-top .staff-header-status-pill--utility { height: 1.85rem; font-size: 0.66rem; padding: 0 0.35rem; gap: 0.18rem !important; }
+        body.nav-top .staff-header-status-pill--utility .staff-presence-timer-sep { display: none !important; }
+        body.nav-top .staff-header-status-pill--utility::after { margin-inline-start: 0.1rem; }
+        body.nav-top .top-utility-action-btn,
+        body.nav-top .top-utility-search-btn,
+        body.nav-top .top-utility-profile-btn { width: 1.85rem; min-width: 1.85rem; max-width: 1.85rem; height: 1.85rem; }
+        body.nav-top .top-utility-profile-avatar { width: 1.45rem; height: 1.45rem; }
+    }
+    @media only screen and (max-width: 359px) {
+        body.nav-top .staff-header-status-pill--utility #staff-header-presence-label { display: none !important; }
+    }
+    @media only screen and (max-width: 767px) {
 
         body.nav-top .top-nav-bar { display: none !important; }
         body.nav-top.top-nav-mobile-open .top-nav-bar {
@@ -557,7 +616,21 @@
         }
         if (scroll && scroll.dataset.utilityFitObserved !== '1' && typeof MutationObserver === 'function') {
             scroll.dataset.utilityFitObserved = '1';
-            new MutationObserver(scheduleUtilityLabelFit).observe(scroll, {
+            new MutationObserver(function (mutations) {
+                var needsSync = false;
+                for (var i = 0; i < mutations.length; i++) {
+                    var target = mutations[i].target;
+                    var el = target && target.nodeType === 1 ? target : (target ? target.parentElement : null);
+                    if (el && el.closest && el.closest('.js-presence-live-timer, .js-presence-live-summary, [data-presence-breakdown]')) {
+                        continue;
+                    }
+                    needsSync = true;
+                    break;
+                }
+                if (needsSync) {
+                    scheduleUtilityLabelFit();
+                }
+            }).observe(scroll, {
                 subtree: true,
                 childList: true,
                 characterData: true,

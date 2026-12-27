@@ -45,21 +45,6 @@
             </a>
         </td>
         <td class="calls-mobile-break" aria-hidden="true"></td>
-        <td data-col="direction" data-label="{{ translate('Direction') }}">
-            @if($call->direction === 'INBOUND')
-                <span class="call-pill call-pill--in">
-                    <span class="material-icons">call_received</span>
-                    {{ translate('Inbound') }}<span class="calls-card-only"> {{ translate('Call') }}</span>
-                </span>
-            @elseif($call->direction === 'OUTBOUND')
-                <span class="call-pill call-pill--out">
-                    <span class="material-icons">call_made</span>
-                    {{ translate('Outbound') }}<span class="calls-card-only"> {{ translate('Call') }}</span>
-                </span>
-            @else
-                {{ $call->directionLabel() }}
-            @endif
-        </td>
         <td data-col="phone" data-label="{{ translate('Phone') }}">
             <span class="calls-card-only calls-card-avatar" aria-hidden="true"><span class="material-icons">person</span></span>
             <span class="calls-phone-text">{{ $call->customer_phone ?: '—' }}</span>
@@ -69,7 +54,37 @@
                 </button>
             @endif
         </td>
-        <td data-col="employee" data-label="{{ translate('Employee') }}" title="{{ $call->staff_name }}" @class(['calls-mobile-empty' => blank($call->staff_name)])>{{ $call->staff_name ?: '—' }}</td>
+        <td data-col="direction" data-label="{{ translate('Direction') }}">
+            @php $normalizedDirection = strtoupper(trim((string) $call->direction)); @endphp
+            @if($normalizedDirection === 'INBOUND')
+                <span class="call-pill call-pill--in">
+                    <span class="material-icons">call_received</span>
+                    {{ translate('Inbound') }}<span class="calls-card-only"> {{ translate('Call') }}</span>
+                </span>
+            @elseif($normalizedDirection === 'OUTBOUND')
+                <span class="call-pill call-pill--out">
+                    <span class="material-icons">call_made</span>
+                    {{ translate('Outbound') }}<span class="calls-card-only"> {{ translate('Call') }}</span>
+                </span>
+            @else
+                {{ $call->directionLabel() }}
+            @endif
+        </td>
+        <td data-col="employee" data-label="{{ translate('Employee') }}" title="{{ $call->staff_name }}" @class(['calls-mobile-empty' => blank($call->staff_name)])>
+            <div class="calls-employee-cell">
+                <span class="calls-employee-cell__name">{{ $call->staff_name ?: '—' }}</span>
+                @if($call->relationLoaded('panelAudit') && $call->panelAudit)
+                    @php
+                        $auditMeta = \Modules\AdminModule\Entities\SuperfoneCallPanelAudit::statusMeta($call->panelAudit->audit_status);
+                        $auditTone = in_array($auditMeta['tone'] ?? '', ['ok', 'bad', 'info'], true) ? $auditMeta['tone'] : 'warn';
+                    @endphp
+                    <span class="calls-audit-pill calls-audit-pill--{{ $auditTone }}"
+                          title="Panel presence: {{ $call->panelAudit->presence_during_call }}{{ $call->panelAudit->matched_surface ? ' · '.$call->panelAudit->matched_surface : '' }}">
+                        {{ $auditMeta['short'] }}
+                    </span>
+                @endif
+            </div>
+        </td>
         <td class="calls-result-cell" data-col="result" data-label="{{ translate('Result') }}">
             @php
                 $outcome = $call->outcome ?: 'unknown';
@@ -245,11 +260,9 @@
             @else
             @php
                 $hasLeadActions = $canWrapCall || $canRevertNotRelevant || $call->lead || $call->booking;
-                $hasPrimaryActions = $hasLeadActions || $needsCallback;
             @endphp
-            @if($hasPrimaryActions)
-            <div class="calls-actions-primary">
             @if($hasLeadActions)
+            <div class="calls-actions-primary">
             <div class="calls-actions-primary-row">
             @if($canWrapCall)
                 <button type="button"
@@ -279,21 +292,22 @@
                 </form>
             @endif
             </div>
+            </div>
             @endif
+            <div class="calls-actions-icons">
             @if($needsCallback)
                 <button type="button"
                         class="btn btn-outline-danger calls-contact-btn"
                         data-bs-toggle="modal"
                         data-bs-target="#call-contact-modal"
                         data-contact-action="{{ route('admin.calls.contact', $call) }}"
-                        data-contact-phone="{{ $call->customer_phone }}">
-                    <span class="calls-card-only material-icons" aria-hidden="true">check</span>
-                    {{ translate('Mark_contacted') }}
+                        data-contact-phone="{{ $call->customer_phone }}"
+                        title="{{ translate('Mark_contacted') }}"
+                        aria-label="{{ translate('Mark_contacted') }}">
+                    <span class="material-icons" aria-hidden="true">phone_callback</span>
+                    <span class="calls-card-only">{{ translate('Mark_contacted') }}</span>
                 </button>
             @endif
-            </div>
-            @endif
-            <div class="calls-actions-icons">
             <a href="{{ route('admin.calls.show', $call) }}"
                class="btn btn-outline-secondary calls-view-btn"
                data-turbo="false"

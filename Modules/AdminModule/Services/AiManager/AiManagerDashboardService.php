@@ -4,6 +4,7 @@ namespace Modules\AdminModule\Services\AiManager;
 
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
+use Modules\AdminModule\Entities\AiManagerFinding;
 use Modules\UserManagement\Entities\User;
 
 class AiManagerDashboardService
@@ -17,12 +18,15 @@ class AiManagerDashboardService
             return $this->empty();
         }
 
-        $open = DB::table('ai_manager_findings')->where(function ($q) {
-            $q->where('status', 'open')
-                ->orWhere(function ($snoozed) {
-                    $snoozed->where('status', 'snoozed')->where('snoozed_until', '<=', now());
-                });
-        });
+        $open = DB::table('ai_manager_findings')
+            ->whereNotIn('rule_key', AiManagerFinding::RETIRED_RULE_KEYS)
+            ->whereNotIn('entity_type', AiManagerFinding::RETIRED_ENTITY_TYPES)
+            ->where(function ($q) {
+                $q->where('status', 'open')
+                    ->orWhere(function ($snoozed) {
+                        $snoozed->where('status', 'snoozed')->where('snoozed_until', '<=', now());
+                    });
+            });
 
         $byRule = (clone $open)->select('rule_key', DB::raw('count(*) as total'))->groupBy('rule_key')->orderByDesc('total')->get();
         $bySeverity = (clone $open)->select('severity', DB::raw('count(*) as total'))->groupBy('severity')->pluck('total', 'severity');
