@@ -100,6 +100,8 @@
         .call-show-pill--other { background: #fef3c7; color: #92400e; }
         .call-show-pill--unknown { background: #f1f5f9; color: #475569; }
         .call-show-pill--wrapped { background: #dcfce7; color: #166534; }
+        .call-show-pill--status-warn { background: #fef3c7; color: #92400e; }
+        .call-show-pill--status-ok { background: #dcfce7; color: #166534; }
         .call-show-pill--not_relevant { background: #f1f5f9; color: #475569; }
         .call-show-pill--pending { background: #fef3c7; color: #92400e; }
         .call-show-pill--not_required { background: #f1f5f9; color: #64748b; font-weight: 600; }
@@ -450,6 +452,13 @@
                             {{ translate('Not_required') }}
                         @endif
                     </span>
+                    @php $headerCallStatusMeta = $wrapupStatus === 'wrapped' ? $call->wrapupCallStatusMeta() : null; @endphp
+                    @if($headerCallStatusMeta)
+                        <span class="call-show-pill call-show-pill--status-{{ $headerCallStatusMeta['tone'] }}">
+                            <span class="material-icons" aria-hidden="true">{{ $headerCallStatusMeta['icon'] }}</span>
+                            {{ $headerCallStatusMeta['label'] }}
+                        </span>
+                    @endif
                 </div>
 
                 <div class="call-show-header__actions">
@@ -691,6 +700,12 @@
                                 {{ translate('Not_required') }}
                             @endif
                         </span>
+                        @if(!empty($headerCallStatusMeta))
+                            <span class="call-show-pill call-show-pill--status-{{ $headerCallStatusMeta['tone'] }}">
+                                <span class="material-icons" aria-hidden="true">{{ $headerCallStatusMeta['icon'] }}</span>
+                                {{ $headerCallStatusMeta['label'] }}
+                            </span>
+                        @endif
                     </h3>
                     <div class="call-show-card__head-meta">
                         @if($isWrapped)
@@ -868,6 +883,7 @@
                                             $rowStripeClass = $loop->even ? 'call-hist-entry--even' : 'call-hist-entry--odd';
                                             $hasInlineMeta = (!empty($d['from']) && !empty($d['to']) && $d['from'] !== $d['to'])
                                                 || (!empty($d['from']) && empty($d['to']))
+                                                || !empty($d['call_status'])
                                                 || !empty($d['link_reason'])
                                                 || !empty($d['whatsapp_status'])
                                                 || !empty($d['wrapup_reset'])
@@ -889,6 +905,9 @@
                                                             <span>{{ $d['from'] }} → {{ $d['to'] }}</span>
                                                         @elseif(!empty($d['from']) && empty($d['to']))
                                                             <span>{{ translate('Previous') }}: {{ $d['from'] }}</span>
+                                                        @endif
+                                                        @if(!empty($d['call_status']))
+                                                            <span>Call status: {{ $d['call_status'] }}</span>
                                                         @endif
                                                         @if(!empty($d['link_reason']))
                                                             <span>{{ translate('Link_reason') }}: {{ ucfirst(str_replace('_', ' ', (string) $d['link_reason'])) }}</span>

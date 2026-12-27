@@ -272,7 +272,12 @@ class SuperfoneCallExcelExport
         }
 
         $wrapupFilter = (string) $request->input('wrapup', '');
-        if (in_array($wrapupFilter, ['pending', 'wrapped', 'not_relevant', 'not_required'], true)
+        if (str_starts_with($wrapupFilter, 'status:') && Schema::hasColumn('superfone_calls', 'wrapup_call_status')) {
+            $statusKey = substr($wrapupFilter, 7);
+            if (CallWrapupService::callStatusMeta($statusKey) !== null) {
+                $query->where('wrapup_call_status', $statusKey);
+            }
+        } elseif (in_array($wrapupFilter, ['pending', 'wrapped', 'not_relevant', 'not_required'], true)
             && Schema::hasColumn('superfone_calls', 'wrapup_completed_at')) {
             if ($wrapupFilter === 'pending') {
                 $query->whereNull('wrapup_completed_at');

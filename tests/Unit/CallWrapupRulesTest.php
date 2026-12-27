@@ -1028,4 +1028,323 @@ class CallWrapupRulesTest extends TestCase
         $waUser3 = \Illuminate\Support\Facades\DB::table($usersTable)->where('phone', '919876500002')->first();
         $this->assertSame('AI', $waUser3->handled_by);
     }
+
+    public function test_call_status_options_defaults_and_answered_duration_guardrail(): void
+    {
+        $unanswered = CallWrapupService::callStatusOptionsForFacts([
+            'direction' => 'OUTBOUND',
+            'outcome' => 'unanswered',
+            'disposition' => 'NOANSWER',
+            'duration_seconds' => 0,
+            'ringing_seconds' => 24,
+        ]);
+        $this->assertSame(CallWrapupService::CALL_STATUS_NO_ANSWER, $unanswered['default']);
+        $this->assertFalse($unanswered['locked_to_connected']);
+        $this->assertSame([
+            CallWrapupService::CALL_STATUS_NO_ANSWER,
+            CallWrapupService::CALL_STATUS_NOT_CONNECTED,
+            CallWrapupService::CALL_STATUS_SWITCHED_OFF,
+            CallWrapupService::CALL_STATUS_BUSY,
+        ], $unanswered['allowed_keys']);
+        $this->assertNotContains(CallWrapupService::CALL_STATUS_CONNECTED, $unanswered['allowed_keys']);
+        $this->assertSame('Superfone: NOANSWER · rang 24s', $unanswered['superfone_badge']);
+
+        $busy = CallWrapupService::callStatusOptionsForFacts([
+            'direction' => 'OUTBOUND',
+            'outcome' => 'unanswered',
+            'disposition' => 'USER_BUSY',
+            'duration_seconds' => 0,
+        ]);
+        $this->assertSame(CallWrapupService::CALL_STATUS_BUSY, $busy['default']);
+        $this->assertNotContains(CallWrapupService::CALL_STATUS_CONNECTED, $busy['allowed_keys']);
+
+        $chanUnavail = CallWrapupService::callStatusOptionsForFacts([
+            'direction' => 'OUTBOUND',
+            'outcome' => 'other',
+            'disposition' => 'CHANUNAVAIL',
+            'duration_seconds' => 0,
+        ]);
+        $this->assertSame(CallWrapupService::CALL_STATUS_NOT_CONNECTED, $chanUnavail['default']);
+        $this->assertNotContains(CallWrapupService::CALL_STATUS_CONNECTED, $chanUnavail['allowed_keys']);
+
+        $instantCancel = CallWrapupService::callStatusOptionsForFacts([
+            'direction' => 'OUTBOUND',
+            'outcome' => 'unanswered',
+            'disposition' => 'ORIGINATOR_CANCEL',
+            'duration_seconds' => 0,
+            'ringing_seconds' => 1,
+        ]);
+        $this->assertSame(CallWrapupService::CALL_STATUS_NOT_CONNECTED, $instantCancel['default']);
+
+        $inboundMissed = CallWrapupService::callStatusOptionsForFacts([
+            'direction' => 'INBOUND',
+            'outcome' => 'missed',
+            'disposition' => 'MISSED',
+            'duration_seconds' => 0,
+        ]);
+        $this->assertSame(CallWrapupService::CALL_STATUS_NO_ANSWER, $inboundMissed['default']);
+        $this->assertSame([
+            CallWrapupService::CALL_STATUS_NO_ANSWER,
+            CallWrapupService::CALL_STATUS_NOT_CONNECTED,
+        ], $inboundMissed['allowed_keys']);
+
+        $inboundUnallocated = CallWrapupService::callStatusOptionsForFacts([
+            'direction' => 'INBOUND',
+            'outcome' => 'other',
+            'disposition' => 'UNALLOCATED',
+            'duration_seconds' => 0,
+        ]);
+        $this->assertSame(CallWrapupService::CALL_STATUS_NOT_CONNECTED, $inboundUnallocated['default']);
+
+        $shortAnswered = CallWrapupService::callStatusOptionsForFacts([
+            'direction' => 'OUTBOUND',
+            'outcome' => 'answered',
+            'disposition' => 'ANSWER',
+            'duration_seconds' => 8,
+        ]);
+        $this->assertSame(CallWrapupService::CALL_STATUS_CONNECTED, $shortAnswered['default']);
+        $this->assertFalse($shortAnswered['locked_to_connected']);
+        $this->assertSame([
+            CallWrapupService::CALL_STATUS_CONNECTED,
+            CallWrapupService::CALL_STATUS_DISCONNECTED_EARLY,
+        ], $shortAnswered['allowed_keys']);
+
+        $longAnswered = CallWrapupService::callStatusOptionsForFacts([
+            'direction' => 'OUTBOUND',
+            'outcome' => 'answered',
+            'disposition' => 'ANSWER',
+            'duration_seconds' => 75,
+        ]);
+        $this->assertSame(CallWrapupService::CALL_STATUS_CONNECTED, $longAnswered['default']);
+        $this->assertTrue($longAnswered['locked_to_connected']);
+        $this->assertSame([CallWrapupService::CALL_STATUS_CONNECTED], $longAnswered['allowed_keys']);
+        $this->assertSame('Superfone: ANSWER · 1:15', $longAnswered['superfone_badge']);
+    }
+
+    public function test_build_remarks_for_call_status_keeps_notes_mandatory_without_synthesizing_blank(): void
+    {
+        $this->assertSame(
+            '',
+            CallWrapupService::buildRemarksForCallStatus(CallWrapupService::CALL_STATUS_NO_ANSWER, '   ')
+        );
+        $this->assertSame(
+            'Phone was switched off or out of reach.',
+            CallWrapupService::buildRemarksForCallStatus(
+                CallWrapupService::CALL_STATUS_SWITCHED_OFF,
+                '  Phone was switched off or out of reach.  '
+            )
+        );
+        $this->assertSame(
+            'Short',
+            CallWrapupService::buildRemarksForCallStatus(CallWrapupService::CALL_STATUS_CONNECTED, '  Short  ')
+        );
+    }
+
+    public function test_complete_saves_non_connected_call_status_and_blocks_long_answered_bypass(): void
+    {
+        \Illuminate\Support\Facades\Schema::dropIfExists('superfone_call_change_logs');
+        \Illuminate\Support\Facades\Schema::dropIfExists('superfone_calls');
+        \Illuminate\Support\Facades\Schema::dropIfExists('lead_followups');
+        \Illuminate\Support\Facades\Schema::dropIfExists('lead_type_histories');
+        \Illuminate\Support\Facades\Schema::dropIfExists('leads');
+        \Illuminate\Support\Facades\Schema::dropIfExists('providers');
+        \Illuminate\Support\Facades\Schema::dropIfExists('users');
+
+        \Illuminate\Support\Facades\Schema::create('users', function (\Illuminate\Database\Schema\Blueprint $table) {
+            $table->string('id')->primary();
+            $table->string('first_name')->nullable();
+            $table->string('last_name')->nullable();
+            $table->string('email')->nullable();
+            $table->string('phone')->nullable();
+            $table->string('user_type')->nullable();
+            $table->timestamps();
+            $table->softDeletes();
+        });
+
+        \Illuminate\Support\Facades\Schema::create('providers', function (\Illuminate\Database\Schema\Blueprint $table) {
+            $table->string('id')->primary();
+            $table->string('company_name')->nullable();
+            $table->string('company_phone')->nullable();
+            $table->string('contact_person_name')->nullable();
+            $table->string('contact_person_phone')->nullable();
+            $table->timestamps();
+            $table->softDeletes();
+        });
+
+        \Illuminate\Support\Facades\Schema::create('leads', function (\Illuminate\Database\Schema\Blueprint $table) {
+            $table->id();
+            $table->string('name')->nullable();
+            $table->string('phone_number', 32)->nullable();
+            $table->string('lead_type', 32)->default('provider');
+            $table->string('handled_by', 64)->nullable();
+            $table->dateTime('next_followup_at')->nullable();
+            $table->string('next_followup_reason')->nullable();
+            $table->dateTime('non_responsive_at')->nullable();
+            $table->timestamps();
+            $table->softDeletes();
+        });
+
+        \Illuminate\Support\Facades\Schema::create('lead_type_histories', function (\Illuminate\Database\Schema\Blueprint $table) {
+            $table->id();
+            $table->unsignedBigInteger('lead_id');
+            $table->string('type', 32);
+            $table->json('data')->nullable();
+            $table->string('created_by', 64)->nullable();
+            $table->timestamps();
+        });
+
+        \Illuminate\Support\Facades\Schema::create('lead_followups', function (\Illuminate\Database\Schema\Blueprint $table) {
+            $table->id();
+            $table->unsignedBigInteger('lead_id');
+            $table->string('urgency')->nullable();
+            $table->text('remarks')->nullable();
+            $table->timestamps();
+        });
+
+        \Illuminate\Support\Facades\Schema::create('superfone_calls', function (\Illuminate\Database\Schema\Blueprint $table) {
+            $table->id();
+            $table->string('customer_phone', 32)->nullable();
+            $table->string('customer_phone_digits', 20)->nullable();
+            $table->string('direction', 16)->nullable();
+            $table->string('disposition', 32)->nullable();
+            $table->string('outcome', 24)->nullable();
+            $table->integer('duration_seconds')->nullable();
+            $table->dateTime('started_at')->nullable();
+            $table->dateTime('ended_at')->nullable();
+            $table->string('employee_user_id', 64)->nullable();
+            $table->unsignedBigInteger('lead_id')->nullable();
+            $table->unsignedBigInteger('lead_followup_id')->nullable();
+            $table->string('booking_id', 64)->nullable();
+            $table->unsignedBigInteger('booking_followup_id')->nullable();
+            $table->string('provider_id', 64)->nullable();
+            $table->string('customer_user_id', 64)->nullable();
+            $table->string('called_party_type', 24)->nullable();
+            $table->boolean('manual_unmatched')->default(false);
+            $table->dateTime('wrapup_required_at')->nullable();
+            $table->dateTime('wrapup_completed_at')->nullable();
+            $table->string('wrapup_completed_by', 64)->nullable();
+            $table->text('wrapup_remarks')->nullable();
+            $table->string('wrapup_call_status', 32)->nullable();
+            $table->string('wrapup_skip_reason', 500)->nullable();
+            $table->string('wrapup_whatsapp_status', 24)->nullable();
+            $table->dateTime('wrapup_whatsapp_sent_at')->nullable();
+            $table->string('wrapup_whatsapp_message_id', 128)->nullable();
+            $table->text('wrapup_whatsapp_body')->nullable();
+            $table->string('wrapup_whatsapp_skip_reason', 500)->nullable();
+            $table->string('wrapup_whatsapp_error', 500)->nullable();
+            $table->text('summary_text')->nullable();
+            $table->timestamps();
+            $table->softDeletes();
+        });
+
+        \Illuminate\Support\Facades\Schema::create('superfone_call_change_logs', function (\Illuminate\Database\Schema\Blueprint $table) {
+            $table->id();
+            $table->unsignedBigInteger('superfone_call_id');
+            $table->string('action', 64);
+            $table->string('summary', 500);
+            $table->json('details')->nullable();
+            $table->string('changed_by', 64)->nullable();
+            $table->timestamps();
+        });
+
+        $actor = new \Modules\UserManagement\Entities\User;
+        $actor->id = 'emp-status-1';
+        $actor->first_name = 'Amina';
+        $actor->last_name = 'Khan';
+        $actor->user_type = 'admin-employee';
+
+        $lead = \Modules\LeadManagement\Entities\Lead::query()->create([
+            'name' => 'Kashmir Plumbers',
+            'phone_number' => '9876543210',
+            'lead_type' => \Modules\LeadManagement\Entities\Lead::TYPE_PROVIDER,
+            'handled_by' => 'emp-status-1',
+        ]);
+        $followup = \Modules\LeadManagement\Entities\LeadFollowup::query()->create([
+            'lead_id' => $lead->id,
+            'remarks' => "Superfone outbound call\nUnanswered · NOANSWER\nAgent: Amina",
+        ]);
+
+        // 1) Unanswered outbound call wrapped as Switched off with NO manual remarks -> succeeds & records auto remark.
+        $unansweredCall = SuperfoneCall::query()->create([
+            'customer_phone' => '9876543210',
+            'customer_phone_digits' => '9876543210',
+            'direction' => 'OUTBOUND',
+            'disposition' => 'NOANSWER',
+            'outcome' => 'unanswered',
+            'duration_seconds' => 0,
+            'started_at' => now()->subMinutes(5),
+            'ended_at' => now()->subMinutes(5),
+            'employee_user_id' => 'emp-status-1',
+            'lead_id' => $lead->id,
+            'lead_followup_id' => $followup->id,
+            'wrapup_required_at' => now()->subMinutes(5),
+        ]);
+
+        $service = app(CallWrapupService::class);
+
+        // 1a) Even for non-connected statuses, blank remarks MUST be rejected (notes are mandatory).
+        try {
+            $service->complete($unansweredCall, $actor, [
+                'wrapup_call_status' => CallWrapupService::CALL_STATUS_SWITCHED_OFF,
+                'remarks' => '',
+                'no_new_followup' => '1',
+            ]);
+            $this->fail('Expected blank remarks to be rejected.');
+        } catch (\InvalidArgumentException $e) {
+            $this->assertNotEmpty($e->getMessage());
+        }
+
+        // 1b) Unanswered outbound call wrapped as Switched off with autofilled remarks -> succeeds & persists.
+        $wrapped = $service->complete($unansweredCall, $actor, [
+            'wrapup_call_status' => CallWrapupService::CALL_STATUS_SWITCHED_OFF,
+            'remarks' => 'Phone was switched off or out of reach.',
+            'no_new_followup' => '1',
+        ]);
+
+        $this->assertSame(CallWrapupService::CALL_STATUS_SWITCHED_OFF, $wrapped->wrapup_call_status);
+        $this->assertSame('Switched off / Out of reach', $wrapped->wrapupCallStatusLabel());
+        $this->assertSame('Phone was switched off or out of reach.', $wrapped->wrapup_remarks);
+        $this->assertNotNull($wrapped->wrapup_completed_at);
+        $this->assertStringContainsString('Phone was switched off or out of reach.', (string) $followup->fresh()->remarks);
+
+        $log = \Illuminate\Support\Facades\DB::table('superfone_call_change_logs')
+            ->where('superfone_call_id', $wrapped->id)
+            ->first();
+        $this->assertNotNull($log);
+        $this->assertStringContainsString('Switched off / Out of reach', (string) $log->summary);
+
+        // 2) Long answered call (60s) CANNOT bypass remarks by selecting "not_connected".
+        $longCall = SuperfoneCall::query()->create([
+            'customer_phone' => '9876543210',
+            'customer_phone_digits' => '9876543210',
+            'direction' => 'OUTBOUND',
+            'disposition' => 'ANSWER',
+            'outcome' => 'answered',
+            'duration_seconds' => 60,
+            'started_at' => now()->subMinutes(3),
+            'ended_at' => now()->subMinutes(2),
+            'employee_user_id' => 'emp-status-1',
+            'lead_id' => $lead->id,
+            'wrapup_required_at' => now()->subMinutes(2),
+        ]);
+
+        try {
+            $service->complete($longCall, $actor, [
+                'wrapup_call_status' => CallWrapupService::CALL_STATUS_NOT_CONNECTED,
+                'remarks' => '',
+                'no_new_followup' => '1',
+            ]);
+            $this->fail('Expected long answered call with non-connected status to throw.');
+        } catch (\InvalidArgumentException $e) {
+            $this->assertStringContainsString('Spoke / Connected', $e->getMessage());
+        }
+
+        // 3) Connected status still enforces 12+ char human remarks.
+        $this->expectException(\InvalidArgumentException::class);
+        $service->complete($longCall, $actor, [
+            'wrapup_call_status' => CallWrapupService::CALL_STATUS_CONNECTED,
+            'remarks' => 'too short',
+            'no_new_followup' => '1',
+        ]);
+    }
 }

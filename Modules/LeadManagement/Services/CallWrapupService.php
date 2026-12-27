@@ -52,6 +52,20 @@ class CallWrapupService
         'Spam / telemarketing',
     ];
 
+    public const CALL_STATUS_CONNECTED = 'connected';
+
+    public const CALL_STATUS_NO_ANSWER = 'no_answer';
+
+    public const CALL_STATUS_NOT_CONNECTED = 'not_connected';
+
+    public const CALL_STATUS_SWITCHED_OFF = 'switched_off';
+
+    public const CALL_STATUS_BUSY = 'busy';
+
+    public const CALL_STATUS_DISCONNECTED_EARLY = 'disconnected_early';
+
+    public const CALL_STATUS_CONNECTED_LOCK_SECONDS = 25;
+
     /** @var list<string> */
     public const NOT_RELEVANT_REASONS = [
         'Wrong number',
@@ -61,6 +75,302 @@ class CallWrapupService
         'General enquiry (not a lead or booking)',
         'Other',
     ];
+
+    /**
+     * Structured call outcome statuses employees can choose inside Current call wrap-up.
+     *
+     * @return array<string, array{
+     *     key: string,
+     *     label: string,
+     *     short_label: string,
+     *     icon: string,
+     *     tone: string,
+     *     requires_remarks: bool,
+     *     default_remark: string,
+     *     default_followup_reason: string
+     * }>
+     */
+    public static function callStatusCatalog(): array
+    {
+        return [
+            self::CALL_STATUS_CONNECTED => [
+                'key' => self::CALL_STATUS_CONNECTED,
+                'label' => 'Spoke / Connected',
+                'short_label' => 'Spoke',
+                'icon' => 'phone_in_talk',
+                'tone' => 'ok',
+                'requires_remarks' => true,
+                'default_remark' => '',
+                'default_followup_reason' => '',
+            ],
+            self::CALL_STATUS_NO_ANSWER => [
+                'key' => self::CALL_STATUS_NO_ANSWER,
+                'label' => 'No answer (Ringing)',
+                'short_label' => 'No answer',
+                'icon' => 'phone_missed',
+                'tone' => 'warn',
+                'requires_remarks' => false,
+                'default_remark' => 'Call rang — customer did not answer.',
+                'default_followup_reason' => 'Retry call — customer did not answer',
+            ],
+            self::CALL_STATUS_NOT_CONNECTED => [
+                'key' => self::CALL_STATUS_NOT_CONNECTED,
+                'label' => 'Call not connected',
+                'short_label' => 'Not connected',
+                'icon' => 'phone_disabled',
+                'tone' => 'warn',
+                'requires_remarks' => false,
+                'default_remark' => 'Call did not connect (network or line issue).',
+                'default_followup_reason' => 'Retry call — previous call did not connect',
+            ],
+            self::CALL_STATUS_SWITCHED_OFF => [
+                'key' => self::CALL_STATUS_SWITCHED_OFF,
+                'label' => 'Switched off / Out of reach',
+                'short_label' => 'Switched off',
+                'icon' => 'phonelink_erase',
+                'tone' => 'warn',
+                'requires_remarks' => false,
+                'default_remark' => 'Phone was switched off or out of reach.',
+                'default_followup_reason' => 'Retry call — phone was switched off / out of reach',
+            ],
+            self::CALL_STATUS_BUSY => [
+                'key' => self::CALL_STATUS_BUSY,
+                'label' => 'Busy / Rejected',
+                'short_label' => 'Busy / Rejected',
+                'icon' => 'phone_paused',
+                'tone' => 'warn',
+                'requires_remarks' => false,
+                'default_remark' => 'Line was busy or caller rejected the call.',
+                'default_followup_reason' => 'Retry call — line was busy / caller rejected',
+            ],
+            self::CALL_STATUS_DISCONNECTED_EARLY => [
+                'key' => self::CALL_STATUS_DISCONNECTED_EARLY,
+                'label' => 'Disconnected early',
+                'short_label' => 'Disconnected',
+                'icon' => 'call_end',
+                'tone' => 'warn',
+                'requires_remarks' => false,
+                'default_remark' => 'Call connected briefly and disconnected before speaking.',
+                'default_followup_reason' => 'Call back — previous call disconnected early',
+            ],
+        ];
+    }
+
+    /**
+     * @return ?array{
+     *     key: string,
+     *     label: string,
+     *     short_label: string,
+     *     icon: string,
+     *     tone: string,
+     *     requires_remarks: bool,
+     *     default_remark: string,
+     *     default_followup_reason: string
+     * }
+     */
+    public static function callStatusMeta(?string $status): ?array
+    {
+        $key = strtolower(trim((string) $status));
+        if ($key === '') {
+            return null;
+        }
+
+        return self::callStatusCatalog()[$key] ?? null;
+    }
+
+    public static function isNonConnectedCallStatus(?string $status): bool
+    {
+        $meta = self::callStatusMeta($status);
+
+        return $meta !== null && $meta['key'] !== self::CALL_STATUS_CONNECTED;
+    }
+
+    public static function callStatusRequiresConnectedOnly(?string $outcome, ?int $durationSeconds): bool
+    {
+        return strtolower(trim((string) $outcome)) === 'answered'
+            && max(0, (int) $durationSeconds) >= self::CALL_STATUS_CONNECTED_LOCK_SECONDS;
+    }
+
+    /**
+     * Pure call-status option & default matrix driven strictly by Superfone's reported status
+     * (direction, outcome, disposition, duration_seconds, ringing_seconds).
+     *
+     * @param  array{
+     *     direction?: ?string,
+     *     outcome?: ?string,
+     *     disposition?: ?string,
+     *     duration_seconds?: ?int,
+     *     ringing_seconds?: ?int,
+     *     has_answered_at?: bool,
+     *     current_status?: ?string,
+     * }  $facts
+     * @return array{
+     *     options: list<array<string, mixed>>,
+     *     allowed_keys: list<string>,
+     *     default: string,
+     *     locked_to_connected: bool,
+     *     lock_reason: ?string,
+     *     superfone_badge: string,
+     * }
+     */
+    public static function callStatusOptionsForFacts(array $facts): array
+    {
+        $direction = strtoupper(trim((string) ($facts['direction'] ?? '')));
+        $outcome = strtolower(trim((string) ($facts['outcome'] ?? '')));
+        $disposition = strtoupper(trim((string) ($facts['disposition'] ?? '')));
+        $dispCompact = str_replace(['_', ' ', '-'], '', $disposition);
+        $duration = max(0, (int) ($facts['duration_seconds'] ?? 0));
+        $ringing = array_key_exists('ringing_seconds', $facts) && $facts['ringing_seconds'] !== null
+            ? max(0, (int) $facts['ringing_seconds'])
+            : null;
+        $hasAnsweredAt = ! empty($facts['has_answered_at']);
+        $current = strtolower(trim((string) ($facts['current_status'] ?? '')));
+
+        $isAnswered = $outcome === 'answered'
+            || in_array($disposition, ['ANSWER', 'IVR_ANSWERED', 'BACKUP_ANSWER', 'BACKUP_ENDED'], true)
+            || ($outcome === '' && ($hasAnsweredAt || $duration > 0));
+        $isInbound = $direction === 'INBOUND';
+
+        $locked = $isAnswered && $duration >= self::CALL_STATUS_CONNECTED_LOCK_SECONDS;
+        $durationLabel = sprintf('%d:%02d', intdiv($duration, 60), $duration % 60);
+        $lockReason = $locked
+            ? 'Superfone reported an answered call ('.$durationLabel.') — write what was discussed.'
+            : null;
+
+        $busyDispositions = ['BUSY', 'USER_BUSY', 'BACKUP_BUSY', 'REJECTED', 'CALL_REJECTED'];
+        $channelDispositions = [
+            'CHANUNAVAIL',
+            'CHANNELNOTAVAILABLE',
+            'CHANNELUNAVAILABLE',
+            'CHANNELUNAVAIL',
+            'UNALLOCATED',
+            'FAILED',
+            'CONGESTION',
+            'NETWORKOUTOFORDER',
+            'NORMALTEMPORARYFAILURE',
+            'UNALLOCATEDNUMBER',
+            'INVALIDNUMBERFORMAT',
+        ];
+        $cancelDispositions = ['CANCEL', 'BACKUP_CANCEL', 'ORIGINATOR_CANCEL', 'IVR_DROPPED'];
+
+        if ($isAnswered) {
+            if ($locked) {
+                $allowedKeys = [self::CALL_STATUS_CONNECTED];
+            } elseif ($duration === 0) {
+                $allowedKeys = [
+                    self::CALL_STATUS_CONNECTED,
+                    self::CALL_STATUS_DISCONNECTED_EARLY,
+                    self::CALL_STATUS_NOT_CONNECTED,
+                ];
+            } else {
+                $allowedKeys = [
+                    self::CALL_STATUS_CONNECTED,
+                    self::CALL_STATUS_DISCONNECTED_EARLY,
+                ];
+            }
+            $default = self::CALL_STATUS_CONNECTED;
+        } elseif ($isInbound) {
+            $allowedKeys = [
+                self::CALL_STATUS_NO_ANSWER,
+                self::CALL_STATUS_NOT_CONNECTED,
+            ];
+            if (in_array($dispCompact, $channelDispositions, true)
+                || $disposition === 'IVR_DROPPED'
+                || $outcome === 'other') {
+                $default = self::CALL_STATUS_NOT_CONNECTED;
+            } else {
+                $default = self::CALL_STATUS_NO_ANSWER;
+            }
+        } else {
+            // Outbound (or unknown direction) call that Superfone confirmed was NOT answered.
+            $allowedKeys = [
+                self::CALL_STATUS_NO_ANSWER,
+                self::CALL_STATUS_NOT_CONNECTED,
+                self::CALL_STATUS_SWITCHED_OFF,
+                self::CALL_STATUS_BUSY,
+            ];
+
+            if (in_array($disposition, $busyDispositions, true)) {
+                $default = self::CALL_STATUS_BUSY;
+            } elseif (str_contains($dispCompact, 'SWITCHEDOFF')
+                || str_contains($dispCompact, 'OUTOFREACH')
+                || str_contains($dispCompact, 'NOTREACHABLE')) {
+                $default = self::CALL_STATUS_SWITCHED_OFF;
+            } elseif (in_array($dispCompact, $channelDispositions, true) || $outcome === 'other') {
+                $default = self::CALL_STATUS_NOT_CONNECTED;
+            } elseif (in_array($disposition, $cancelDispositions, true) && $ringing !== null && $ringing <= 3) {
+                $default = self::CALL_STATUS_NOT_CONNECTED;
+            } else {
+                $default = self::CALL_STATUS_NO_ANSWER;
+            }
+        }
+
+        if ($current !== '' && in_array($current, $allowedKeys, true)) {
+            $default = $current;
+        }
+
+        $catalog = self::callStatusCatalog();
+        $options = [];
+        foreach ($allowedKeys as $key) {
+            if (! isset($catalog[$key])) {
+                continue;
+            }
+            $options[] = array_merge($catalog[$key], [
+                'disabled' => false,
+                'disabled_reason' => null,
+            ]);
+        }
+
+        $badgeParts = [];
+        if ($disposition !== '') {
+            $badgeParts[] = $disposition;
+        } elseif ($outcome !== '') {
+            $badgeParts[] = ucfirst($outcome);
+        }
+        if ($isAnswered && $duration > 0) {
+            $badgeParts[] = $durationLabel;
+        } elseif (! $isAnswered && $ringing !== null && $ringing > 0) {
+            $badgeParts[] = 'rang '.$ringing.'s';
+        }
+        $superfoneBadge = $badgeParts !== [] ? 'Superfone: '.implode(' · ', $badgeParts) : '';
+
+        return [
+            'options' => $options,
+            'allowed_keys' => $allowedKeys,
+            'default' => $default,
+            'locked_to_connected' => $locked,
+            'lock_reason' => $lockReason,
+            'superfone_badge' => $superfoneBadge,
+        ];
+    }
+
+    /**
+     * @return array{
+     *     options: list<array<string, mixed>>,
+     *     allowed_keys: list<string>,
+     *     default: string,
+     *     locked_to_connected: bool,
+     *     lock_reason: ?string,
+     *     superfone_badge: string,
+     * }
+     */
+    public function callStatusOptionsFor(SuperfoneCall $call): array
+    {
+        return self::callStatusOptionsForFacts([
+            'direction' => $call->direction,
+            'outcome' => $call->outcome,
+            'disposition' => $call->disposition,
+            'duration_seconds' => $call->duration_seconds,
+            'ringing_seconds' => $call->ringing_seconds,
+            'has_answered_at' => $call->answered_at !== null,
+            'current_status' => $call->wrapup_call_status ?? null,
+        ]);
+    }
+
+    public static function buildRemarksForCallStatus(?string $status, ?string $remarks): string
+    {
+        return trim((string) $remarks);
+    }
 
     /**
      * @param  list<string>  $disallowedCategories
@@ -805,10 +1115,7 @@ class CallWrapupService
         $needsClassification = false;
         $needsFollowup = false;
         if ($linked && $lead && $this->openLeads->isLeadOpen($lead)) {
-            $hasFutureFollowup = $lead->next_followup_at !== null
-                && $lead->next_followup_at->gt(now('Asia/Kolkata'))
-                && trim((string) $lead->next_followup_reason) !== '';
-            $needsFollowup = ! $hasFutureFollowup;
+            $needsFollowup = ! $this->leadHasValidFutureFollowup($lead);
         }
 
         $missing = [];
@@ -1094,6 +1401,9 @@ class CallWrapupService
                 $call->refresh();
                 $call->wrapup_skip_reason = $reason;
                 $call->wrapup_remarks = $reason;
+                if (Schema::hasColumn('superfone_calls', 'wrapup_call_status')) {
+                    $call->wrapup_call_status = null;
+                }
                 if ($whatsapp->columnsReady()) {
                     $call->wrapup_whatsapp_status = CallWrapupWhatsAppService::STATUS_NOT_APPLICABLE;
                 }
@@ -1141,7 +1451,29 @@ class CallWrapupService
                 throw new \InvalidArgumentException(translate('Link_this_call_before_finishing'));
             }
 
-            $remarks = trim((string) ($input['remarks'] ?? ''));
+            $statusUi = $this->callStatusOptionsFor($call);
+            $allowedStatuses = $statusUi['allowed_keys'];
+            $rawCallStatus = strtolower(trim((string) ($input['wrapup_call_status'] ?? '')));
+            if ($rawCallStatus !== '') {
+                if (self::callStatusMeta($rawCallStatus) === null) {
+                    throw new \InvalidArgumentException('Select a valid call status.');
+                }
+                if (! in_array($rawCallStatus, $allowedStatuses, true)) {
+                    if ($statusUi['locked_to_connected']) {
+                        throw new \InvalidArgumentException(
+                            'This was an answered call ('.$call->durationLabel().') — select Spoke / Connected and write what was discussed.'
+                        );
+                    }
+                    throw new \InvalidArgumentException(
+                        'Selected call status does not match Superfone\'s call status ('.$call->outcomeLabel().').'
+                    );
+                }
+                $callStatus = $rawCallStatus;
+            } else {
+                $callStatus = (string) ($statusUi['default'] ?? self::CALL_STATUS_CONNECTED);
+            }
+
+            $remarks = self::buildRemarksForCallStatus($callStatus, (string) ($input['remarks'] ?? ''));
             if ($remarks !== '') {
                 $this->saveHumanRemarks($call, $remarks);
                 $call->refresh()->load(['lead', 'booking', 'followup']);
@@ -1152,9 +1484,7 @@ class CallWrapupService
                 $submittedFollowupAt = trim((string) ($input['next_followup_at'] ?? ''));
                 $followupReason = trim((string) ($input['next_followup_reason'] ?? ''));
                 $formSentFollowupFields = array_key_exists('next_followup_at', $input) || array_key_exists('next_followup_reason', $input);
-                $leadHasValidFollowup = $call->lead->next_followup_at !== null
-                    && $call->lead->next_followup_at->gt(now('Asia/Kolkata'))
-                    && trim((string) $call->lead->next_followup_reason) !== '';
+                $leadHasValidFollowup = $this->leadHasValidFutureFollowup($call->lead);
 
                 if ($formSentFollowupFields || ! $leadHasValidFollowup) {
                     if ($submittedFollowupAt === '') {
@@ -1181,6 +1511,9 @@ class CallWrapupService
             $call->wrapup_completed_at = now();
             $call->wrapup_completed_by = (string) $user->id;
             $call->wrapup_skip_reason = null;
+            if (Schema::hasColumn('superfone_calls', 'wrapup_call_status')) {
+                $call->wrapup_call_status = $callStatus;
+            }
             if ($remarks !== '') {
                 $call->wrapup_remarks = $remarks;
             }
@@ -1201,12 +1534,19 @@ class CallWrapupService
             $completed->loadMissing(['lead', 'booking']);
             $linkedTo = $changeLog->linkLabel($completed->lead, $completed->booking);
             $waStatus = $this->lastWhatsAppStatus ?: $completed->wrapup_whatsapp_status;
+            $callStatusLabel = $completed->wrapupCallStatusLabel();
+            $summaryParts = array_filter([
+                translate('Call_wrapped'),
+                $callStatusLabel && self::isNonConnectedCallStatus($completed->wrapup_call_status) ? $callStatusLabel : null,
+                $linkedTo,
+            ]);
             $changeLog->record(
                 (int) $completed->id,
                 \Modules\LeadManagement\Entities\SuperfoneCallChangeLog::ACTION_WRAPPED,
-                $linkedTo ? translate('Call_wrapped').' · '.$linkedTo : translate('Call_wrapped'),
+                implode(' · ', $summaryParts),
                 [
                     'to' => $linkedTo,
+                    'call_status' => $callStatusLabel,
                     'remarks' => $completed->wrapup_remarks,
                     'whatsapp_status' => $waStatus && $waStatus !== CallWrapupWhatsAppService::STATUS_NOT_APPLICABLE ? $waStatus : null,
                 ],
@@ -1242,6 +1582,9 @@ class CallWrapupService
             $locked->wrapup_completed_by = null;
             $locked->wrapup_skip_reason = null;
             $locked->wrapup_remarks = null;
+            if (Schema::hasColumn('superfone_calls', 'wrapup_call_status')) {
+                $locked->wrapup_call_status = null;
+            }
             $locked->manual_unmatched = false;
             if (Schema::hasColumn('superfone_calls', 'wrapup_revert_reason')) {
                 $locked->wrapup_reverted_at = now();
@@ -1514,6 +1857,19 @@ class CallWrapupService
         }
 
         return $existing."\n\n".$human;
+    }
+
+    private function leadHasValidFutureFollowup(Lead $lead): bool
+    {
+        if ($lead->next_followup_at === null || trim((string) $lead->next_followup_reason) === '') {
+            return false;
+        }
+
+        $wallClock = $lead->next_followup_at->format('Y-m-d H:i:s');
+        $asIst = Carbon::createFromFormat('Y-m-d H:i:s', $wallClock, 'Asia/Kolkata');
+
+        return ($asIst !== false && $asIst->gt(now('Asia/Kolkata')))
+            || $lead->next_followup_at->gt(now());
     }
 
     private function saveNextFollowup(Lead $lead, string $when, string $reason): void

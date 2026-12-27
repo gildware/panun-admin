@@ -7,6 +7,8 @@
         $needsCallback = ! $showingDeleted && isset($awaitingCallbackIds[$call->id]) && $contactMark === null;
         $deleteLabel = $call->customer_phone ?: ($call->cdr_uuid ?: ('#'.$call->id));
         $wrapupStatus = $call->wrapupStatus();
+        $wrapupCallStatusMeta = $wrapupStatus === 'wrapped' ? $call->wrapupCallStatusMeta() : null;
+        $wrapupCallStatusIsNonConnected = $wrapupCallStatusMeta !== null && empty($wrapupCallStatusMeta['requires_remarks']);
         $currentUserId = auth()->id() ? (string) auth()->id() : '';
         $canWrapCall = ! $showingDeleted
             && $wrapupStatus === 'pending'
@@ -14,7 +16,10 @@
         $canRevertNotRelevant = ! $showingDeleted && $wrapupStatus === 'not_relevant';
         $wrapupTooltip = match ($wrapupStatus) {
             'not_relevant' => trim((string) ($call->wrapup_skip_reason ?: translate('Not_relevant'))),
-            'wrapped' => trim((string) ($call->wrapup_remarks ?: translate('Wrapped'))),
+            'wrapped' => trim(implode(' · ', array_filter([
+                $wrapupCallStatusMeta['label'] ?? null,
+                trim((string) ($call->wrapup_remarks ?: '')),
+            ]))) ?: translate('Wrapped'),
             'pending' => translate('This_call_is_not_finished_until_it_is_linked_and_updated'),
             default => translate('Wrap_up_not_required_for_this_call'),
         };
@@ -178,9 +183,17 @@
         </td>
         <td @class(['calls-mobile-empty' => $wrapupStatus === 'not_required']) data-col="wrapup" data-label="{{ translate('Wrap_up') }}">
             @if($wrapupStatus === 'wrapped')
-                <span class="call-pill call-pill--wrapup-wrapped" title="{{ $wrapupTooltip }}">
-                    <span class="material-icons" aria-hidden="true">check_circle</span>
-                    {{ translate('Wrapped') }}
+                <span class="calls-wrapup-pills">
+                    <span class="call-pill call-pill--wrapup-wrapped" title="{{ $wrapupTooltip }}">
+                        <span class="material-icons" aria-hidden="true">check_circle</span>
+                        {{ translate('Wrapped') }}
+                    </span>
+                    @if($wrapupCallStatusIsNonConnected)
+                        <span class="call-pill call-pill--wrapup-status-warn" title="{{ $wrapupTooltip }}">
+                            <span class="material-icons" aria-hidden="true">{{ $wrapupCallStatusMeta['icon'] }}</span>
+                            {{ $wrapupCallStatusMeta['short_label'] }}
+                        </span>
+                    @endif
                 </span>
             @elseif($wrapupStatus === 'not_relevant')
                 <span class="call-pill call-pill--wrapup-not-relevant" title="{{ $wrapupTooltip }}">

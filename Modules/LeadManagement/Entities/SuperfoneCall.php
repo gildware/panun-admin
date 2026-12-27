@@ -50,6 +50,7 @@ class SuperfoneCall extends Model
         'wrapup_completed_at',
         'wrapup_completed_by',
         'wrapup_remarks',
+        'wrapup_call_status',
         'wrapup_skip_reason',
         'wrapup_reverted_at',
         'wrapup_reverted_by',
@@ -162,6 +163,44 @@ class SuperfoneCall extends Model
         }
 
         return $this->wrapup_required_at !== null ? 'pending' : 'not_required';
+    }
+
+    /**
+     * @return ?array{
+     *     key: string,
+     *     label: string,
+     *     short_label: string,
+     *     icon: string,
+     *     tone: string,
+     *     requires_remarks: bool,
+     *     default_remark: string,
+     *     default_followup_reason: string
+     * }
+     */
+    public function wrapupCallStatusMeta(): ?array
+    {
+        return \Modules\LeadManagement\Services\CallWrapupService::callStatusMeta($this->wrapup_call_status);
+    }
+
+    public function wrapupCallStatusLabel(): ?string
+    {
+        $meta = $this->wrapupCallStatusMeta();
+
+        return $meta ? $meta['label'] : null;
+    }
+
+    public function wrapupCallStatusShortLabel(): ?string
+    {
+        $meta = $this->wrapupCallStatusMeta();
+
+        return $meta ? $meta['short_label'] : null;
+    }
+
+    public function wrapupCallStatusTone(): string
+    {
+        $meta = $this->wrapupCallStatusMeta();
+
+        return $meta ? $meta['tone'] : 'muted';
     }
 
     public function needsLeadLink(): bool

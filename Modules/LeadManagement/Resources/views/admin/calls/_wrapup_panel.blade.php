@@ -114,6 +114,9 @@
                             <div class="call-wrapup__history-pills">
                                 <span class="call-wrapup__pill">{{ $prevCall['direction'] }}</span>
                                 <span class="call-wrapup__pill {{ $prevCall['outcome_class'] }}">{{ $prevCall['outcome'] }}</span>
+                                @if(!empty($prevCall['wrapup_call_status_label']))
+                                    <span class="call-wrapup__pill is-status-{{ $prevCall['wrapup_call_status_tone'] ?? 'muted' }}">{{ $prevCall['wrapup_call_status_label'] }}</span>
+                                @endif
                             </div>
                             <div class="call-wrapup__history-fact-cell">
                                 <span>{{ translate('Duration') }}</span>
@@ -459,13 +462,20 @@
                     <span class="material-icons">edit_note</span>
                 </span>
                 <strong>{{ translate('Current_call') }}</strong>
-                @if($missing === [])
-                    <span class="call-wrapup__chip is-ok">{{ translate('This_call_is_ready_to_close') }}</span>
-                @elseif(in_array('remarks', $formMissing, true))
-                    <span class="call-wrapup__chip is-need">{{ translate('Remarks_required') }}</span>
-                @elseif(in_array('followup', $formMissing, true))
-                    <span class="call-wrapup__chip is-need">{{ translate('Followup_required') }}</span>
-                @endif
+                <span id="wrapup-current-status-chip"
+                      class="call-wrapup__chip {{ $missing === [] ? 'is-ok' : 'is-need' }}"
+                      data-label-ready="{{ translate('This_call_is_ready_to_close') }}"
+                      data-label-remarks="{{ translate('Remarks_required') }}"
+                      data-label-followup="{{ translate('Followup_required') }}"
+                      @if($missing !== [] && !in_array('remarks', $formMissing, true) && !in_array('followup', $formMissing, true)) hidden @endif>
+                    @if($missing === [])
+                        {{ translate('This_call_is_ready_to_close') }}
+                    @elseif(in_array('remarks', $formMissing, true))
+                        {{ translate('Remarks_required') }}
+                    @elseif(in_array('followup', $formMissing, true))
+                        {{ translate('Followup_required') }}
+                    @endif
+                </span>
             </div>
             <div class="call-wrapup__acc-right">
                 @if($needsRemarks)
@@ -474,6 +484,19 @@
             </div>
         </div>
         <div class="call-wrapup__acc-body">
+            @php
+                $callStatusUi = is_array($callStatusUi ?? null)
+                    ? $callStatusUi
+                    : app(\Modules\LeadManagement\Services\CallWrapupService::class)->callStatusOptionsFor($call);
+                $callStatusOptions = is_array($callStatusUi['options'] ?? null) ? $callStatusUi['options'] : [];
+                $defaultCallStatus = (string) old('wrapup_call_status', $callStatusUi['default'] ?? \Modules\LeadManagement\Services\CallWrapupService::CALL_STATUS_CONNECTED);
+                $activeCallStatusMeta = \Modules\LeadManagement\Services\CallWrapupService::callStatusMeta($defaultCallStatus)
+                    ?: \Modules\LeadManagement\Services\CallWrapupService::callStatusMeta(\Modules\LeadManagement\Services\CallWrapupService::CALL_STATUS_CONNECTED);
+                $activeRequiresRemarks = (bool) ($activeCallStatusMeta['requires_remarks'] ?? true);
+                $callStatusLocked = ! empty($callStatusUi['locked_to_connected']);
+                $callStatusLockReason = $callStatusUi['lock_reason'] ?? null;
+                $superfoneStatusBadge = (string) ($callStatusUi['superfone_badge'] ?? '');
+            @endphp
             <form id="wrapup-main-form"
                   method="post"
                   action="{{ route('admin.calls.wrap-up.store', $call) }}"
@@ -485,10 +508,60 @@
                   data-lead-open="{{ $leadIsOpen ? '1' : '0' }}">
                 @csrf
 
+                <div class="call-wrapup__status-box" id="wrapup-call-status-box">
+                    <input type="hidden" id="wrapup-call-status" name="wrapup_call_status" value="{{ $defaultCallStatus }}">
+                    <div class="call-wrapup__status-head">
+                        <span class="call-wrapup__status-label">Call status <span class="call-wrapup__req">*</span></span>
+                        @if($superfoneStatusBadge !== '')
+                            <span class="call-wrapup__status-lock-note" @if($callStatusLockReason) title="{{ $callStatusLockReason }}" @endif>
+                                <span class="material-icons" aria-hidden="true">{{ $callStatusLocked ? 'lock' : 'sensors' }}</span>
+                                {{ $superfoneStatusBadge }}
+                            </span>
+                        @endif
+                    </div>
+                    <div class="call-wrapup__status-pills" role="group" aria-label="Call status">
+                        @foreach($callStatusOptions as $stOpt)
+                            @php
+                                $stActive = $stOpt['key'] === $defaultCallStatus;
+                                $stDisabled = ! empty($stOpt['disabled']);
+                            @endphp
+                            <button type="button"
+                                    class="call-wrapup__status-btn is-{{ $stOpt['tone'] }}{{ $stActive ? ' is-active' : '' }}{{ $stDisabled ? ' is-disabled' : '' }}"
+                                    data-call-status="{{ $stOpt['key'] }}"
+                                    data-requires-remarks="{{ ! empty($stOpt['requires_remarks']) ? '1' : '0' }}"
+                                    data-default-remark="{{ $stOpt['default_remark'] }}"
+                                    data-default-followup="{{ $stOpt['default_followup_reason'] }}"
+                                    aria-pressed="{{ $stActive ? 'true' : 'false' }}"
+                                    @if($stDisabled) disabled title="{{ $stOpt['disabled_reason'] }}" @endif>
+                                <span class="material-icons" aria-hidden="true">{{ $stOpt['icon'] }}</span>
+                                <span>{{ $stOpt['label'] }}</span>
+                            </button>
+                        @endforeach
+                    </div>
+                </div>
+
+                @php
+                    $defaultStatusRemark = (string) ($activeCallStatusMeta['default_remark'] ?? '');
+                    $initialRemarksValue = old('remarks', $call->wrapup_remarks ?: $defaultStatusRemark);
+                    $initialRemarksAutofilled = old('remarks') === null && blank($call->wrapup_remarks) && $defaultStatusRemark !== '';
+                @endphp
                 <div class="call-wrapup__field">
-                    <label for="wrapup-remarks">{{ translate('What_happened_on_this_call') }} @if($needsRemarks)<span class="call-wrapup__req">*</span>@endif</label>
-                    <textarea id="wrapup-remarks" name="remarks" class="form-control" rows="3" maxlength="1000" placeholder="{{ translate('Write_what_happened_on_the_call') }}" @if($needsRemarks) required minlength="{{ \Modules\LeadManagement\Services\CallWrapupService::MIN_REMARKS }}" @endif>{{ old('remarks', $call->wrapup_remarks) }}</textarea>
-                    <p class="call-wrapup__hint">{{ translate('Call_wrapup_remarks_hint') }}</p>
+                    <label for="wrapup-remarks">
+                        <span id="wrapup-remarks-label-text">{{ translate('What_happened_on_this_call') }}</span>
+                        @if($needsRemarks)<span id="wrapup-remarks-req" class="call-wrapup__req">*</span>@endif
+                    </label>
+                    <textarea id="wrapup-remarks"
+                              name="remarks"
+                              class="form-control"
+                              rows="3"
+                              maxlength="1000"
+                              data-autofilled="{{ $initialRemarksAutofilled ? '1' : '0' }}"
+                              placeholder="{{ translate('Write_what_happened_on_the_call') }}"
+                              @if($needsRemarks) required minlength="{{ \Modules\LeadManagement\Services\CallWrapupService::MIN_REMARKS }}" @endif>{{ $initialRemarksValue }}</textarea>
+                    <p id="wrapup-remarks-hint"
+                       class="call-wrapup__hint"
+                       data-hint-connected="{{ translate('Call_wrapup_remarks_hint') }}"
+                       data-hint-autofill="Autofilled from selected call status — edit or add details if needed.">{{ $defaultStatusRemark !== '' ? 'Autofilled from selected call status — edit or add details if needed.' : translate('Call_wrapup_remarks_hint') }}</p>
                 </div>
 
                 @if($lead && $leadIsOpen)
@@ -516,6 +589,13 @@
                         </div>
 
                         <div class="call-wrapup__followup-fields" id="wrapup-followup-row">
+                            <div class="call-wrapup__followup-presets" role="group" aria-label="Quick follow-up schedule">
+                                <span class="call-wrapup__followup-presets-label">Quick retry:</span>
+                                <button type="button" class="call-wrapup__preset-btn" data-followup-preset="30m">+30 min</button>
+                                <button type="button" class="call-wrapup__preset-btn" data-followup-preset="1h">+1 hr</button>
+                                <button type="button" class="call-wrapup__preset-btn" data-followup-preset="3h">+3 hrs</button>
+                                <button type="button" class="call-wrapup__preset-btn" data-followup-preset="tomorrow_11">Tomorrow 11 AM</button>
+                            </div>
                             <div class="call-wrapup__field call-wrapup__field--datetime">
                                 <label for="wrapup-followup-at">{{ translate('Date_&_Time') }} <span class="call-wrapup__req">*</span></label>
                                 <input id="wrapup-followup-at" type="datetime-local" name="next_followup_at" class="form-control" value="{{ old('next_followup_at', '') }}" required>

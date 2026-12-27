@@ -191,6 +191,7 @@ class CallWrapupController extends Controller
         return view('leadmanagement::admin.calls.wrap-up-modal', [
             'call' => $call,
             'requirements' => $this->wrapup->requirements($call),
+            'callStatusUi' => $this->wrapup->callStatusOptionsFor($call),
             'notRelevantReasons' => CallWrapupService::NOT_RELEVANT_REASONS,
             'notRelevantGuard' => $this->wrapup->evaluateNotRelevant($call, $user),
             'whatsappContext' => $this->whatsapp->contextFor($call),
@@ -700,6 +701,8 @@ class CallWrapupController extends Controller
                 'direction' => $prev->directionLabel(),
                 'outcome' => $prev->outcomeLabel(),
                 'outcome_class' => $outcomeClass,
+                'wrapup_call_status_label' => $prev->wrapupCallStatusShortLabel(),
+                'wrapup_call_status_tone' => $prev->wrapupCallStatusTone(),
                 'duration' => $prev->durationLabel(),
                 'when_label' => $whenLabel,
                 'when' => $prev->formatIst('started_at'),

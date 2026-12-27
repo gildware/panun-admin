@@ -290,6 +290,8 @@
         .call-pill--wrapup-pending { background: #fff4e5; color: #b45309; }
         .call-pill--wrapup-wrapped { background: #e7f6ee; color: #0f7a3a; }
         .call-pill--wrapup-not-relevant { background: #f1f3f5; color: #4b5563; }
+        .call-pill--wrapup-status-warn { background: #fff4e5; color: #92400e; }
+        .calls-wrapup-pills { display: inline-flex; flex-direction: column; align-items: flex-start; gap: 0.16rem; vertical-align: middle; max-width: 100%; }
         .calls-result-pills { display: inline-flex; flex-direction: column; align-items: flex-start; gap: 0.15rem; vertical-align: middle; max-width: 100%; }
         .calls-list-table.table > tbody > tr.calls-row--needs-callback > * {
             --bs-table-bg: #fff6f6;
@@ -746,6 +748,11 @@
                         <option value="wrapped" @selected(request('wrapup') === 'wrapped')>{{ translate('Wrapped') }}</option>
                         <option value="not_relevant" @selected(request('wrapup') === 'not_relevant')>{{ translate('Not_relevant') }}</option>
                         <option value="not_required" @selected(request('wrapup') === 'not_required')>{{ translate('Not_required') }}</option>
+                        <optgroup label="Call status">
+                            @foreach(\Modules\LeadManagement\Services\CallWrapupService::callStatusCatalog() as $stKey => $stMeta)
+                                <option value="status:{{ $stKey }}" @selected(request('wrapup') === 'status:'.$stKey)>{{ $stMeta['label'] }}</option>
+                            @endforeach
+                        </optgroup>
                     </select>
                 </div>
                 <div class="calls-filter-field calls-filter-field--direction">

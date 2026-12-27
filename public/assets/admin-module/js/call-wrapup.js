@@ -81,13 +81,125 @@
         var mainForm = document.getElementById('wrapup-main-form');
         var saveBtn = document.getElementById('wrapup-save-btn');
         var submitNote = document.getElementById('wrapup-submit-note');
+        var callStatusBox = document.getElementById('wrapup-call-status-box');
+        var callStatusInput = document.getElementById('wrapup-call-status');
         var remarksEl = document.getElementById('wrapup-remarks');
+        var remarksLabelTextEl = document.getElementById('wrapup-remarks-label-text');
+        var remarksReqEl = document.getElementById('wrapup-remarks-req');
+        var remarksHintEl = document.getElementById('wrapup-remarks-hint');
         var remarksCount = document.getElementById('wrapup-remarks-count');
+        var currentStatusChip = document.getElementById('wrapup-current-status-chip');
         var followupAtEl = document.getElementById('wrapup-followup-at');
         var followupReasonEl = document.getElementById('wrapup-followup-reason');
         var noFollowupEl = document.getElementById('wrapup-no-followup');
         var followupRowEl = document.getElementById('wrapup-followup-row');
         var noFollowupHintEl = document.getElementById('wrapup-no-followup-hint');
+
+        function activeCallStatusBtn() {
+            if (!callStatusBox || !callStatusInput) return null;
+            var current = (callStatusInput.value || 'connected').trim();
+            return callStatusBox.querySelector('[data-call-status="' + current + '"]')
+                || callStatusBox.querySelector('[data-call-status].is-active')
+                || null;
+        }
+
+        function allStatusDefaultRemarks() {
+            if (!callStatusBox) return [];
+            var list = [];
+            callStatusBox.querySelectorAll('[data-call-status]').forEach(function (btn) {
+                var txt = (btn.getAttribute('data-default-remark') || '').trim();
+                if (txt && list.indexOf(txt) === -1) {
+                    list.push(txt);
+                }
+            });
+            return list;
+        }
+
+        function formatDateTimeLocal(dateObj) {
+            var pad = function (n) { return n < 10 ? '0' + n : String(n); };
+            return dateObj.getFullYear()
+                + '-' + pad(dateObj.getMonth() + 1)
+                + '-' + pad(dateObj.getDate())
+                + 'T' + pad(dateObj.getHours())
+                + ':' + pad(dateObj.getMinutes());
+        }
+
+        function applyCallStatusUi(statusKey, userTriggered) {
+            if (!callStatusBox || !callStatusInput) return;
+            var targetBtn = callStatusBox.querySelector('[data-call-status="' + statusKey + '"]');
+            if (!targetBtn || targetBtn.disabled) return;
+
+            callStatusInput.value = statusKey;
+            callStatusBox.querySelectorAll('[data-call-status]').forEach(function (btn) {
+                var active = btn === targetBtn;
+                btn.classList.toggle('is-active', active);
+                btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+            });
+
+            var defaultRemark = (targetBtn.getAttribute('data-default-remark') || '').trim();
+            var defaultFollowup = (targetBtn.getAttribute('data-default-followup') || '').trim();
+            var needsRemarksForm = mainForm && mainForm.getAttribute('data-needs-remarks') === '1';
+            var minRemarks = parseInt((mainForm && mainForm.getAttribute('data-min-remarks')) || '12', 10) || 12;
+            var presets = allStatusDefaultRemarks();
+
+            if (remarksReqEl) {
+                remarksReqEl.hidden = !needsRemarksForm;
+            }
+            if (remarksEl) {
+                if (needsRemarksForm) {
+                    remarksEl.required = true;
+                    remarksEl.setAttribute('minlength', String(minRemarks));
+                }
+
+                var currentVal = (remarksEl.value || '').trim();
+                var matchesPreset = presets.indexOf(currentVal) !== -1;
+                var matchedPrefix = '';
+                presets.forEach(function (p) {
+                    if (!matchedPrefix && currentVal.indexOf(p) === 0) {
+                        matchedPrefix = p;
+                    }
+                });
+
+                if (defaultRemark) {
+                    if (!userTriggered) {
+                        if (currentVal === '') {
+                            remarksEl.value = defaultRemark;
+                            remarksEl.dataset.autofilled = '1';
+                        }
+                    } else if (currentVal === '' || matchesPreset || remarksEl.dataset.autofilled === '1' || currentVal.length < minRemarks) {
+                        remarksEl.value = defaultRemark;
+                        remarksEl.dataset.autofilled = '1';
+                    } else if (matchedPrefix) {
+                        var suffix = currentVal.slice(matchedPrefix.length).trim();
+                        remarksEl.value = suffix ? (defaultRemark + ' ' + suffix) : defaultRemark;
+                        remarksEl.dataset.autofilled = suffix ? '0' : '1';
+                    } else {
+                        remarksEl.value = defaultRemark + ' — ' + currentVal;
+                        remarksEl.dataset.autofilled = '0';
+                    }
+                } else if (userTriggered && (matchesPreset || remarksEl.dataset.autofilled === '1')) {
+                    remarksEl.value = '';
+                    remarksEl.dataset.autofilled = '0';
+                }
+            }
+            if (remarksHintEl) {
+                if (defaultRemark) {
+                    remarksHintEl.textContent = remarksHintEl.getAttribute('data-hint-autofill')
+                        || 'Autofilled from selected call status — edit or add details if needed.';
+                } else {
+                    remarksHintEl.textContent = remarksHintEl.getAttribute('data-hint-connected') || '';
+                }
+            }
+
+            if (userTriggered && followupReasonEl && followupReasonEl.dataset.manualEdit !== '1') {
+                if (defaultFollowup && followupReasonEl.dataset.autofilled === '1') {
+                    followupReasonEl.value = defaultFollowup;
+                } else if (!defaultFollowup && followupReasonEl.dataset.autofilled === '1') {
+                    followupReasonEl.value = '';
+                    followupReasonEl.dataset.autofilled = '0';
+                }
+            }
+        }
 
         var waBox = document.getElementById('wrapup-wa-box');
         var waModeInput = document.getElementById('wrapup-wa-mode');
@@ -938,6 +1050,28 @@
             }
 
             var ready = missing.length === 0;
+            if (currentStatusChip) {
+                var remarksMissing = needsRemarks && humanLen < minRemarks;
+                var followupMissing = hasLead && leadOpen && !skipFollowup && missing.some(function (m) {
+                    return m.indexOf('follow-up') !== -1;
+                });
+                currentStatusChip.classList.remove('is-ok', 'is-need');
+                if (ready) {
+                    currentStatusChip.textContent = currentStatusChip.getAttribute('data-label-ready') || 'Ready to close';
+                    currentStatusChip.classList.add('is-ok');
+                    currentStatusChip.hidden = false;
+                } else if (remarksMissing) {
+                    currentStatusChip.textContent = currentStatusChip.getAttribute('data-label-remarks') || 'Remarks required';
+                    currentStatusChip.classList.add('is-need');
+                    currentStatusChip.hidden = false;
+                } else if (followupMissing) {
+                    currentStatusChip.textContent = currentStatusChip.getAttribute('data-label-followup') || 'Follow-up required';
+                    currentStatusChip.classList.add('is-need');
+                    currentStatusChip.hidden = false;
+                } else {
+                    currentStatusChip.hidden = true;
+                }
+            }
             saveBtn.disabled = !ready;
             if (submitNote) {
                 submitNote.classList.remove('is-ready-send', 'is-ready-skip');
@@ -968,8 +1102,67 @@
             return ready;
         }
 
+        if (callStatusBox && callStatusBox.dataset.statusBound !== '1') {
+            callStatusBox.dataset.statusBound = '1';
+            callStatusBox.querySelectorAll('[data-call-status]').forEach(function (btn) {
+                btn.addEventListener('click', function () {
+                    if (btn.disabled) return;
+                    applyCallStatusUi(btn.getAttribute('data-call-status') || 'connected', true);
+                    evaluateMain();
+                });
+            });
+            if (callStatusInput) {
+                applyCallStatusUi(callStatusInput.value || 'connected', false);
+            }
+        }
+
         if (mainForm && mainForm.dataset.validationBound !== '1') {
             mainForm.dataset.validationBound = '1';
+            if (remarksEl) {
+                remarksEl.addEventListener('input', function () {
+                    remarksEl.dataset.autofilled = '0';
+                });
+            }
+            if (followupReasonEl) {
+                followupReasonEl.addEventListener('input', function () {
+                    followupReasonEl.dataset.manualEdit = followupReasonEl.value.trim() !== '' ? '1' : '0';
+                    followupReasonEl.dataset.autofilled = '0';
+                });
+            }
+            mainForm.querySelectorAll('[data-followup-preset]').forEach(function (presetBtn) {
+                presetBtn.addEventListener('click', function () {
+                    var key = presetBtn.getAttribute('data-followup-preset') || '';
+                    var target = new Date();
+                    if (key === '30m') {
+                        target = new Date(target.getTime() + 30 * 60 * 1000);
+                    } else if (key === '1h') {
+                        target = new Date(target.getTime() + 60 * 60 * 1000);
+                    } else if (key === '3h') {
+                        target = new Date(target.getTime() + 3 * 60 * 60 * 1000);
+                    } else if (key === 'tomorrow_11') {
+                        target.setDate(target.getDate() + 1);
+                        target.setHours(11, 0, 0, 0);
+                    }
+                    if (noFollowupEl && noFollowupEl.checked) {
+                        noFollowupEl.checked = false;
+                    }
+                    if (followupAtEl) {
+                        followupAtEl.value = formatDateTimeLocal(target);
+                        syncCallbackTemplateInputs();
+                    }
+                    if (followupReasonEl && (!followupReasonEl.value.trim() || followupReasonEl.dataset.autofilled === '1')) {
+                        var activeBtn = activeCallStatusBtn();
+                        var fallbackTask = (activeBtn && activeBtn.getAttribute('data-default-followup')) || 'Follow up with customer';
+                        followupReasonEl.value = fallbackTask;
+                        followupReasonEl.dataset.autofilled = '1';
+                        followupReasonEl.dataset.manualEdit = '0';
+                    }
+                    mainForm.querySelectorAll('[data-followup-preset]').forEach(function (b) {
+                        b.classList.toggle('is-active', b === presetBtn);
+                    });
+                    evaluateMain();
+                });
+            });
             if (followupAtEl) {
                 followupAtEl.addEventListener('input', syncCallbackTemplateInputs);
                 followupAtEl.addEventListener('change', syncCallbackTemplateInputs);
@@ -1141,13 +1334,16 @@
             return Promise.resolve();
         }
 
+        var draftCallStatus = '';
         var draftRemarks = '';
         var draftFollowupReason = '';
         var draftWaMessage = '';
         if (preserveDraft) {
+            var csEl = document.getElementById('wrapup-call-status');
             var rEl = document.getElementById('wrapup-remarks');
             var frEl = document.getElementById('wrapup-followup-reason');
             var waEl = document.getElementById('wrapup-wa-message');
+            draftCallStatus = csEl ? csEl.value : '';
             draftRemarks = rEl ? rEl.value : '';
             draftFollowupReason = frEl ? frEl.value : '';
             draftWaMessage = waEl ? waEl.value : '';
@@ -1177,6 +1373,13 @@
             }
             bodyEl.innerHTML = freshBody.innerHTML;
             if (preserveDraft) {
+                if (draftCallStatus) {
+                    var nextCs = document.getElementById('wrapup-call-status');
+                    var nextCsBtn = document.querySelector('#wrapup-call-status-box [data-call-status="' + draftCallStatus + '"]');
+                    if (nextCs && nextCsBtn && !nextCsBtn.disabled) {
+                        nextCs.value = draftCallStatus;
+                    }
+                }
                 var nextRemarks = document.getElementById('wrapup-remarks');
                 if (nextRemarks && !nextRemarks.value && draftRemarks) {
                     nextRemarks.value = draftRemarks;
