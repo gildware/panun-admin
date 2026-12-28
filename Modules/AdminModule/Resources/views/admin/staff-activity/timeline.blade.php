@@ -318,6 +318,9 @@
                                         @endforeach
                                         <div class="sa-eng-bar-wrap">
                                             <div class="sa-eng-bar">
+                                                @foreach($renderBrackets as $brk)
+                                                    <div class="sa-shift-bar-hl" style="left:{{ $brk['left_pct'] }}%;width:{{ $brk['width_pct'] }}%" aria-hidden="true"></div>
+                                                @endforeach
                                                 @foreach($engagementSlots as $slot)
                                                     <div class="sa-eng-slot {{ $slot['css'] }}"
                                                          style="width:{{ $slot['width_pct'] }}%"
@@ -333,9 +336,6 @@
                                                          data-lead-url="">{{ $slot['short_text'] }}</div>
                                                 @endforeach
                                             </div>
-                                            @foreach($renderBrackets as $brk)
-                                                <div class="sa-shift-bar-hl" style="left:{{ $brk['left_pct'] }}%;width:{{ $brk['width_pct'] }}%" aria-hidden="true"></div>
-                                            @endforeach
                                         </div>
                                     </div>
                                 @endif

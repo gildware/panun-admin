@@ -585,7 +585,8 @@ class EmployeeDayTimelineService
 
             $sCarbon = Carbon::createFromTimestamp($sTs, $tz);
             $eCarbon = Carbon::createFromTimestamp($eTs, $tz);
-            $isFuture = $isToday && $sCarbon->gte($dayEnd);
+            // Compare whole seconds: $dayEnd keeps microseconds that $sTs has dropped.
+            $isFuture = $isToday && $sTs >= $dayEnd->timestamp;
 
             $inShift = EmployeeShiftService::isIntervalInShift($shift, $sCarbon, $eCarbon);
 
@@ -702,8 +703,12 @@ class EmployeeDayTimelineService
                     || $merged[$lastIdx]['period'] === null
                     || $seg['period'] === null))
             );
+            $crossesFutureBoundary = $lastIdx >= 0
+                && ($seg['status'] === 'future' || $merged[$lastIdx]['status'] === 'future')
+                && $merged[$lastIdx]['kind_label'] !== $seg['kind_label'];
             if ($sameCss
                 && $samePeriodOrBridged
+                && ! $crossesFutureBoundary
                 && ($merged[$lastIdx]['call']['target_label'] ?? null) === ($seg['call']['target_label'] ?? null)) {
                 $merged[$lastIdx]['end'] = $seg['end'];
                 $merged[$lastIdx]['duration'] += $seg['duration'];

@@ -112,10 +112,9 @@
 .sa-gantt-crosshair span{position:absolute;top:-18px;left:50%;transform:translateX(-50%);background:var(--sa-dark);color:#fff;font-size:9.5px;font-weight:700;padding:1px 5px;border-radius:4px;white-space:nowrap;font-variant-numeric:tabular-nums;line-height:1.3;box-shadow:0 2px 6px rgba(15,23,42,.18)}
 .sa-gantt-crosshair.is-near-left span{left:0;transform:none}
 .sa-gantt-crosshair.is-near-right span{left:auto;right:0;transform:none}
-.sa-gantt-now{position:absolute;top:26px;bottom:17px;width:2px;margin-left:-1px;background:#2563eb;box-shadow:0 0 0 1px rgba(255,255,255,.85);pointer-events:none;z-index:4}
+.sa-gantt-now{position:absolute;top:26px;bottom:17px;width:2px;margin-left:-1px;background:#2563eb;box-shadow:0 0 0 1px rgba(255,255,255,.85);pointer-events:none;z-index:6}
 .sa-gantt-now::before{content:"";position:absolute;top:-4px;left:50%;width:8px;height:8px;margin-left:-4px;border-radius:50%;background:#2563eb;box-shadow:0 0 0 2px #fff}
 .sa-gantt-now span{position:absolute;top:100%;left:50%;transform:translateX(-50%);background:#2563eb;color:#fff;font-size:9.5px;font-weight:700;padding:0 5px;border-radius:4px;white-space:nowrap;font-variant-numeric:tabular-nums;line-height:15px;box-shadow:0 0 0 2px #fff}
-.sa-gantt-now ~ .sa-track-head.is-sticky{background:#f8fafc}
 .sa-gantt-now.is-near-left span{left:0;transform:none}
 .sa-gantt-now.is-near-right span{left:auto;right:0;transform:none}
 .sa-track-legend .sa-sw.sa-sw-now{width:3px;background:#2563eb;border-radius:2px;margin:0 3px}
@@ -152,14 +151,14 @@
 .sa-track-legend span{display:inline-flex;align-items:center;gap:4px;white-space:nowrap}
 
 /* 2nd Track: Work Engagement (15-min slots) */
-.sa-sw-shift{background:rgba(67,70,110,.14);border:1.5px solid var(--sa-brand)}
+.sa-sw-shift{background:#c3c7d8}
 .sa-track-row-label{position:sticky;left:12px;width:var(--sa-vp-inner-w,100%);max-width:100%;display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--sa-muted);margin:9px 0 4px;z-index:2}
-.sa-eng-track-outer{position:relative;width:100%}
-.sa-eng-track-outer.has-shifts{padding-top:30px}
+.sa-eng-track-outer{position:relative;width:100%;margin-top:4px}
+.sa-eng-track-outer.has-shifts{padding-top:30px;margin-top:0}
 .sa-eng-bar-wrap{position:relative;width:100%}
 .sa-eng-bar{display:flex;height:20px;border-radius:6px;overflow:hidden;border:1px solid #cbd5e1;background:#e2e8f0;position:relative;z-index:1}
-.sa-shift-bar-hl{position:absolute;top:-1px;bottom:-1px;border:2px solid var(--sa-brand);border-radius:5px;box-shadow:0 0 0 1px rgba(255,255,255,.7) inset,0 1px 4px rgba(67,70,110,.18);pointer-events:none;z-index:3}
-.sa-eng-slot{height:100%;cursor:pointer;display:flex;align-items:center;justify-content:center;font-size:9.5px;font-weight:800;color:#fff;border-right:1px solid rgba(255,255,255,.3);transition:filter .12s;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.sa-shift-bar-hl{position:absolute;top:0;bottom:0;background:#c3c7d8;pointer-events:none;z-index:0}
+.sa-eng-slot{position:relative;z-index:1;height:100%;cursor:pointer;display:flex;align-items:center;justify-content:center;font-size:9.5px;font-weight:800;color:#fff;border-right:1px solid rgba(255,255,255,.3);transition:filter .12s;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .sa-eng-slot:last-child{border-right:none}
 .sa-eng-slot:hover,.sa-eng-slot.is-selected{filter:brightness(.88);outline:2px solid var(--sa-dark);outline-offset:-2px;z-index:2}
 .eng-productive{background:#059669}
@@ -167,7 +166,7 @@
 .eng-low{background:#fcd34d;color:#78350f}
 .eng-ghost{background:#dc2626;background-image:repeating-linear-gradient(-45deg,rgba(255,255,255,.22) 0 5px,transparent 5px 10px)}
 .eng-bg{background:#94a3b8}
-.eng-inactive{background:#e2e8f0;color:#94a3b8}
+.eng-inactive{background:transparent;color:#94a3b8}
 
 /* Detected Behavioral Patterns Banner */
 .sa-pattern-strip{background:#fff5f5;border:1px solid var(--sa-badb);border-left:4px solid var(--sa-bad);border-radius:10px;padding:11px 14px;margin-bottom:14px}

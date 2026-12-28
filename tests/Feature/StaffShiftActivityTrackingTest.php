@@ -729,6 +729,52 @@ class StaffShiftActivityTrackingTest extends TestCase
         Carbon::setTestNow();
     }
 
+    public function test_timeline_after_now_is_upcoming_when_clock_has_microseconds(): void
+    {
+        $t = fn (string $time) => EmployeeShiftService::toDbTime(Carbon::parse('2026-12-28 '.$time, EmployeeShiftService::TIMEZONE));
+        Carbon::setTestNow($t('14:55:00')->addMicroseconds(500000));
+        $day = Carbon::parse('2026-12-28', EmployeeShiftService::TIMEZONE);
+
+        foreach ([StaffPresenceService::STATUS_ONLINE, StaffPresenceService::STATUS_OFFLINE] as $status) {
+            $emp = $this->makeEmployee('Now Staff '.$status, 'admin-employee');
+            PeopleProfile::query()->create([
+                'user_id' => $emp->id,
+                'department' => 'Leads',
+                'shift_start_time' => '14:00',
+                'shift_end_time' => '18:00',
+                'require_panel_login' => true,
+                'week_off_override' => ['sun'],
+            ]);
+            StaffPresencePeriod::query()->create([
+                'user_id' => $emp->id,
+                'status' => $status,
+                'started_at' => $t('14:00:00'),
+                'ended_at' => null,
+                'shift_context' => StaffPresencePeriod::SHIFT_ON_SHIFT,
+            ]);
+
+            $timeline = app(EmployeeDayTimelineService::class)->build($emp, $day);
+            $nowTs = $timeline['axis']['now_ts'];
+            $segments = collect($timeline['segments']);
+
+            $before = $segments->first(fn ($s) => $s['end_ts'] === $nowTs);
+            $this->assertNotNull($before);
+            $this->assertSame($status === StaffPresenceService::STATUS_ONLINE ? 'seg-active' : 'seg-off-in', $before['css']);
+
+            $after = $segments->filter(fn ($s) => $s['end_ts'] > $nowTs);
+            $this->assertNotEmpty($after);
+            $this->assertSame($nowTs, $after->first()['start_ts']);
+            $this->assertSame($t('18:00:00')->timestamp, $after->first()['end_ts']);
+            $this->assertStringContainsString('Upcoming Shift', $after->first()['info_html']);
+            foreach ($after as $seg) {
+                $this->assertSame('seg-off-out', $seg['css']);
+                $this->assertFalse($seg['is_away_gap']);
+            }
+        }
+
+        Carbon::setTestNow();
+    }
+
     public function test_verified_direct_call_log_on_lead_removes_offline_gap(): void
     {
         $emp = $this->makeEmployee('Direct Call Staff', 'admin-employee');
