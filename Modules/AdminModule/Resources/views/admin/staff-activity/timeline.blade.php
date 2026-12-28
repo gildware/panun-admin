@@ -477,6 +477,13 @@
                 @php
                     $feedCollection = collect($timeline['feed']);
                     $feedTotalCount = $feedCollection->count();
+                    $logFeed = $feedCollection
+                        ->reverse()
+                        ->sortByDesc(fn ($it) => [
+                            (int) ($it['start_ts'] ?? $it['ts'] ?? 0),
+                            (int) ($it['end_ts'] ?? $it['start_ts'] ?? $it['ts'] ?? 0),
+                        ])
+                        ->values();
 
                     $formatQuickDur = static function (int $sec): string {
                         if ($sec <= 0) {
@@ -570,7 +577,7 @@
                                         @endforeach
                                     </select>
                                 @endif
-                                <button type="button" class="sa-btn-outline" id="sa-log-sort" data-order="asc" title="Toggle chronological order">Oldest first &uarr;</button>
+                                <button type="button" class="sa-btn-outline" id="sa-log-sort" data-order="desc" title="Toggle chronological order">Newest first &darr;</button>
                                 <button type="button" class="sa-btn-outline" id="sa-filter-reset" style="display:none">Reset</button>
                             </div>
                         @endif
@@ -634,7 +641,7 @@
                                 <div class="sa-log-head-right">Status</div>
                             </div>
                             <ul class="sa-log-list" id="sa-log-list">
-                                @foreach($timeline['feed'] as $item)
+                                @foreach($logFeed as $item)
                                     @php
                                         $isAnomalyRow = in_array('anomaly', $item['tags'] ?? [], true);
                                         $highlightKind = $item['highlight_kind'] ?? ($isAnomalyRow ? 'anomaly' : null);
@@ -671,7 +678,7 @@
                                         $hasRange = ! empty($item['has_range']) && ! empty($item['end_time']);
                                         $startTs = (int) ($item['start_ts'] ?? $item['ts'] ?? 0);
                                         $endTs = (int) ($item['end_ts'] ?? $startTs);
-                                        $subEvents = is_array($item['sub_events'] ?? null) ? $item['sub_events'] : [];
+                                        $subEvents = is_array($item['sub_events'] ?? null) ? array_reverse($item['sub_events']) : [];
                                         $hlClass = $highlightKind ? (' is-hl-'.$highlightKind) : '';
                                     @endphp
                                     <li class="sa-log-row sa-feed-row{{ $hlClass }}{{ $isAnomalyRow ? ' sa-event-row-alert' : '' }}"
@@ -988,9 +995,18 @@
             items.sort(function (a, b) {
                 var aStart = parseInt(a.getAttribute('data-start-ts') || a.getAttribute('data-ts') || '0', 10);
                 var bStart = parseInt(b.getAttribute('data-start-ts') || b.getAttribute('data-ts') || '0', 10);
-                return nextOrder === 'asc' ? (aStart - bStart) : (bStart - aStart);
+                var aEnd = parseInt(a.getAttribute('data-end-ts') || String(aStart), 10);
+                var bEnd = parseInt(b.getAttribute('data-end-ts') || String(bStart), 10);
+                var diff = (aStart - bStart) || (aEnd - bEnd);
+                return nextOrder === 'asc' ? diff : -diff;
             });
-            items.forEach(function (it) { logListEl.appendChild(it); });
+            items.forEach(function (it) {
+                var subList = it.querySelector('.sa-log-sublist');
+                if (subList) {
+                    Array.prototype.slice.call(subList.children).reverse().forEach(function (sub) { subList.appendChild(sub); });
+                }
+                logListEl.appendChild(it);
+            });
         });
     }
 
