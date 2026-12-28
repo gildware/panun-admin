@@ -1247,6 +1247,8 @@
                 $waSearchableTabs = ['chats', 'human_support', 'leads', 'bookings', 'users', 'quick_replies', 'chat_config'];
                 $waShowSearch = in_array($tab ?? '', $waSearchableTabs, true);
                 $waFacetCount = 0;
+                $waPendingBookingsCount = \App\Support\AdminMenuCounts::pendingSocialBookings($waCh);
+                $waPendingProviderLeadsCount = \App\Support\AdminMenuCounts::pendingSocialProviderLeads($waCh);
                 if (in_array($tab ?? '', ['chats', 'human_support'], true)) {
                     $_hf = $handlerFilters ?? [];
                     $_st = $chatStatusIdsFilter ?? [];
@@ -1286,12 +1288,18 @@
                                 <a class="nav-link {{ ($tab ?? '') === 'leads' ? 'active' : '' }}"
                                    href="{{ route('admin.whatsapp.conversations.index', array_merge(['channel' => $waCh, 'tab' => 'leads'], $waFsQuery)) }}">
                                     {{ translate('Provider Leads') }}
+                                    @if($waPendingProviderLeadsCount > 0)
+                                        <span class="badge-count ms-1 align-middle">{{ $waPendingProviderLeadsCount }}</span>
+                                    @endif
                                 </a>
                             </li>
                             <li class="nav-item">
                                 <a class="nav-link {{ ($tab ?? '') === 'bookings' ? 'active' : '' }}"
                                    href="{{ route('admin.whatsapp.conversations.index', array_merge(['channel' => $waCh, 'tab' => 'bookings'], $waFsQuery)) }}">
                                     {{ translate('Bookings') }}
+                                    @if($waPendingBookingsCount > 0)
+                                        <span class="badge-count ms-1 align-middle">{{ $waPendingBookingsCount }}</span>
+                                    @endif
                                 </a>
                             </li>
                             <li class="nav-item">
@@ -6101,51 +6109,112 @@
 
             {{-- Tab: Provider Leads --}}
             <?php if (($tab ?? '') === 'leads'): ?>
+                @php
+                    $waProviderCanAddLead = auth()->user()->can('lead_add');
+                    $waProviderCanViewLead = auth()->user()->can('lead_view');
+                    $waProviderShowLead = $waProviderCanViewLead || $waProviderCanAddLead;
+                    $waProviderChannel = request()->route('channel') ?? 'whatsapp';
+                @endphp
                 <div class="card">
                     <?php if (!empty($leadsError ?? null)) { ?>
                         <div class="alert alert-warning m-3 mb-0">{{ translate('Could not load provider leads') }}: {{ $leadsError }}</div>
                     <?php } ?>
-                    <div class="table-responsive">
-                        <table class="table align-middle table-borderless text-nowrap">
+                    @include('whatsappmodule::admin.conversations.partials._request-table-styles')
+                    <div class="table-responsive overflow-auto">
+                        <table class="table table-sm align-middle table-borderless text-nowrap wa-bookings-table">
                             <thead class="border-bottom">
                             <tr>
+                                <th>{{ translate('Date') }}</th>
                                 <th>{{ translate('Lead ID') }}</th>
                                 <th>{{ translate('Phone') }}</th>
                                 <th>{{ translate('Name') }}</th>
                                 <th>{{ translate('Service') }}</th>
                                 <th>{{ translate('Status') }}</th>
-                                <th>{{ translate('Created') }}</th>
-                                @can('lead_add')
-                                    <th class="text-end">{{ translate('Action') }}</th>
-                                @endcan
+                                @if($waProviderShowLead)
+                                    <th>{{ translate('Lead') }}</th>
+                                @endif
+                                <th class="text-end">{{ translate('Action') }}</th>
                             </tr>
                             </thead>
                             <tbody>
                             <?php if (($leads ?? collect())->isNotEmpty()) { ?>
                                 @foreach($leads as $lead)
-                                <?php $waLeadRowId = 'wa-s-l-' . md5((string) ($lead->lead_id ?? $lead->id ?? '')); ?>
+                                @php
+                                    $waLeadRowId = 'wa-s-l-' . md5((string) ($lead->lead_id ?? $lead->id ?? ''));
+                                    $waProviderPhone = $displayPhone($lead->phone ?? null);
+                                    $waProviderStatus = \Modules\WhatsAppModule\Entities\ProviderLead::staffStatusMeta($lead->status ?? null);
+                                    $waProviderIsOpen = !empty($lead->lead_id) && $lead->isAwaitingStaff();
+                                    $waProviderOpenLeadId = ($openProviderLeadIds ?? [])[(string) $lead->lead_id] ?? null;
+                                @endphp
                                 <tr id="{{ $waLeadRowId }}">
+                                    <td>{{ $lead->created_at ? strtoupper($lead->created_at->format('d M Y')).' '.$lead->created_at->format('h:i a') : '—' }}</td>
                                     <td>{{ $lead->lead_id ?? $lead->id ?? '—' }}</td>
-                                    <td>{{ $displayPhone($lead->phone ?? null) }}</td>
-                                    <td>{{ $lead->name ?? '—' }}</td>
-                                    <td>{{ $lead->service ?? '—' }}</td>
-                                    <td>{{ $lead->status ?? '—' }}</td>
-                                    <td>{{ $lead->created_at?->format('M j, H:i') ?? '—' }}</td>
-                                    @can('lead_add')
-                                        <td class="text-end text-wrap">
-                                            @if(!empty($lead->lead_id))
-                                                <a href="{{ route('admin.lead.create-from-whatsapp-provider', ['lead_id' => $lead->lead_id]) }}"
-                                                   class="btn btn-sm btn--primary">{{ translate('WhatsApp_prefill_provider_lead') }}</a>
+                                    <td>
+                                        <span class="wa-request-phone">
+                                            {{ $waProviderPhone }}
+                                            @if($waProviderPhone !== '—')
+                                                @include('adminmodule::partials._copy-phone-btn', ['phone' => $waProviderPhone])
+                                            @endif
+                                        </span>
+                                    </td>
+                                    <td class="wa-bookings-truncate" title="{{ $lead->name ?? '' }}">{{ $lead->name ?? '—' }}</td>
+                                    <td class="wa-bookings-truncate" title="{{ $lead->service ?? '' }}">{{ $lead->service ?? '—' }}</td>
+                                    <td class="text-wrap" style="max-width: 14rem;">
+                                        <span class="wa-booking-status wa-booking-status--{{ $waProviderStatus['tone'] }}">{{ $waProviderStatus['label'] }}</span>
+                                        @if(($lead->status ?? '') === \Modules\WhatsAppModule\Entities\ProviderLead::STATUS_CANCELLED && !empty($lead->cancellation_reason))
+                                            <div class="small text-muted">{{ \Illuminate\Support\Str::limit((string) $lead->cancellation_reason, 200) }}</div>
+                                        @endif
+                                    </td>
+                                    @if($waProviderShowLead)
+                                        <td>
+                                            @if($waProviderIsOpen && $waProviderOpenLeadId)
+                                                @if($waProviderCanViewLead && $waProviderCanAddLead)
+                                                    <form method="post" class="d-inline-flex m-0"
+                                                          action="{{ route('admin.whatsapp.conversations.provider-leads.link-lead', ['channel' => $waProviderChannel]) }}"
+                                                          data-turbo="false">
+                                                        @csrf
+                                                        <input type="hidden" name="lead_id" value="{{ $lead->lead_id }}">
+                                                        <button type="submit" class="btn btn-sm btn--secondary">{{ translate('Open_lead') }} #{{ $waProviderOpenLeadId }}</button>
+                                                    </form>
+                                                @elseif($waProviderCanViewLead)
+                                                    <a href="{{ route('admin.lead.show', $waProviderOpenLeadId) }}"
+                                                       class="btn btn-sm btn--secondary">{{ translate('Open_lead') }} #{{ $waProviderOpenLeadId }}</a>
+                                                @else
+                                                    <span class="text-muted">#{{ $waProviderOpenLeadId }}</span>
+                                                @endif
+                                            @elseif($waProviderIsOpen && $waProviderCanAddLead)
+                                                <a href="{{ route('admin.lead.create-from-whatsapp-provider', ['lead_id' => $lead->lead_id, 'channel' => $waProviderChannel]) }}" data-wa-create-lead data-turbo="false"
+                                                   class="btn btn-sm btn-outline-primary">{{ translate('Create_Lead') }}</a>
+                                            @elseif(!$waProviderIsOpen && $waProviderCanViewLead && !empty($lead->crm_lead_id))
+                                                <a href="{{ route('admin.lead.show', $lead->crm_lead_id) }}"
+                                                   class="btn btn-sm btn--secondary">{{ translate('Open_lead') }} #{{ $lead->crm_lead_id }}</a>
                                             @else
                                                 <span class="text-muted">—</span>
                                             @endif
                                         </td>
-                                    @endcan
+                                    @endif
+                                    <td class="text-end text-wrap">
+                                        <div class="d-inline-flex flex-nowrap align-items-center gap-1 justify-content-end text-nowrap">
+                                            @if($waProviderIsOpen && $waProviderCanAddLead)
+                                                <button type="button"
+                                                        class="btn btn-sm btn-outline-danger wa-open-cancel-wa-booking"
+                                                        data-lead-id="{{ $lead->lead_id }}"
+                                                        data-bs-toggle="modal"
+                                                        data-bs-target="#waCancelWhatsappProviderLeadModal">
+                                                    {{ translate('WhatsApp_cancel_whatsapp_booking') }}
+                                                </button>
+                                            @endif
+                                            @if(!empty($lead->phone))
+                                                <a href="{{ route('admin.whatsapp.conversations.index', ['channel' => $waProviderChannel, 'tab' => 'chats', 'phone' => $lead->phone]) }}"
+                                                   class="btn btn-sm btn-outline-secondary wa-booking-view-chat">{{ translate('View chat') }}</a>
+                                            @endif
+                                        </div>
+                                    </td>
                                 </tr>
                                 @endforeach
                             <?php } else { ?>
                                 <tr>
-                                    <td colspan="{{ auth()->user()->can('lead_add') ? 7 : 6 }}" class="text-center py-5 text-muted">{{ translate('No provider leads') }}</td>
+                                    <td colspan="{{ 7 + (int) $waProviderShowLead }}" class="text-center py-5 text-muted">{{ translate('No provider leads') }}</td>
                                 </tr>
                             <?php } ?>
                             </tbody>
@@ -6155,73 +6224,197 @@
                         <div class="card-footer border-0">{{ $leads->links() }}</div>
                     <?php } ?>
                 </div>
+
+                @can('lead_add')
+                    @include('whatsappmodule::admin.conversations.partials._create-lead-modal')
+                    <div class="modal fade" id="waCancelWhatsappProviderLeadModal" tabindex="-1" aria-labelledby="waCancelWhatsappProviderLeadModalLabel" aria-hidden="true">
+                        <div class="modal-dialog">
+                            <div class="modal-content">
+                                <form method="post" action="{{ route('admin.whatsapp.conversations.provider-leads.cancel', ['channel' => $waProviderChannel]) }}" id="waCancelWhatsappProviderLeadForm">
+                                    @csrf
+                                    <input type="hidden" name="lead_id" id="waCancelWhatsappProviderLeadId" value="">
+                                    <div class="modal-header">
+                                        <h5 class="modal-title" id="waCancelWhatsappProviderLeadModalLabel">{{ translate('WhatsApp_cancel_provider_lead_modal_title') }}</h5>
+                                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ translate('close') }}"></button>
+                                    </div>
+                                    <div class="modal-body">
+                                        <p class="text-muted small mb-3">{{ translate('WhatsApp_cancel_provider_lead_modal_body') }}</p>
+                                        <label class="form-label" for="waCancelWhatsappProviderLeadReason">{{ translate('WhatsApp_cancellation_reason') }}</label>
+                                        <textarea class="form-control"
+                                                  id="waCancelWhatsappProviderLeadReason"
+                                                  name="cancellation_reason"
+                                                  rows="4"
+                                                  required
+                                                  minlength="3"
+                                                  maxlength="2000"
+                                                  placeholder="{{ translate('WhatsApp_cancellation_reason_placeholder') }}"></textarea>
+                                    </div>
+                                    <div class="modal-footer">
+                                        <button type="button" class="btn btn--secondary" data-bs-dismiss="modal">{{ translate('Cancel') }}</button>
+                                        <button type="submit" class="btn btn-danger">{{ translate('WhatsApp_confirm_cancel_booking') }}</button>
+                                    </div>
+                                </form>
+                            </div>
+                        </div>
+                    </div>
+                    @push('script')
+                    <script>
+                    (function () {
+                        var modalEl = document.getElementById('waCancelWhatsappProviderLeadModal');
+                        if (!modalEl) return;
+                        var form = document.getElementById('waCancelWhatsappProviderLeadForm');
+                        var idInput = document.getElementById('waCancelWhatsappProviderLeadId');
+                        modalEl.addEventListener('show.bs.modal', function (ev) {
+                            var btn = ev.relatedTarget;
+                            if (btn && btn.getAttribute('data-lead-id') && idInput) {
+                                idInput.value = btn.getAttribute('data-lead-id');
+                            }
+                        });
+                        modalEl.addEventListener('hidden.bs.modal', function () {
+                            if (form) form.reset();
+                            if (idInput) idInput.value = '';
+                        });
+                    })();
+                    </script>
+                    @endpush
+                @endcan
             <?php endif; ?>
 
             {{-- Tab: Bookings --}}
             <?php if (($tab ?? '') === 'bookings'): ?>
+                @can('lead_add')
+                    @include('whatsappmodule::admin.conversations.partials._create-lead-modal')
+                @endcan
+                @php
+                    $waBookingCanView = auth()->user()->can('booking_view');
+                    $waBookingCanAddLead = auth()->user()->can('lead_add');
+                    $waBookingCanViewLead = auth()->user()->can('lead_view');
+                    $waBookingChannel = request()->route('channel') ?? 'whatsapp';
+                    $waBookingShowLead = $waBookingCanViewLead || $waBookingCanAddLead;
+                    $waBookingCanCancel = $waBookingCanView && auth()->user()->can('booking_add');
+                @endphp
                 <div class="card">
                     <?php if (!empty($bookingsError ?? null)) { ?>
                         <div class="alert alert-warning m-3 mb-0">{{ translate('Could not load bookings') }}: {{ $bookingsError }}</div>
                     <?php } ?>
+                    @include('whatsappmodule::admin.conversations.partials._request-table-styles')
                     <div class="table-responsive overflow-auto">
-                        <table class="table align-middle table-borderless text-nowrap" style="min-width: 1200px;">
+                        <table class="table table-sm align-middle table-borderless text-nowrap wa-bookings-table">
                             <thead class="border-bottom">
                             <tr>
+                                <th>{{ translate('Date') }}</th>
                                 <th>{{ translate('Booking ID') }}</th>
                                 <th>{{ translate('Phone') }}</th>
                                 <th>{{ translate('Name') }}</th>
                                 <th>{{ translate('Service') }}</th>
                                 <th>{{ translate('Status') }}</th>
-                                <th>{{ translate('Created') }}</th>
-                                @can('booking_view')
-                                    <th class="text-end">{{ translate('Action') }}</th>
-                                @endcan
+                                @if($waBookingShowLead)
+                                    <th>{{ translate('Lead') }}</th>
+                                @endif
+                                @if($waBookingCanView)
+                                    <th>{{ translate('Booking') }}</th>
+                                @endif
+                                <th class="text-end">{{ translate('Action') }}</th>
                             </tr>
                             </thead>
                             <tbody>
                             <?php if (($bookings ?? collect())->isNotEmpty()) { ?>
                                 @foreach($bookings as $booking)
                                 <tr id="wa-s-b-{{ (int) ($booking->id ?? 0) }}">
+                                    <td>{{ $booking->created_at ? strtoupper($booking->created_at->format('d M Y')).' '.$booking->created_at->format('h:i a') : '—' }}</td>
                                     <td>{{ $booking->booking_id ?? $booking->id ?? '—' }}</td>
-                                    <td>{{ $displayPhone($booking->phone ?? null) }}</td>
-                                    <td>{{ $booking->name ?? '—' }}</td>
-                                    <td>{{ $booking->service ?? '—' }}</td>
-                                    <td class="text-wrap" style="max-width: 16rem;">
-                                        <span>{{ $booking->status ?? '—' }}</span>
+                                    <td>
+                                        @php
+                                            $waBookingPhone = $displayPhone($booking->phone ?? null);
+                                        @endphp
+                                        <span class="wa-request-phone">
+                                            {{ $waBookingPhone }}
+                                            @if($waBookingPhone !== '—')
+                                                @include('adminmodule::partials._copy-phone-btn', ['phone' => $waBookingPhone])
+                                            @endif
+                                        </span>
+                                    </td>
+                                    <td class="wa-bookings-truncate" title="{{ $booking->name ?? '' }}">{{ $booking->name ?? '—' }}</td>
+                                    <td class="wa-bookings-truncate" title="{{ $booking->service ?? '' }}">{{ $booking->service ?? '—' }}</td>
+                                    <td class="text-wrap" style="max-width: 14rem;">
+                                        @php
+                                            $waBookingStatus = \Modules\WhatsAppModule\Entities\WhatsAppBooking::staffStatusMeta($booking->status ?? null);
+                                        @endphp
+                                        <span class="wa-booking-status wa-booking-status--{{ $waBookingStatus['tone'] }}">{{ $waBookingStatus['label'] }}</span>
                                         @if(($booking->status ?? '') === \Modules\WhatsAppModule\Entities\WhatsAppBooking::STATUS_CANCELLED && !empty($booking->cancellation_reason))
-                                            <div class="small text-muted mt-1">{{ \Illuminate\Support\Str::limit((string) $booking->cancellation_reason, 200) }}</div>
+                                            <div class="small text-muted">{{ \Illuminate\Support\Str::limit((string) $booking->cancellation_reason, 200) }}</div>
                                         @endif
                                     </td>
-                                    <td>{{ $booking->created_at?->format('M j, H:i') ?? '—' }}</td>
-                                    @can('booking_view')
-                                        <td class="text-end text-wrap">
+                                    @php
+                                        $waBookingIsOpen = empty($booking->system_booking_id)
+                                            && ($booking->status ?? '') !== \Modules\WhatsAppModule\Entities\WhatsAppBooking::STATUS_CANCELLED
+                                            && !empty($booking->booking_id);
+                                        $waBookingOpenLeadId = ($openBookingLeadIds ?? [])[(int) $booking->id] ?? null;
+                                    @endphp
+                                    @if($waBookingShowLead)
+                                        <td>
+                                            @if($waBookingIsOpen && $waBookingOpenLeadId)
+                                                @if($waBookingCanViewLead && $waBookingCanAddLead && (int) $booking->lead_id !== (int) $waBookingOpenLeadId)
+                                                    <form method="post" class="d-inline-flex m-0"
+                                                          action="{{ route('admin.whatsapp.conversations.bookings.create-lead', ['channel' => $waBookingChannel]) }}"
+                                                          data-turbo="false">
+                                                        @csrf
+                                                        <input type="hidden" name="booking_id" value="{{ $booking->booking_id }}">
+                                                        <input type="hidden" name="link_only" value="1">
+                                                        <button type="submit" class="btn btn-sm btn--secondary">{{ translate('Open_lead') }} #{{ $waBookingOpenLeadId }}</button>
+                                                    </form>
+                                                @elseif($waBookingCanViewLead)
+                                                    <a href="{{ route('admin.lead.show', $waBookingOpenLeadId) }}"
+                                                       class="btn btn-sm btn--secondary">{{ translate('Open_lead') }} #{{ $waBookingOpenLeadId }}</a>
+                                                @else
+                                                    <span class="text-muted">#{{ $waBookingOpenLeadId }}</span>
+                                                @endif
+                                            @elseif($waBookingIsOpen && $waBookingCanAddLead)
+                                                <a href="{{ route('admin.lead.create-from-whatsapp-booking', ['booking_id' => $booking->booking_id, 'channel' => $waBookingChannel]) }}" data-wa-create-lead data-turbo="false"
+                                                   class="btn btn-sm btn-outline-primary">{{ translate('Create_Lead') }}</a>
+                                            @elseif(!$waBookingIsOpen && $waBookingCanViewLead && !empty($booking->lead_id))
+                                                <a href="{{ route('admin.lead.show', $booking->lead_id) }}"
+                                                   class="btn btn-sm btn--secondary">{{ translate('Open_lead') }} #{{ $booking->lead_id }}</a>
+                                            @else
+                                                <span class="text-muted">—</span>
+                                            @endif
+                                        </td>
+                                    @endif
+                                    @if($waBookingCanView)
+                                        <td>
                                             @if(!empty($booking->system_booking_id))
                                                 <a href="{{ route('admin.booking.details', ['id' => $booking->system_booking_id]) }}"
                                                    class="btn btn-sm btn--primary">{{ translate('WhatsApp_open_system_booking') }}</a>
-                                            @elseif(($booking->status ?? '') === \Modules\WhatsAppModule\Entities\WhatsAppBooking::STATUS_CANCELLED)
-                                                <span class="text-muted small">—</span>
-                                            @elseif(!empty($booking->booking_id))
-                                                <div class="d-inline-flex flex-wrap gap-2 justify-content-end">
-                                                    <a href="{{ route('admin.booking.create-from-whatsapp-booking', ['booking_id' => $booking->booking_id]) }}"
-                                                       class="btn btn-sm btn--primary">{{ translate('WhatsApp_create_booking_from_chat') }}</a>
-                                                    @can('booking_add')
-                                                        <button type="button"
-                                                                class="btn btn-sm btn-outline-danger wa-open-cancel-wa-booking"
-                                                                data-booking-id="{{ e($booking->booking_id) }}"
-                                                                data-bs-toggle="modal"
-                                                                data-bs-target="#waCancelWhatsappBookingModal">
-                                                            {{ translate('WhatsApp_cancel_whatsapp_booking') }}
-                                                        </button>
-                                                    @endcan
-                                                </div>
+                                            @elseif($waBookingIsOpen)
+                                                <a href="{{ route('admin.booking.create-from-whatsapp-booking', ['booking_id' => $booking->booking_id]) }}"
+                                                   class="btn btn-sm btn--primary">{{ translate('WhatsApp_create_booking_from_chat') }}</a>
+                                            @else
+                                                <span class="text-muted">—</span>
                                             @endif
                                         </td>
-                                    @endcan
+                                    @endif
+                                    <td class="text-end text-wrap">
+                                        <div class="d-inline-flex flex-nowrap align-items-center gap-1 justify-content-end text-nowrap">
+                                            @if($waBookingIsOpen && $waBookingCanCancel)
+                                                <button type="button"
+                                                        class="btn btn-sm btn-outline-danger wa-open-cancel-wa-booking"
+                                                        data-booking-id="{{ e($booking->booking_id) }}"
+                                                        data-bs-toggle="modal"
+                                                        data-bs-target="#waCancelWhatsappBookingModal">
+                                                    {{ translate('WhatsApp_cancel_whatsapp_booking') }}
+                                                </button>
+                                            @endif
+                                            @if(!empty($booking->phone))
+                                                <a href="{{ route('admin.whatsapp.conversations.index', ['channel' => $waBookingChannel, 'tab' => 'chats', 'phone' => $booking->phone]) }}"
+                                                   class="btn btn-sm btn-outline-secondary wa-booking-view-chat">{{ translate('View chat') }}</a>
+                                            @endif
+                                        </div>
+                                    </td>
                                 </tr>
                                 @endforeach
                             <?php } else { ?>
                                 <tr>
-                                    <td colspan="{{ auth()->user()->can('booking_view') ? 7 : 6 }}" class="text-center py-5 text-muted">{{ translate('No bookings') }}</td>
+                                    <td colspan="{{ 7 + (int) $waBookingShowLead + (int) $waBookingCanView }}" class="text-center py-5 text-muted">{{ translate('No bookings') }}</td>
                                 </tr>
                             <?php } ?>
                             </tbody>

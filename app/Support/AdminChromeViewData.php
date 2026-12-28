@@ -69,6 +69,8 @@ final class AdminChromeViewData
             'pending_profile_changes' => $menuCounts['pending_profile_changes'],
             'denied_providers' => $menuCounts['denied_providers'],
             'web_bookings_pending_count' => $menuCounts['web_bookings_pending'] ?? 0,
+            'whatsapp_bookings_pending_count' => (int) ($menuCounts['social_bookings_pending']['whatsapp'] ?? 0),
+            'whatsapp_provider_leads_pending_count' => (int) ($menuCounts['social_provider_leads_pending']['whatsapp'] ?? 0),
             'web_provider_requests_pending_count' => $menuCounts['web_provider_requests_pending'] ?? 0,
             'app_custom_requests_pending_count' => $menuCounts['app_custom_requests_pending'] ?? 0,
             'unassigned_leads_menu_count' => $menuCounts['unassigned_leads'] ?? 0,

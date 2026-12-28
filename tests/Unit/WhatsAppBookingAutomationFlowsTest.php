@@ -5,7 +5,9 @@ namespace Tests\Unit;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Facades\Storage;
 use Modules\BookingModule\Entities\Booking;
+use Modules\BookingModule\Entities\BookingRepeat;
 use Modules\BookingModule\Entities\BookingPartialPayment;
 use Modules\ProviderManagement\Entities\Provider;
 use Modules\UserManagement\Entities\User;
@@ -257,6 +259,181 @@ class WhatsAppBookingAutomationFlowsTest extends TestCase
             ['booking_payment_added_customer', 'booking_payment_added_provider'],
             WhatsAppBookingAutomationMessageLog::query()->orderBy('id')->pluck('message_key')->all()
         );
+    }
+
+    private function invoiceDeliveryService(WhatsAppCloudService $cloud): BookingWhatsAppNotificationService
+    {
+        config(['app.timezone' => 'UTC', 'whatsappmodule.message_timezone' => 'Asia/Kolkata']);
+        Storage::fake('public');
+
+        Schema::create(config('whatsappmodule.tables.messages', 'whatsapp_messages'), function (Blueprint $table) {
+            $table->id();
+            $table->string('channel')->default('whatsapp');
+            $table->string('phone');
+            $table->string('direction');
+            $table->dateTime('created_at');
+        });
+
+        $persist = $this->createStub(WhatsAppMessagePersistenceService::class);
+        $persist->method('persistOutboundAutomation')->willReturn(new WhatsAppMessage);
+
+        return new class($cloud, $persist) extends BookingWhatsAppNotificationService {
+            public int $invoicesWritten = 0;
+
+            protected function writeBookingInvoiceToPublicDisk(Booking $booking, ?BookingRepeat $repeat): ?string
+            {
+                $this->invoicesWritten++;
+                $path = 'whatsapp-booking-invoices/wa_test/invoice.pdf';
+                Storage::disk('public')->put($path, 'pdf');
+
+                return $path;
+            }
+
+            public function deliver(array $config, string $phone): bool
+            {
+                $booking = new Booking;
+                $booking->id = 'bk-inv-1';
+
+                return $this->deliverStatusTemplateMessage(
+                    $config,
+                    'reopen_resolved',
+                    'customer',
+                    ['{booking_id}' => 'BK-INV'],
+                    $phone,
+                    $booking,
+                    null,
+                    'reopen resolved',
+                    'bk-inv-1'
+                );
+            }
+        };
+    }
+
+    private function invoiceConfig(array $extraComponents = []): array
+    {
+        $template = WhatsAppMarketingTemplate::query()->create([
+            'name' => 'reopen_resolved_test',
+            'language' => 'en',
+            'status' => 'APPROVED',
+            'body_parameter_count' => 1,
+            'components' => array_merge($extraComponents, [
+                ['type' => 'BODY', 'text' => 'Resolved {{1}}'],
+            ]),
+        ]);
+
+        return self::stubBookingWaConfig([
+            'enabled' => true,
+            'booking_status_customer_reopen_resolved_wa_tpl_id' => $template->id,
+            'booking_status_customer_reopen_resolved_wa_body_params' => ['{booking_id}'],
+            'booking_status_invoice_customer_reopen_resolved' => true,
+        ]);
+    }
+
+    private function storeInbound(string $phone, int $hoursAgo): void
+    {
+        DB::table(config('whatsappmodule.tables.messages', 'whatsapp_messages'))->insert([
+            'channel' => 'whatsapp',
+            'phone' => $phone,
+            'direction' => 'IN',
+            'created_at' => \Carbon\Carbon::now('Asia/Kolkata')->subHours($hoursAgo)->format('Y-m-d H:i:s'),
+        ]);
+    }
+
+    public function test_invoice_status_message_uses_template_when_session_window_closed(): void
+    {
+        $cloud = $this->createMock(WhatsAppCloudService::class);
+        $cloud->method('normalizeRecipientPhone')->willReturnArgument(0);
+        $cloud->expects($this->never())->method('sendOutbound');
+        $cloud->expects($this->once())->method('sendTemplateMessage')->willReturn('wamid.template');
+
+        $svc = $this->invoiceDeliveryService($cloud);
+        // 26h ago in IST storage; reading it as UTC would wrongly look like 20.5h ago.
+        $this->storeInbound('919910000000', 26);
+
+        $previousTz = date_default_timezone_get();
+        date_default_timezone_set('UTC');
+        try {
+            $this->assertTrue($svc->deliver($this->invoiceConfig(), '919910000000'));
+        } finally {
+            date_default_timezone_set($previousTz);
+        }
+        $this->assertSame(0, $svc->invoicesWritten);
+        $this->assertSame('wamid.template', WhatsAppBookingAutomationMessageLog::query()->value('wa_message_id'));
+    }
+
+    public function test_invoice_status_message_uses_template_without_inbound_history(): void
+    {
+        $cloud = $this->createMock(WhatsAppCloudService::class);
+        $cloud->method('normalizeRecipientPhone')->willReturnArgument(0);
+        $cloud->expects($this->never())->method('sendOutbound');
+        $cloud->expects($this->once())->method('sendTemplateMessage')->willReturn('wamid.template');
+
+        $svc = $this->invoiceDeliveryService($cloud);
+
+        $this->assertTrue($svc->deliver($this->invoiceConfig(), '919910000000'));
+        $this->assertSame(0, $svc->invoicesWritten);
+    }
+
+    public function test_invoice_status_message_sends_pdf_when_session_window_open(): void
+    {
+        $cloud = $this->createMock(WhatsAppCloudService::class);
+        $cloud->method('normalizeRecipientPhone')->willReturnArgument(0);
+        $cloud->expects($this->once())->method('sendOutbound')->willReturn('wamid.pdf');
+        $cloud->expects($this->never())->method('sendTemplateMessage');
+
+        $svc = $this->invoiceDeliveryService($cloud);
+        $this->storeInbound('919910000000', 2);
+
+        $this->assertTrue($svc->deliver($this->invoiceConfig(), '919910000000'));
+        $this->assertSame('wamid.pdf', WhatsAppBookingAutomationMessageLog::query()->value('wa_message_id'));
+    }
+
+    public function test_failed_invoice_pdf_send_falls_back_to_template(): void
+    {
+        $cloud = $this->createMock(WhatsAppCloudService::class);
+        $cloud->method('normalizeRecipientPhone')->willReturnArgument(0);
+        $cloud->expects($this->once())->method('sendOutbound')->willReturn(null);
+        $cloud->expects($this->never())->method('sendText');
+        $cloud->expects($this->once())->method('sendTemplateMessage')->willReturn('wamid.template');
+
+        $svc = $this->invoiceDeliveryService($cloud);
+        $this->storeInbound('919910000000', 2);
+
+        $this->assertTrue($svc->deliver($this->invoiceConfig(), '919910000000'));
+        $this->assertSame('wamid.template', WhatsAppBookingAutomationMessageLog::query()->value('wa_message_id'));
+    }
+
+    public function test_document_header_template_still_carries_invoice_when_window_closed(): void
+    {
+        config(['whatsappmodule.public_media_base_url' => 'https://media.example.com']);
+        $cloud = $this->createMock(WhatsAppCloudService::class);
+        $cloud->method('normalizeRecipientPhone')->willReturnArgument(0);
+        $cloud->expects($this->never())->method('sendOutbound');
+        $cloud->expects($this->once())->method('sendTemplateMessage')->willReturnCallback(function (...$args) {
+            $this->assertSame('DOCUMENT', $args[8]);
+            $this->assertStringStartsWith('https://media.example.com/', $args[7]);
+
+            return 'wamid.doc';
+        });
+
+        $svc = $this->invoiceDeliveryService($cloud);
+
+        $this->assertTrue($svc->deliver($this->invoiceConfig([['type' => 'HEADER', 'format' => 'DOCUMENT']]), '919910000000'));
+    }
+
+    public function test_failed_document_header_template_does_not_send_free_form_pdf_when_window_closed(): void
+    {
+        config(['whatsappmodule.public_media_base_url' => 'https://media.example.com']);
+        $cloud = $this->createMock(WhatsAppCloudService::class);
+        $cloud->method('normalizeRecipientPhone')->willReturnArgument(0);
+        $cloud->expects($this->never())->method('sendOutbound');
+        $cloud->expects($this->once())->method('sendTemplateMessage')->willReturn(null);
+
+        $svc = $this->invoiceDeliveryService($cloud);
+
+        $this->assertFalse($svc->deliver($this->invoiceConfig([['type' => 'HEADER', 'format' => 'DOCUMENT']]), '919910000000'));
+        $this->assertSame(1, WhatsAppBookingAutomationMessageLog::query()->where('result', 'failed')->count());
+        Storage::disk('public')->assertMissing('whatsapp-booking-invoices/wa_test/invoice.pdf');
     }
 
     public function test_language_code_from_graph_template_row_handles_string_and_object_shapes(): void

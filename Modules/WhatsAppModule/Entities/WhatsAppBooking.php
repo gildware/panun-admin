@@ -62,6 +62,33 @@ class WhatsAppBooking extends Model
                 $model->channel = SocialInboxChannel::current();
             }
         });
+
+        static::saved(function (WhatsAppBooking $model) {
+            if ($model->wasRecentlyCreated || $model->wasChanged('status')) {
+                \App\Support\AdminMenuCounts::forget();
+            }
+        });
+
+        static::deleted(fn () => \App\Support\AdminMenuCounts::forget());
+    }
+
+    /**
+     * Staff-facing label and colour tone for a booking request status.
+     *
+     * @return array{label: string, tone: string}
+     */
+    public static function staffStatusMeta(?string $status): array
+    {
+        $status = strtoupper(trim((string) $status));
+
+        return match ($status) {
+            self::STATUS_DRAFT => ['label' => translate('WhatsApp_booking_staff_status_incomplete'), 'tone' => 'draft'],
+            self::STATUS_TENTATIVE_PENDING_HUMAN => ['label' => translate('WhatsApp_booking_staff_status_needs_confirmation'), 'tone' => 'pending'],
+            self::STATUS_HUMAN_CONFIRMED => ['label' => translate('WhatsApp_booking_staff_status_booked'), 'tone' => 'booked'],
+            self::STATUS_CANCELLED => ['label' => translate('WhatsApp_booking_staff_status_cancelled'), 'tone' => 'cancelled'],
+            '' => ['label' => '—', 'tone' => 'draft'],
+            default => ['label' => ucwords(strtolower(str_replace('_', ' ', $status))), 'tone' => 'draft'],
+        };
     }
 
     public function lead(): BelongsTo

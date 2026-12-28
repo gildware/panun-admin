@@ -1177,6 +1177,27 @@
                 submitWrapupForm(mainForm, saveBtn, evaluateMain);
             });
         }
+        if (waSkipCategory && window.jQuery && window.jQuery.fn && window.jQuery.fn.select2) {
+            var $waSkipSelect = window.jQuery(waSkipCategory);
+            if (!$waSkipSelect.hasClass('select2-hidden-accessible')) {
+                var $waModalParent = window.jQuery('#call-wrapup-modal');
+                $waSkipSelect.select2({
+                    width: '100%',
+                    placeholder: waSkipCategory.getAttribute('data-placeholder') || 'Select reason',
+                    allowClear: true,
+                    minimumResultsForSearch: 0,
+                    dropdownParent: $waModalParent.length ? $waModalParent : window.jQuery(document.body)
+                });
+                $waSkipSelect.on('change.wrapupSkip select2:select.wrapupSkip select2:clear.wrapupSkip', evaluateMain);
+                $waSkipSelect.on('select2:open.wrapupSkip', function () {
+                    var search = document.querySelector('.select2-container--open .select2-search__field');
+                    if (search) {
+                        search.placeholder = 'Search reason';
+                        search.focus();
+                    }
+                });
+            }
+        }
         evaluateMain();
 
         var skipForm = document.getElementById('wrapup-skip-form');
@@ -1364,13 +1385,7 @@
             if (!freshBody) {
                 return;
             }
-            var prevSkip = document.getElementById('wrapup-skip-category');
-            if (prevSkip && window.jQuery && window.jQuery.fn && window.jQuery.fn.select2) {
-                var $prevSkip = window.jQuery(prevSkip);
-                if ($prevSkip.hasClass('select2-hidden-accessible')) {
-                    $prevSkip.off('.wrapupSkip').select2('destroy');
-                }
-            }
+            destroyWrapupSelects();
             bodyEl.innerHTML = freshBody.innerHTML;
             if (preserveDraft) {
                 if (draftCallStatus) {
@@ -1474,15 +1489,23 @@
         submitAsyncLinkForm(form, event.submitter || null);
     });
 
+    function destroyWrapupSelects() {
+        if (!window.jQuery || !window.jQuery.fn || !window.jQuery.fn.select2) {
+            return;
+        }
+        ['wrapup-skip-category', 'wrapup-wa-skip-category'].forEach(function (id) {
+            var el = document.getElementById(id);
+            if (!el) return;
+            var $el = window.jQuery(el);
+            if ($el.hasClass('select2-hidden-accessible')) {
+                $el.off('.wrapupSkip').select2('destroy');
+            }
+        });
+    }
+
     function cleanupModalDom() {
         var root = getRoot();
-        var prevSkip = document.getElementById('wrapup-skip-category');
-        if (prevSkip && window.jQuery && window.jQuery.fn && window.jQuery.fn.select2) {
-            var $prevSkip = window.jQuery(prevSkip);
-            if ($prevSkip.hasClass('select2-hidden-accessible')) {
-                $prevSkip.off('.wrapupSkip').select2('destroy');
-            }
-        }
+        destroyWrapupSelects();
         document.body.classList.remove('call-wrapup-open', 'call-wrapup-lock');
         if (root) {
             root.innerHTML = '';

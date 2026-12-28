@@ -547,6 +547,16 @@
                                 <div class="call-wrapup__wa-title">
                                     <span class="material-icons" aria-hidden="true">chat</span>
                                     <strong>WhatsApp update to {{ $entityType === 'lead' ? 'lead user / customer' : 'customer' }}</strong>
+                                    @if(!empty($waCtx['phone']))
+                                        <span class="call-wrapup__wa-recipient" title="Message will be sent to this number">
+                                            <span class="material-icons" aria-hidden="true">{{ !empty($waCtx['recipient_name']) ? 'person' : 'phone_iphone' }}</span>
+                                            @if(!empty($waCtx['recipient_name']))
+                                                <span class="call-wrapup__wa-recipient-name" title="{{ $waCtx['recipient_name'] }}">{{ $waCtx['recipient_name'] }}</span>
+                                                <span aria-hidden="true">·</span>
+                                            @endif
+                                            <span class="call-wrapup__wa-recipient-phone">{{ $waCtx['phone'] }}</span>
+                                        </span>
+                                    @endif
                                     @if($waAlreadySent)
                                         <span class="call-wrapup__chip is-ok">Already sent · {{ $waCtx['already_sent_at'] }}</span>
                                     @elseif(!$waCloudConfigured)
@@ -675,7 +685,7 @@
                                 <div class="call-wrapup__wa-skip-grid">
                                     <div class="call-wrapup__field">
                                         <label for="mcl-wa-skip-category">Why skip WhatsApp? <span class="call-wrapup__req">*</span></label>
-                                        <select id="mcl-wa-skip-category" name="whatsapp_skip_category" class="form-select">
+                                        <select id="mcl-wa-skip-category" name="whatsapp_skip_category" class="form-select js-select js-select-manual" data-placeholder="Select reason">
                                             <option value="">Select reason</option>
                                             @foreach($waSkipReasons as $waSkipOpt)
                                                 <option value="{{ $waSkipOpt }}" {{ old('whatsapp_skip_category') === $waSkipOpt ? 'selected' : '' }}>{{ $waSkipOpt }}</option>

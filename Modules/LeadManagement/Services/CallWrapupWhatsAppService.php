@@ -59,6 +59,8 @@ class CallWrapupWhatsAppService
         'Already messaged on WhatsApp',
         'Customer requested no WhatsApp',
         'Duplicate / callback in progress',
+        'User is a provider',
+        'I called a provider for this customer',
         'Other',
     ];
 
@@ -212,6 +214,11 @@ class CallWrapupWhatsAppService
             'applicable' => $applicable,
             'phone' => $rawPhone,
             'customer_name' => $this->customerDisplayName($call),
+            'name_candidates' => [
+                $call->customer ? trim(($call->customer->first_name ?? '').' '.($call->customer->last_name ?? '')) : '',
+                ...($call->booking ? $this->bookingNameCandidates($call->booking) : []),
+                (string) ($call->lead?->name ?? ''),
+            ],
             'service_name' => $this->serviceDisplayName($call),
             'callback_time' => $this->callbackTimeLabel($call),
             'outcome' => (string) ($call->outcome ?? ''),
@@ -322,6 +329,7 @@ class CallWrapupWhatsAppService
             'applicable' => $applicable,
             'phone' => $resolvedPhone,
             'customer_name' => $resolvedName,
+            'name_candidates' => $this->bookingNameCandidates($booking),
             'service_name' => $serviceName,
             'callback_time' => $callbackTime,
             'outcome' => ManualCallLogWrapupService::outcomeForCallStatus($callStatus),
@@ -340,6 +348,7 @@ class CallWrapupWhatsAppService
      *     applicable?: bool,
      *     phone?: ?string,
      *     customer_name?: ?string,
+     *     name_candidates?: list<string>,
      *     service_name?: ?string,
      *     callback_time?: ?string,
      *     outcome?: ?string,
@@ -371,6 +380,7 @@ class CallWrapupWhatsAppService
                 'phone' => $rawPhone,
                 'normalized_phone' => null,
                 'customer_name' => $customerName,
+                'recipient_name' => '',
                 'friendly_name' => $friendlyName,
                 'service_name' => $serviceName,
                 'callback_time' => $callbackTime,
@@ -406,12 +416,23 @@ class CallWrapupWhatsAppService
             Log::debug('CallWrapupWhatsAppService: template context lookup skipped', ['error' => $e->getMessage()]);
         }
 
+        $recipientName = self::resolveRecipientName(
+            [$customerName, ...($target['name_candidates'] ?? [])],
+            is_array($templateContext) ? $templateContext : [],
+            $rawPhone,
+            ! empty($target['booking_id']) ? (string) $target['booking_id'] : null,
+        );
+        if ($recipientName === '') {
+            $recipientName = $this->alternatePhoneOwnerName($rawPhone);
+        }
+
         return [
             'applicable' => true,
             'cloud_configured' => $this->cloudConfigured(),
             'phone' => $rawPhone,
             'normalized_phone' => $normalized,
             'customer_name' => $customerName,
+            'recipient_name' => $recipientName,
             'friendly_name' => $friendlyName,
             'service_name' => $serviceName,
             'callback_time' => $callbackTime,
@@ -1553,6 +1574,99 @@ class CallWrapupWhatsAppService
             if ($name !== '' && strcasecmp($name, 'Unknown') !== 0) {
                 return $name;
             }
+        }
+
+        return '';
+    }
+
+    /**
+     * First usable customer name for display next to the WhatsApp recipient number.
+     * Directly linked records win, then the customer profile, bookings and leads for the same phone.
+     *
+     * @param  list<?string>  $candidates
+     * @param  array<string, mixed>  $templateContext
+     */
+    public static function resolveRecipientName(array $candidates, array $templateContext, string $phone, ?string $bookingId = null): string
+    {
+        $profile = is_array($templateContext['profile']['fields'] ?? null) ? $templateContext['profile']['fields'] : [];
+        $candidates[] = (string) ($profile['customer_full_name'] ?? '');
+
+        $digits = SuperfoneCallService::lastTenDigits($phone);
+        foreach ((array) ($templateContext['bookings'] ?? []) as $booking) {
+            $fields = (array) ($booking['fields'] ?? []);
+            $isLinked = $bookingId !== null && (string) ($booking['id'] ?? '') === $bookingId;
+            $samePhone = $digits !== '' && SuperfoneCallService::lastTenDigits((string) ($fields['customer_phone'] ?? '')) === $digits;
+            if ($isLinked || $samePhone) {
+                $candidates[] = (string) ($fields['customer_full_name'] ?? '');
+            }
+        }
+
+        foreach ((array) ($templateContext['leads'] ?? []) as $lead) {
+            $candidates[] = (string) ($lead['fields']['customer_full_name'] ?? '');
+        }
+
+        foreach ($candidates as $candidate) {
+            $name = self::usableRecipientName($candidate);
+            if ($name !== '') {
+                return $name;
+            }
+        }
+
+        return '';
+    }
+
+    public static function usableRecipientName(?string $name): string
+    {
+        $name = trim(preg_replace('/\s+/u', ' ', (string) $name) ?? '');
+        if ($name === '' || preg_match('/^[+\d\s\-().]+$/', $name)) {
+            return '';
+        }
+
+        $placeholders = ['unknown', 'unknown customer', 'unknown lead', 'customer', 'guest', 'n/a', 'na', 'null', 'none', '—', '–'];
+
+        return in_array(mb_strtolower($name), $placeholders, true) ? '' : $name;
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function bookingNameCandidates(Booking $booking): array
+    {
+        try {
+            $booking->loadMissing(['customer', 'service_address', 'lead']);
+            $snapshot = $booking->service_address_location;
+            if (is_string($snapshot)) {
+                $snapshot = json_decode($snapshot, true);
+            }
+
+            return [
+                $booking->customer ? trim(($booking->customer->first_name ?? '').' '.($booking->customer->last_name ?? '')) : '',
+                (string) ($booking->service_address?->contact_person_name ?? ''),
+                is_array($snapshot) ? (string) ($snapshot['contact_person_name'] ?? '') : '',
+                (string) ($booking->lead?->name ?? ''),
+            ];
+        } catch (\Throwable) {
+            return [];
+        }
+    }
+
+    private function alternatePhoneOwnerName(string $phone): string
+    {
+        try {
+            $owner = app(PartyPhoneDirectory::class)->findOwner($phone);
+            if (! $owner) {
+                return '';
+            }
+            if ($owner['owner_type'] === \Modules\LeadManagement\Entities\PartyAlternatePhone::OWNER_CUSTOMER) {
+                $user = User::query()->find($owner['owner_id']);
+
+                return $user ? self::usableRecipientName(($user->first_name ?? '').' '.($user->last_name ?? '')) : '';
+            }
+            if ($owner['owner_type'] === \Modules\LeadManagement\Entities\PartyAlternatePhone::OWNER_CUSTOMER_LEAD) {
+                return self::usableRecipientName((string) Lead::query()->whereKey($owner['owner_id'])->value('name'));
+            }
+        } catch (\Throwable) {
+            return '';
         }
 
         return '';

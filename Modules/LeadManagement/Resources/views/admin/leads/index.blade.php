@@ -823,7 +823,8 @@
                     </div>
 
                     <!-- Lead Create Modal -->
-                    <div class="modal fade" id="leadCreateModal" tabindex="-1" aria-labelledby="leadCreateModalLabel" aria-hidden="true">
+                    @include('leadmanagement::admin.leads.partials._create-compact-styles')
+                    <div class="modal fade lead-create-modal" id="leadCreateModal" tabindex="-1" aria-labelledby="leadCreateModalLabel" aria-hidden="true">
                         <div class="modal-dialog modal-lg modal-dialog-centered">
                             <div class="modal-content">
                                 <div class="modal-header">
@@ -831,23 +832,37 @@
                                     <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
                                 </div>
                                 <div class="modal-body">
-                                    <form action="{{ route('admin.lead.store') }}" method="post" id="lead-add-form-modal">
+                                    <form action="{{ route('admin.lead.store') }}" method="post" id="lead-add-form-modal" class="lead-create-compact">
                                         @csrf
-                                        <div class="row">
-                                            <div class="col-lg-6">
+                                        <div class="lcc-grid">
                                                 <div class="mb-30">
                                                     <label class="form-label">{{ translate('Name') }}</label>
                                                     <input type="text" class="form-control" name="name"
                                                            placeholder="{{ translate('Name') }}">
                                                 </div>
-
                                                 <div class="mb-30">
                                                     <label class="form-label">{{ translate('Phone_Number') }} *</label>
                                                     <input type="text" class="form-control js-lead-create-phone" name="phone_number"
                                                            placeholder="{{ translate('Phone_Number') }} *"
                                                            required>
                                                 </div>
-
+                                                <div class="mb-30">
+                                                    <label class="form-label">{{ translate('Lead_Type') }} *</label>
+                                                    <select class="form-select js-select" name="lead_type" id="lead-modal-create-type-select" required>
+                                                        @foreach(\Modules\LeadManagement\Entities\Lead::leadTypes() as $value => $label)
+                                                            <option value="{{ $value }}" {{ $value === \Modules\LeadManagement\Entities\Lead::TYPE_UNKNOWN ? 'selected' : '' }}>
+                                                                {{ translate($label) }}
+                                                            </option>
+                                                        @endforeach
+                                                    </select>
+                                                </div>
+                                                @include('leadmanagement::admin.leads.partials._lead-temperature-select', [
+                                                    'id' => 'lead-modal-create-temperature',
+                                                    'wrapId' => 'lead-modal-create-temperature-wrap',
+                                                    'wrapClass' => 'd-none',
+                                                    'required' => false,
+                                                    'disabled' => true,
+                                                ])
                                                 <div class="mb-30">
                                                     <label class="form-label">{{ translate('Source') }}</label>
                                                     <select class="form-select js-select" name="source_id">
@@ -859,34 +874,6 @@
                                                         @endforeach
                                                     </select>
                                                 </div>
-
-                                                <div class="mb-30">
-                                                    <label class="form-label">{{ translate('Lead_Type') }} *</label>
-                                                    <select class="form-select js-select" name="lead_type" id="lead-modal-create-type-select" required>
-                                                        @foreach(\Modules\LeadManagement\Entities\Lead::leadTypes() as $value => $label)
-                                                            <option value="{{ $value }}" {{ $value === \Modules\LeadManagement\Entities\Lead::TYPE_UNKNOWN ? 'selected' : '' }}>
-                                                                {{ translate($label) }}
-                                                            </option>
-                                                        @endforeach
-                                                    </select>
-                                                </div>
-
-                                                @include('leadmanagement::admin.leads.partials._lead-temperature-select', [
-                                                    'id' => 'lead-modal-create-temperature',
-                                                    'wrapId' => 'lead-modal-create-temperature-wrap',
-                                                    'wrapClass' => 'mb-30 d-none',
-                                                    'required' => false,
-                                                    'disabled' => true,
-                                                ])
-                                            </div>
-
-                                            <div class="col-lg-6">
-                                                <div class="mb-30">
-                                                    <label class="form-label">{{ translate('Date_Time_Of_Lead_Received') }}</label>
-                                                    <input type="datetime-local" class="form-control" name="date_time_of_lead_received"
-                                                           value="{{ now()->format('Y-m-d\TH:i') }}">
-                                                </div>
-
                                                 <div class="mb-30">
                                                     <label class="form-label">{{ translate('Leads_Ad_Source') }}</label>
                                                     <select class="form-select js-select" name="ad_source_id">
@@ -898,9 +885,8 @@
                                                         @endforeach
                                                     </select>
                                                 </div>
-
                                                 <div class="mb-30">
-                                                    <label class="form-label">{{ translate('Handled_By') }} ({{ translate('name_of_employee') }})</label>
+                                                    <label class="form-label">{{ translate('Handled_By') }}</label>
                                                     <select class="form-select js-select" name="handled_by">
                                                         <option value="">{{ translate('Select_employee') }}</option>
                                                         @foreach($filterEmployees as $employee)
@@ -914,73 +900,77 @@
                                                         @endforeach
                                                     </select>
                                                 </div>
-
+                                                <div class="mb-30">
+                                                    <label class="form-label">{{ translate('Date_Time_Of_Lead_Received') }}</label>
+                                                    <input type="datetime-local" class="form-control" name="date_time_of_lead_received"
+                                                           value="{{ now()->format('Y-m-d\TH:i') }}">
+                                                </div>
                                                 <div class="mb-30" id="lead-modal-create-followup-wrap">
                                                     <label class="form-label">{{ translate('Next_Follow_up_Date') }}</label>
                                                     <input type="datetime-local" class="form-control" name="next_followup_at" id="lead-modal-create-next-followup-input"
                                                            value="{{ \Carbon\Carbon::tomorrow()->setTime(10, 0)->format('Y-m-d\TH:i') }}" readonly tabindex="-1">
                                                     <div class="text-muted small mt-1">{{ translate('Auto_scheduled_next_day_at_10_am') }}</div>
                                                 </div>
-                                            </div>
-                                            <div class="col-12">
-                                                <div class="mb-30 d-none" id="lead-modal-create-invalid-fields">
+
+                                            <div class="col-12 lcc-stack">
+                                                <div class="lcc-reasons d-none" id="lead-modal-create-invalid-fields">
                                                     @include('leadmanagement::admin.leads.partials._future-customer-reason-fields', [
                                                         'selectId' => 'lead-modal-create-invalid-reason',
                                                         'selectClass' => 'form-select js-select',
-                                                        'marginClass' => 'mb-30',
+                                                        'marginClass' => '',
                                                         'reasons' => $invalidReasons,
                                                         'reasonField' => 'invalid_reason_id',
                                                         'optionField' => 'invalid_reason_option_id',
                                                     ])
                                                     <div class="mb-0">
                                                         <label class="form-label">{{ translate('Remarks') }}</label>
-                                                        <textarea name="invalid_remarks" class="form-control" rows="3" placeholder="{{ translate('Remarks') }}"></textarea>
+                                                        <textarea name="invalid_remarks" class="form-control" rows="2" placeholder="{{ translate('Remarks') }}"></textarea>
                                                     </div>
                                                 </div>
 
-                                                <div class="mb-30 d-none" id="lead-modal-create-future-provider-fields">
+                                                <div class="lcc-reasons d-none" id="lead-modal-create-future-provider-fields">
                                                     @include('leadmanagement::admin.leads.partials._future-customer-reason-fields', [
                                                         'selectId' => 'lead-modal-create-future-provider-reason',
                                                         'selectClass' => 'form-select js-select',
-                                                        'marginClass' => 'mb-30',
+                                                        'marginClass' => '',
                                                         'reasons' => $futureProviderReasons,
                                                         'reasonField' => 'future_provider_reason_id',
                                                         'optionField' => 'future_provider_reason_option_id',
                                                     ])
                                                     <div class="mb-0">
                                                         <label class="form-label">{{ translate('Remarks') }}</label>
-                                                        <textarea name="future_provider_remarks" class="form-control" rows="3" placeholder="{{ translate('Remarks') }}"></textarea>
+                                                        <textarea name="future_provider_remarks" class="form-control" rows="2" placeholder="{{ translate('Remarks') }}"></textarea>
                                                     </div>
                                                 </div>
 
-                                                <div class="mb-30 d-none" id="lead-modal-create-future-fields">
+                                                <div class="lcc-reasons d-none" id="lead-modal-create-future-fields">
                                                     @include('leadmanagement::admin.leads.partials._future-customer-reason-fields', [
                                                         'selectId' => 'lead-modal-create-future-reason',
                                                         'selectClass' => 'form-select js-select',
-                                                        'marginClass' => 'mb-30',
+                                                        'marginClass' => '',
                                                         'allowCustomOption' => true,
                                                     ])
                                                     <div class="mb-0">
                                                         <label class="form-label">{{ translate('Remarks') }}</label>
-                                                        <textarea name="future_customer_remarks" class="form-control" rows="3" placeholder="{{ translate('Remarks') }}"></textarea>
+                                                        <textarea name="future_customer_remarks" class="form-control" rows="2" placeholder="{{ translate('Remarks') }}"></textarea>
                                                     </div>
                                                 </div>
 
                                                 <div class="mb-30" id="lead-modal-create-general-remarks-wrap">
                                                     <label class="form-label">{{ translate('Remarks') }}</label>
-                                                    <textarea class="form-control" name="remarks" id="lead-modal-create-remarks" rows="3" placeholder="{{ translate('Remarks') }}"></textarea>
+                                                    <textarea class="form-control" name="remarks" id="lead-modal-create-remarks" rows="2" placeholder="{{ translate('Remarks') }}"></textarea>
                                                 </div>
 
                                                 <div class="mb-30 d-none" data-lead-open-duplicates-alert></div>
+                                                <div class="lcc-actions">
+                                                    <button type="button" class="btn btn--secondary" data-bs-dismiss="modal">
+                                                        {{ translate('Cancel') }}
+                                                    </button>
+                                                    <button type="submit" class="btn btn--primary">
+                                                        {{ translate('Submit') }}
+                                                    </button>
+                                                </div>
                                             </div>
-                                        </div>
-                                        <div class="d-flex justify-content-end gap-2 mt-3">
-                                            <button type="button" class="btn btn--secondary" data-bs-dismiss="modal">
-                                                {{ translate('Cancel') }}
-                                            </button>
-                                            <button type="submit" class="btn btn--primary">
-                                                {{ translate('Submit') }}
-                                            </button>
                                         </div>
                                     </form>
                                 </div>

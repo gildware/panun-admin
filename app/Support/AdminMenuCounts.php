@@ -18,6 +18,9 @@ use Modules\ProviderManagement\Entities\ProviderShowcaseItem;
 use Modules\ReviewModule\Entities\ProviderCustomerReview;
 use Modules\ReviewModule\Entities\Review;
 use Modules\ServiceManagement\Entities\ServiceRequest;
+use Modules\WhatsAppModule\Entities\ProviderLead;
+use Modules\WhatsAppModule\Entities\WhatsAppBooking;
+use Modules\WhatsAppModule\Support\SocialInboxChannel;
 
 /**
  * Sidebar badge counts — cached to avoid heavy queries on every admin page.
@@ -44,6 +47,8 @@ final class AdminMenuCounts
                 'pending_profile_changes' => ProviderChangeRequest::where('status', 2)->count(),
                 'denied_providers' => Provider::ofApproval(0)->count(),
                 'web_bookings_pending' => self::safeCountPendingWebBookings(),
+                'social_bookings_pending' => self::safeCountPendingSocialBookings(),
+                'social_provider_leads_pending' => self::safeCountPendingSocialProviderLeads(),
                 'web_provider_requests_pending' => self::safeCountPendingWebProviderRequests(),
                 'app_custom_requests_pending' => self::safeCountPendingAppCustomRequests(),
                 'pending_verify_bookings' => self::safeCountPendingVerifyBookings(),
@@ -62,12 +67,33 @@ final class AdminMenuCounts
         Cache::forget('admin_sidebar_menu_counts');
     }
 
+    /**
+     * Incomplete and needs-confirmation booking requests for one inbox channel.
+     */
+    public static function pendingSocialBookings(string $channel = SocialInboxChannel::WHATSAPP): int
+    {
+        return (int) (self::all()['social_bookings_pending'][$channel] ?? 0);
+    }
+
+    public static function pendingSocialProviderLeads(string $channel = SocialInboxChannel::WHATSAPP): int
+    {
+        return (int) (self::all()['social_provider_leads_pending'][$channel] ?? 0);
+    }
+
     public static function badgeCountForUrl(string $url): int
     {
         $counts = self::all();
         $path = trim(parse_url($url, PHP_URL_PATH) ?? '', '/');
         $query = [];
         parse_str(parse_url($url, PHP_URL_QUERY) ?? '', $query);
+
+        if ($path === 'admin/social-inbox/whatsapp/conversations' && ($query['tab'] ?? '') === 'bookings') {
+            return (int) ($counts['social_bookings_pending'][SocialInboxChannel::WHATSAPP] ?? 0);
+        }
+
+        if ($path === 'admin/social-inbox/whatsapp/conversations' && ($query['tab'] ?? '') === 'leads') {
+            return (int) ($counts['social_provider_leads_pending'][SocialInboxChannel::WHATSAPP] ?? 0);
+        }
 
         if (str_starts_with($path, 'admin/booking/web-bookings')) {
             return (int) ($counts['web_bookings_pending'] ?? 0);
@@ -166,6 +192,44 @@ final class AdminMenuCounts
             return Booking::query()->cancelledByCustomerPendingRefund()->count();
         } catch (\Throwable) {
             return 0;
+        }
+    }
+
+    /**
+     * @return array<string, int>
+     */
+    private static function safeCountPendingSocialProviderLeads(): array
+    {
+        try {
+            return ProviderLead::query()
+                ->withoutGlobalScope('social_inbox_channel')
+                ->whereIn('status', [ProviderLead::STATUS_DRAFT, ProviderLead::STATUS_TENTATIVE_PENDING_HUMAN])
+                ->groupBy('channel')
+                ->selectRaw('channel, COUNT(*) as total')
+                ->pluck('total', 'channel')
+                ->map(fn ($total) => (int) $total)
+                ->all();
+        } catch (\Throwable) {
+            return [];
+        }
+    }
+
+    /**
+     * @return array<string, int>
+     */
+    private static function safeCountPendingSocialBookings(): array
+    {
+        try {
+            return WhatsAppBooking::query()
+                ->withoutGlobalScope('social_inbox_channel')
+                ->whereIn('status', [WhatsAppBooking::STATUS_DRAFT, WhatsAppBooking::STATUS_TENTATIVE_PENDING_HUMAN])
+                ->groupBy('channel')
+                ->selectRaw('channel, COUNT(*) as total')
+                ->pluck('total', 'channel')
+                ->map(fn ($total) => (int) $total)
+                ->all();
+        } catch (\Throwable) {
+            return [];
         }
     }
 

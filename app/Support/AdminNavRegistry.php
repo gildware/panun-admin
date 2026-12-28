@@ -390,6 +390,14 @@ class AdminNavRegistry
         $group = translate('Leads');
         $appCustomRequestsUrl = route('admin.booking.app-custom-requests.index', ['status' => AppCustomRequest::STATUS_PENDING]);
 
+        // Shortcut into the WhatsApp inbox; no paths so the inbox keeps its own navigation.
+        $whatsAppBookings = Gate::allows('whatsapp_chat_view') ? [
+            self::entry('leads', $group, null, translate('WhatsApp_Bookings'), route('admin.whatsapp.conversations.index', ['channel' => 'whatsapp', 'tab' => 'bookings']), [], [], 'lead.whatsapp-bookings'),
+        ] : [];
+        $whatsAppProviderLeads = Gate::allows('whatsapp_chat_view') ? [
+            self::entry('leads', $group, null, translate('WhatsApp_Provider_Leads'), route('admin.whatsapp.conversations.index', ['channel' => 'whatsapp', 'tab' => 'leads']), [], [], 'lead.whatsapp-provider-leads'),
+        ] : [];
+
         if (is_admin_employee()) {
             return [
                 self::entry('leads', $group, null, translate('All_Leads'), route('admin.lead.index'), [
@@ -398,9 +406,11 @@ class AdminNavRegistry
                 self::entry('leads', $group, null, translate('Web_Bookings'), route('admin.booking.web-bookings.index'), [
                     'admin/booking/web-bookings*',
                 ], ['admin.booking.web-bookings.index', 'admin.booking.web-bookings.show']),
+                ...$whatsAppBookings,
                 self::entry('leads', $group, null, translate('Web_Provider_Requests'), route('admin.booking.web-provider-requests.index'), [
                     'admin/booking/web-provider-requests*',
                 ], ['admin.booking.web-provider-requests.index', 'admin.booking.web-provider-requests.show']),
+                ...$whatsAppProviderLeads,
                 self::entry('leads', $group, null, translate('App_Custom_Requests'), $appCustomRequestsUrl, [
                     'admin/booking/app-custom-requests*',
                 ], ['admin.booking.app-custom-requests.index', 'admin.booking.app-custom-requests.show']),
@@ -417,9 +427,11 @@ class AdminNavRegistry
             self::entry('leads', $group, null, translate('Web_Bookings'), route('admin.booking.web-bookings.index'), [
                 'admin/booking/web-bookings*',
             ], ['admin.booking.web-bookings.index', 'admin.booking.web-bookings.show']),
+            ...$whatsAppBookings,
             self::entry('leads', $group, null, translate('Web_Provider_Requests'), route('admin.booking.web-provider-requests.index'), [
                 'admin/booking/web-provider-requests*',
             ], ['admin.booking.web-provider-requests.index', 'admin.booking.web-provider-requests.show']),
+            ...$whatsAppProviderLeads,
             self::entry('leads', $group, null, translate('App_Custom_Requests'), $appCustomRequestsUrl, [
                 'admin/booking/app-custom-requests*',
             ], ['admin.booking.app-custom-requests.index', 'admin.booking.app-custom-requests.show']),

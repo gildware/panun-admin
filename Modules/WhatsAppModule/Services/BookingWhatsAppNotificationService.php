@@ -3,8 +3,10 @@
 namespace Modules\WhatsAppModule\Services;
 
 use Barryvdh\DomPDF\Facade\Pdf;
+use Carbon\Carbon;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
@@ -24,6 +26,8 @@ use Modules\WhatsAppModule\Entities\WhatsAppMarketingTemplate;
 use Modules\WhatsAppModule\Entities\WhatsAppMessage;
 use Modules\WhatsAppModule\Services\WhatsAppCloudService;
 use Modules\WhatsAppModule\Support\SocialInboxChannel;
+use Modules\WhatsAppModule\Support\WhatsAppMessageTime;
+use Modules\WhatsAppModule\Support\WhatsAppThreadPhoneKeys;
 
 class BookingWhatsAppNotificationService
 {
@@ -4297,6 +4301,43 @@ class BookingWhatsAppNotificationService
         return !empty($config[$key]);
     }
 
+    /**
+     * Whether the recipient messaged this WhatsApp number within the last 24 hours.
+     * Any lookup failure is treated as closed so callers fall back to an approved template.
+     */
+    protected function isCustomerServiceWindowOpen(string $phone): bool
+    {
+        $table = config('whatsappmodule.tables.messages', 'whatsapp_messages');
+        $keys = WhatsAppThreadPhoneKeys::expand([$phone, $this->cloud->normalizeRecipientPhone($phone)]);
+        if ($keys === []) {
+            return false;
+        }
+
+        try {
+            $query = DB::table($table)
+                ->whereIn('phone', $keys)
+                ->whereRaw("UPPER(COALESCE(direction, '')) = 'IN'");
+            if (Schema::hasColumn($table, 'channel')) {
+                $query->where('channel', SocialInboxChannel::WHATSAPP);
+            }
+            $lastIn = $query->orderByDesc('created_at')->value('created_at');
+            if ($lastIn === null || $lastIn === '') {
+                return false;
+            }
+
+            $lastAt = Carbon::parse((string) $lastIn, WhatsAppMessageTime::storageTimezone());
+        } catch (\Throwable $e) {
+            Log::warning('WhatsApp booking: could not read 24h session window', [
+                'phone' => $phone,
+                'error' => $e->getMessage(),
+            ]);
+
+            return false;
+        }
+
+        return $lastAt->greaterThan(Carbon::now()->subHours(24));
+    }
+
     protected function truncateWhatsAppCaption(string $body): string
     {
         if (strlen($body) <= self::WHATSAPP_DOC_CAPTION_MAX) {
@@ -4392,22 +4433,37 @@ class BookingWhatsAppNotificationService
             return false;
         }
         $attachInvoice = $this->statusInvoiceEnabled($config, $party, $segment);
-        $synthesized = $this->synthesizeCaptionFromBookingTemplate($template, $config, $storageKey, $vars);
+        $components = is_array($template->components) ? $template->components : [];
+        $headerKind = WhatsAppCloudService::headerMediaFormatFromComponents($components);
+
+        // A standalone invoice PDF is a free-form message, which Meta rejects (131047) once the
+        // 24-hour customer service window has closed. Send the approved template instead.
+        if ($attachInvoice && $headerKind !== 'DOCUMENT' && !$this->isCustomerServiceWindowOpen($phone)) {
+            Log::info('WhatsApp booking: 24h window closed; sending approved template without invoice PDF', [
+                'entity_id' => $entityId,
+                'template' => $template->name,
+            ]);
+            $attachInvoice = false;
+            $ctx['skip_code'] = 'invoice_skipped_session_window_closed';
+        }
+
+        $synthesized = $attachInvoice
+            ? $this->synthesizeCaptionFromBookingTemplate($template, $config, $storageKey, $vars)
+            : '';
 
         $relativePath = null;
         if ($attachInvoice) {
             $relativePath = $this->writeBookingInvoiceToPublicDisk($booking, $repeat);
         }
 
-        $components = is_array($template->components) ? $template->components : [];
-        $headerKind = WhatsAppCloudService::headerMediaFormatFromComponents($components);
-
         // Meta template with DOCUMENT header: send the approved template with the invoice PDF URL in the header
         // (body variables still use your mapping). Meta must be able to HTTP(S)-fetch that URL (not localhost/private IP).
         if ($relativePath && $headerKind === 'DOCUMENT') {
             $invoiceUrl = $this->absolutePublicUrlForStoragePath($relativePath);
             $sent = false;
+            $templateAttempted = false;
             if (WhatsAppCloudService::isTemplateHeaderMediaLinkLikelyFetchableByMeta($invoiceUrl)) {
+                $templateAttempted = true;
                 $sent = $this->trySendWaTemplate(
                     $config,
                     $storageKey,
@@ -4438,6 +4494,29 @@ class BookingWhatsAppNotificationService
                     'template' => $template->name,
                     'invoice_url_host' => parse_url($invoiceUrl, PHP_URL_HOST),
                 ]);
+            }
+
+            // A DOCUMENT-header template cannot be sent without its media, and a direct PDF
+            // upload would be rejected outside the 24-hour window.
+            if (!$this->isCustomerServiceWindowOpen($phone)) {
+                Storage::disk('public')->delete($relativePath);
+                $invoiceParent = dirname($relativePath);
+                if (str_starts_with(basename($invoiceParent), 'wa_')) {
+                    Storage::disk('public')->deleteDirectory($invoiceParent);
+                }
+                if (!$templateAttempted) {
+                    $this->writeAutomationLog(
+                        array_merge($ctx, ['message_key' => $storageKey]),
+                        $storageKey,
+                        $phone,
+                        $logLabel,
+                        'failed',
+                        'invoice_url_not_fetchable_session_window_closed',
+                        $template
+                    );
+                }
+
+                return false;
             }
         }
 
@@ -4477,6 +4556,22 @@ class BookingWhatsAppNotificationService
                 );
 
                 return true;
+            }
+
+            if ($headerKind === null) {
+                Log::warning('WhatsApp ' . $logContext . ' (' . $party . ') document send failed, retrying with approved template', [
+                    'entity_id' => $entityId,
+                    'error' => $err,
+                ]);
+
+                return $this->trySendWaTemplate(
+                    $config,
+                    $storageKey,
+                    $vars,
+                    $phone,
+                    $logLabel,
+                    array_merge($ctx, ['skip_code' => 'invoice_skipped_document_send_failed']),
+                );
             }
 
             Log::warning('WhatsApp ' . $logContext . ' (' . $party . ') document send failed, retrying plain text', [

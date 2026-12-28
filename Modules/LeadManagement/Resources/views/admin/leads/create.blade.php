@@ -1,21 +1,45 @@
-@extends('adminmodule::layouts.new-master')
+@php
+    $leadCreateInModal = request()->boolean('in_modal');
+@endphp
+@extends($leadCreateInModal ? 'leadmanagement::admin.leads.layout-create-modal' : 'adminmodule::layouts.new-master')
+
+@if($leadCreateInModal)
+    @include('leadmanagement::admin.leads.partials._create-compact-styles')
+@endif
 
 @section('title', translate('Add_New_Lead'))
 
 @section('content')
-    <div class="main-content">
-        <div class="container-fluid">
+    <div class="{{ $leadCreateInModal ? 'lead-create-embed' : 'main-content' }}">
+        <div class="{{ $leadCreateInModal ? '' : 'container-fluid' }}">
             <div class="row">
                 <div class="col-12">
-                    <div class="page-title-wrap mb-3">
-                        <h2 class="page-title">{{ translate('Add_New_Lead') }}</h2>
+                    <div class="{{ $leadCreateInModal ? 'lcc-hint' : 'page-title-wrap mb-3' }}">
+                        @unless($leadCreateInModal)
+                            <h2 class="page-title">{{ translate('Add_New_Lead') }}</h2>
+                        @endunless
+                        @if(!empty($whatsAppBooking))
+                            <p class="text-muted mb-0 mt-1">{{ translate('WhatsApp_booking_lead_form_hint') }} <strong>{{ $whatsAppBooking->booking_id }}</strong></p>
+                        @elseif(!empty($whatsAppProviderLead))
+                            <p class="text-muted mb-0 mt-1">{{ translate('WhatsApp_provider_lead_form_hint') }} <strong>{{ $whatsAppProviderLead->lead_id }}</strong></p>
+                        @endif
                     </div>
 
-                    <div class="card">
-                        <div class="card-body p-30">
-                            <form action="{{ route('admin.lead.store') }}" method="post" id="lead-add-form">
+                    <div class="{{ $leadCreateInModal ? '' : 'card' }}">
+                        <div class="{{ $leadCreateInModal ? '' : 'card-body p-30' }}">
+                            <form action="{{ route('admin.lead.store') }}" method="post" id="lead-add-form" @if($leadCreateInModal) class="lead-create-compact" @endif>
                                 @csrf
-                                <div class="row">
+                                @if($leadCreateInModal)
+                                    <input type="hidden" name="in_modal" value="1">
+                                @endif
+                                @if(!empty($whatsAppBooking))
+                                    <input type="hidden" name="whatsapp_booking_id" value="{{ $whatsAppBooking->booking_id }}">
+                                    <input type="hidden" name="whatsapp_booking_channel" value="{{ $whatsAppBookingChannel }}">
+                                @elseif(!empty($whatsAppProviderLead))
+                                    <input type="hidden" name="whatsapp_provider_lead_id" value="{{ $whatsAppProviderLead->lead_id }}">
+                                    <input type="hidden" name="whatsapp_provider_lead_channel" value="{{ $whatsAppProviderLeadChannel }}">
+                                @endif
+                                <div class="{{ $leadCreateInModal ? 'lcc-grid' : 'row' }}">
                                     <div class="col-lg-6">
                                         <div class="mb-30">
                                             <label class="form-label">{{ translate('Name') }}</label>
@@ -109,7 +133,7 @@
                                         </div>
 
                                         <div class="mb-30">
-                                            <label class="form-label">{{ translate('Handled_By') }} ({{ translate('name_of_employee') }})</label>
+                                            <label class="form-label">{{ translate('Handled_By') }}@unless($leadCreateInModal) ({{ translate('name_of_employee') }})@endunless</label>
                                             <select class="form-select js-select" name="handled_by" id="lead-handled-by-select">
                                                 <option value="">{{ translate('Select_employee') }}</option>
                                                 @foreach($employees as $employee)
@@ -142,8 +166,18 @@
                                         </div>
                                     </div>
 
-                                    <div class="col-12">
-                                        <div class="mb-30 d-none" id="lead-create-invalid-fields">
+                                    @if(!empty($whatsAppBooking))
+                                        <div class="col-12">
+                                            @include('leadmanagement::admin.leads.partials._create-customer-details')
+                                        </div>
+                                    @elseif(!empty($whatsAppProviderLead))
+                                        <div class="col-12">
+                                            @include('leadmanagement::admin.leads.partials._create-provider-details')
+                                        </div>
+                                    @endif
+
+                                    <div class="col-12 {{ $leadCreateInModal ? 'lcc-stack' : '' }}">
+                                        <div class="mb-30 d-none {{ $leadCreateInModal ? 'lcc-reasons' : '' }}" id="lead-create-invalid-fields">
                                             @include('leadmanagement::admin.leads.partials._future-customer-reason-fields', [
                                                 'selectId' => 'lead-create-invalid-reason',
                                                 'selectClass' => 'form-select js-select',
@@ -154,14 +188,14 @@
                                             ])
                                             <div class="mb-0">
                                                 <label class="form-label">{{ translate('Remarks') }}</label>
-                                                <textarea name="invalid_remarks" class="form-control" rows="3" placeholder="{{ translate('Remarks') }}">{{ old('invalid_remarks') }}</textarea>
+                                                <textarea name="invalid_remarks" class="form-control" rows="{{ $leadCreateInModal ? 2 : 3 }}" placeholder="{{ translate('Remarks') }}">{{ old('invalid_remarks') }}</textarea>
                                                 @error('invalid_remarks')
                                                     <div class="text-danger small mt-1">{{ $message }}</div>
                                                 @enderror
                                             </div>
                                         </div>
 
-                                        <div class="mb-30 d-none" id="lead-create-future-provider-fields">
+                                        <div class="mb-30 d-none {{ $leadCreateInModal ? 'lcc-reasons' : '' }}" id="lead-create-future-provider-fields">
                                             @include('leadmanagement::admin.leads.partials._future-customer-reason-fields', [
                                                 'selectId' => 'lead-create-future-provider-reason',
                                                 'selectClass' => 'form-select js-select',
@@ -172,14 +206,14 @@
                                             ])
                                             <div class="mb-0">
                                                 <label class="form-label">{{ translate('Remarks') }}</label>
-                                                <textarea name="future_provider_remarks" class="form-control" rows="3" placeholder="{{ translate('Remarks') }}">{{ old('future_provider_remarks') }}</textarea>
+                                                <textarea name="future_provider_remarks" class="form-control" rows="{{ $leadCreateInModal ? 2 : 3 }}" placeholder="{{ translate('Remarks') }}">{{ old('future_provider_remarks') }}</textarea>
                                                 @error('future_provider_remarks')
                                                     <div class="text-danger small mt-1">{{ $message }}</div>
                                                 @enderror
                                             </div>
                                         </div>
 
-                                        <div class="mb-30 d-none" id="lead-create-future-fields">
+                                        <div class="mb-30 d-none {{ $leadCreateInModal ? 'lcc-reasons' : '' }}" id="lead-create-future-fields">
                                             @include('leadmanagement::admin.leads.partials._future-customer-reason-fields', [
                                                 'selectId' => 'lead-create-future-reason',
                                                 'selectClass' => 'form-select js-select',
@@ -188,7 +222,7 @@
                                             ])
                                             <div class="mb-0">
                                                 <label class="form-label">{{ translate('Remarks') }}</label>
-                                                <textarea name="future_customer_remarks" class="form-control" rows="3" placeholder="{{ translate('Remarks') }}">{{ old('future_customer_remarks') }}</textarea>
+                                                <textarea name="future_customer_remarks" class="form-control" rows="{{ $leadCreateInModal ? 2 : 3 }}" placeholder="{{ translate('Remarks') }}">{{ old('future_customer_remarks') }}</textarea>
                                                 @error('future_customer_remarks')
                                                     <div class="text-danger small mt-1">{{ $message }}</div>
                                                 @enderror
@@ -197,7 +231,7 @@
 
                                         <div class="mb-30" id="lead-create-general-remarks-wrap">
                                             <label class="form-label">{{ translate('Remarks') }}</label>
-                                            <textarea class="form-control" name="remarks" id="lead-create-remarks" rows="3" placeholder="{{ translate('Remarks') }}">{{ old('remarks') }}</textarea>
+                                            <textarea class="form-control" name="remarks" id="lead-create-remarks" rows="{{ $leadCreateInModal ? 2 : 3 }}" placeholder="{{ translate('Remarks') }}">{{ old('remarks') }}</textarea>
                                             @error('remarks')
                                                 <div class="text-danger small mt-1">{{ $message }}</div>
                                             @enderror
@@ -205,10 +239,24 @@
 
                                         <div class="mb-30 d-none" data-lead-open-duplicates-alert></div>
 
-                                        <div class="d-flex justify-content-end gap-20 mt-30">
-                                            <a href="{{ route('admin.lead.index') }}" class="btn btn--secondary">
-                                                {{ translate('Cancel') }}
-                                            </a>
+                                        <div class="{{ $leadCreateInModal ? 'lcc-actions' : 'd-flex justify-content-end gap-20 mt-30' }}">
+                                            @php
+                                                $leadCreateCancelUrl = route('admin.lead.index');
+                                                if (!empty($whatsAppBooking)) {
+                                                    $leadCreateCancelUrl = route('admin.whatsapp.conversations.index', ['channel' => $whatsAppBookingChannel, 'tab' => 'bookings']);
+                                                } elseif (!empty($whatsAppProviderLead)) {
+                                                    $leadCreateCancelUrl = route('admin.whatsapp.conversations.index', ['channel' => $whatsAppProviderLeadChannel, 'tab' => 'leads']);
+                                                }
+                                            @endphp
+                                            @if($leadCreateInModal)
+                                                <button type="button" class="btn btn--secondary" data-lead-create-close>
+                                                    {{ translate('Cancel') }}
+                                                </button>
+                                            @else
+                                                <a href="{{ $leadCreateCancelUrl }}" class="btn btn--secondary">
+                                                    {{ translate('Cancel') }}
+                                                </a>
+                                            @endif
                                             <button class="btn btn--primary" type="submit">
                                                 {{ translate('Submit') }}
                                             </button>
@@ -223,6 +271,10 @@
         </div>
     </div>
 @endsection
+
+@if(!empty($whatsAppBooking) || !empty($whatsAppProviderLead))
+    @include('zonemanagement::admin.partials._zone-select2-assets')
+@endif
 
 @push('script')
     <script>
@@ -247,7 +299,9 @@
 
             const $adSourceSelect = $('#lead-ad-source-select');
             if ($adSourceSelect.length) {
-                $adSourceSelect.select2('destroy');
+                if ($adSourceSelect.hasClass('select2-hidden-accessible')) {
+                    $adSourceSelect.select2('destroy');
+                }
                 $adSourceSelect.select2({
                     templateResult: formatAdSource,
                     templateSelection: formatAdSource,
@@ -320,4 +374,9 @@
         });
     </script>
     @include('leadmanagement::admin.leads.partials._lead_open_phone_check_script')
+    @if(!empty($whatsAppBooking))
+        @include('leadmanagement::admin.leads.partials._create-customer-details-script')
+    @elseif(!empty($whatsAppProviderLead))
+        @include('leadmanagement::admin.leads.partials._create-provider-details-script')
+    @endif
 @endpush

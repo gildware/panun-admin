@@ -60,6 +60,8 @@ use Modules\WhatsAppModule\Entities\WhatsAppBooking;
 use Modules\WhatsAppModule\Entities\WhatsAppMessage;
 use Modules\WhatsAppModule\Entities\WhatsAppUser;
 use Modules\WhatsAppModule\Services\LeadWhatsAppAssignmentSyncService;
+use Modules\WhatsAppModule\Services\WhatsAppLeadLifecycleService;
+use Modules\WhatsAppModule\Support\SocialInboxChannel;
 
 class LeadController extends Controller
 {
@@ -972,32 +974,77 @@ class LeadController extends Controller
         return $out;
     }
 
-    public function createFromWhatsAppProvider(string $lead_id): RedirectResponse
+    /**
+     * Open the Add Lead form prefilled from a WhatsApp provider request.
+     */
+    public function createFromWhatsAppProvider(Request $request, string $lead_id): View|RedirectResponse
     {
-        $lead = ProviderLead::query()->where('lead_id', $lead_id)->first();
-        if (!$lead) {
+        return $this->leadCreateModalResponse($request, $this->whatsAppProviderLeadForm($request, $lead_id));
+    }
+
+    /**
+     * Inside the Add Lead modal iframe, send redirects to the top window so flash messages survive.
+     */
+    protected function leadCreateModalResponse(Request $request, View|RedirectResponse $response): View|RedirectResponse
+    {
+        if ($response instanceof RedirectResponse && $request->boolean('in_modal')) {
+            return view('leadmanagement::admin.leads.create-modal-redirect', ['url' => $response->getTargetUrl()]);
+        }
+
+        return $response;
+    }
+
+    protected function whatsAppProviderLeadForm(Request $request, string $lead_id): View|RedirectResponse
+    {
+        $channel = $this->whatsAppBookingChannel($request->query('channel'));
+
+        return SocialInboxChannel::using($channel, function () use ($request, $lead_id, $channel) {
+            $lifecycle = app(WhatsAppLeadLifecycleService::class);
+            $providerLead = $this->openWhatsAppProviderLeadForLead($lead_id);
+            if ($providerLead instanceof RedirectResponse) {
+                return $providerLead;
+            }
+
+            $openId = $lifecycle->openLeadIdsForProviderLeads([$providerLead])[(string) $providerLead->lead_id] ?? null;
+            if ($openId) {
+                toastr()->info(translate('WhatsApp_provider_lead_open_lead_exists'));
+
+                return redirect()->route('admin.lead.show', $openId);
+            }
+
+            $session = $request->session();
+            if (! $session->has('_old_input')) {
+                $session->now('_old_input', $lifecycle->leadFormPrefillForProviderLead($providerLead));
+            }
+
+            $zones = Zone::query()->ofStatus(1)->forAdminList()->orderBy('name')->get();
+
+            return $this->create()->with([
+                'whatsAppProviderLead' => $providerLead,
+                'whatsAppProviderLeadChannel' => $channel,
+                'zoneTreeOptions' => Zone::flatTreeOptionsForSelect($zones),
+                'customerLeadAreas' => CustomerLeadArea::where('is_active', true)->orderBy('name')->get(),
+                'districts' => District::where('is_active', true)->orderBy('name')->get(['id', 'name']),
+            ]);
+        });
+    }
+
+    protected function openWhatsAppProviderLeadForLead(string $leadId): ProviderLead|RedirectResponse
+    {
+        $back = redirect()->route('admin.whatsapp.conversations.index', ['channel' => SocialInboxChannel::current(), 'tab' => 'leads']);
+        $providerLead = ProviderLead::query()->where('lead_id', $leadId)->first();
+        if (! $providerLead) {
             toastr()->error(translate('Not_found'));
 
-            return redirect()->route('admin.whatsapp.conversations.index', ['channel' => 'whatsapp', 'tab' => 'leads']);
+            return $back;
+        }
+        if (! $providerLead->isAwaitingStaff()) {
+            toastr()->error(translate('WhatsApp_provider_lead_not_allowed'));
+
+            return $back;
         }
 
-        $remarks = 'WhatsApp provider lead ref: ' . $lead_id . "\n";
-        if (trim((string) ($lead->address ?? '')) !== '') {
-            $remarks .= 'Address: ' . trim((string) $lead->address) . "\n";
-        }
-        if (trim((string) ($lead->service ?? '')) !== '') {
-            $remarks .= 'Services offered: ' . trim((string) $lead->service) . "\n";
-        }
-
-        $waSource = Source::query()->active()->whereRaw('LOWER(name) LIKE ?', ['%whatsapp%'])->first();
-
-        return redirect()->route('admin.lead.create')->withInput([
-            'name' => $lead->name,
-            'phone_number' => $lead->phone,
-            'lead_type' => Lead::TYPE_PROVIDER,
-            'remarks' => trim($remarks),
-            'source_id' => $waSource?->id,
-        ]);
+        return $providerLead;
     }
 
     /**
@@ -1014,6 +1061,74 @@ class LeadController extends Controller
             'source_id' => $lead->source_id,
             'remarks' => trim('New enquiry (staff). Previous lead #'.$lead->id),
         ]);
+    }
+
+    /**
+     * Open the Add Lead form prefilled from a WhatsApp booking request.
+     */
+    public function createFromWhatsAppBooking(Request $request, string $booking_id): View|RedirectResponse
+    {
+        return $this->leadCreateModalResponse($request, $this->whatsAppBookingLeadForm($request, $booking_id));
+    }
+
+    protected function whatsAppBookingLeadForm(Request $request, string $booking_id): View|RedirectResponse
+    {
+        $channel = $this->whatsAppBookingChannel($request->query('channel'));
+
+        return SocialInboxChannel::using($channel, function () use ($request, $booking_id, $channel) {
+            $lifecycle = app(WhatsAppLeadLifecycleService::class);
+            $booking = $this->openWhatsAppBookingForLead($booking_id);
+            if ($booking instanceof RedirectResponse) {
+                return $booking;
+            }
+
+            $openId = $lifecycle->openLeadIdsForBookings([$booking])[(int) $booking->id] ?? null;
+            if ($openId) {
+                toastr()->info(translate('WhatsApp_booking_open_lead_exists'));
+
+                return redirect()->route('admin.lead.show', $openId);
+            }
+
+            $session = $request->session();
+            if (! $session->has('_old_input')) {
+                $session->now('_old_input', $lifecycle->leadFormPrefillForBooking($booking));
+            }
+
+            $zones = Zone::query()->ofStatus(1)->forAdminList()->orderBy('name')->get();
+
+            return $this->create()->with([
+                'whatsAppBooking' => $booking,
+                'whatsAppBookingChannel' => $channel,
+                'zoneTreeOptions' => Zone::flatTreeOptionsForSelect($zones),
+                'customerLeadAreas' => CustomerLeadArea::where('is_active', true)->orderBy('name')->get(),
+            ]);
+        });
+    }
+
+    protected function whatsAppBookingChannel(mixed $channel): string
+    {
+        $channel = is_string($channel) ? $channel : '';
+
+        return SocialInboxChannel::isValid($channel) ? $channel : SocialInboxChannel::WHATSAPP;
+    }
+
+    protected function openWhatsAppBookingForLead(string $bookingId): WhatsAppBooking|RedirectResponse
+    {
+        $back = redirect()->route('admin.whatsapp.conversations.index', ['channel' => SocialInboxChannel::current(), 'tab' => 'bookings']);
+        $booking = WhatsAppBooking::query()->where('booking_id', $bookingId)->first();
+        if (! $booking) {
+            toastr()->error(translate('Not_found'));
+
+            return $back;
+        }
+        if (trim((string) ($booking->system_booking_id ?? '')) !== ''
+            || (string) ($booking->status ?? '') === WhatsAppBooking::STATUS_CANCELLED) {
+            toastr()->error(translate('WhatsApp_booking_lead_not_allowed'));
+
+            return $back;
+        }
+
+        return $booking;
     }
 
     public function create(): View
@@ -1088,7 +1203,128 @@ class LeadController extends Controller
         ]);
     }
 
-    public function store(Request $request): RedirectResponse
+    public function store(Request $request): View|RedirectResponse
+    {
+        if (! $request->boolean('in_modal')) {
+            return $this->storeFromRequest($request);
+        }
+
+        try {
+            return $this->leadCreateModalResponse($request, $this->storeFromRequest($request));
+        } catch (\Illuminate\Validation\ValidationException $e) {
+            $back = $this->leadCreateModalUrl($request);
+            if ($back === null) {
+                throw $e;
+            }
+
+            return redirect($back)->withErrors($e->errors())->withInput($request->except(['_token', 'in_modal']));
+        }
+    }
+
+    protected function leadCreateModalUrl(Request $request): ?string
+    {
+        $bookingId = $request->input('whatsapp_booking_id');
+        if (is_string($bookingId) && trim($bookingId) !== '') {
+            return route('admin.lead.create-from-whatsapp-booking', [
+                'booking_id' => trim($bookingId),
+                'channel' => $this->whatsAppBookingChannel($request->input('whatsapp_booking_channel')),
+                'in_modal' => 1,
+            ]);
+        }
+
+        $providerLeadId = $request->input('whatsapp_provider_lead_id');
+        if (is_string($providerLeadId) && trim($providerLeadId) !== '') {
+            return route('admin.lead.create-from-whatsapp-provider', [
+                'lead_id' => trim($providerLeadId),
+                'channel' => $this->whatsAppBookingChannel($request->input('whatsapp_provider_lead_channel')),
+                'in_modal' => 1,
+            ]);
+        }
+
+        return null;
+    }
+
+    protected function storeFromRequest(Request $request): RedirectResponse
+    {
+        $providerLeadId = $request->input('whatsapp_provider_lead_id');
+        if (is_string($providerLeadId) && trim($providerLeadId) !== '') {
+            $channel = $this->whatsAppBookingChannel($request->input('whatsapp_provider_lead_channel'));
+
+            return SocialInboxChannel::using($channel, function () use ($request, $providerLeadId, $channel) {
+                $providerLead = $this->openWhatsAppProviderLeadForLead(trim($providerLeadId));
+                if ($providerLead instanceof RedirectResponse) {
+                    return $providerLead;
+                }
+
+                $lock = \Illuminate\Support\Facades\Cache::lock('whatsapp_provider_lead_create_lead:'.$providerLead->phone, 30);
+                if (! $lock->get()) {
+                    toastr()->warning(translate('WhatsApp_booking_lead_in_progress'));
+
+                    return redirect()->route('admin.whatsapp.conversations.index', ['channel' => $channel, 'tab' => 'leads']);
+                }
+
+                try {
+                    $providerLead = $this->openWhatsAppProviderLeadForLead(trim($providerLeadId));
+                    if ($providerLead instanceof RedirectResponse) {
+                        return $providerLead;
+                    }
+                    $lifecycle = app(WhatsAppLeadLifecycleService::class);
+                    $openId = $lifecycle->openLeadIdsForProviderLeads([$providerLead])[(string) $providerLead->lead_id] ?? null;
+                    $openLead = $openId ? Lead::query()->find($openId) : null;
+                    if ($openLead) {
+                        $lifecycle->markProviderLeadHandled($providerLead, $openLead);
+                        toastr()->info(translate('WhatsApp_provider_lead_linked'));
+
+                        return redirect()->route('admin.lead.show', $openLead->id);
+                    }
+
+                    return $this->storeLead($request, null, $providerLead);
+                } finally {
+                    $lock->release();
+                }
+            });
+        }
+
+        $bookingId = $request->input('whatsapp_booking_id');
+        if (! is_string($bookingId) || trim($bookingId) === '') {
+            return $this->storeLead($request);
+        }
+
+        $channel = $this->whatsAppBookingChannel($request->input('whatsapp_booking_channel'));
+
+        return SocialInboxChannel::using($channel, function () use ($request, $bookingId, $channel) {
+            $booking = $this->openWhatsAppBookingForLead(trim($bookingId));
+            if ($booking instanceof RedirectResponse) {
+                return $booking;
+            }
+
+            $lock = \Illuminate\Support\Facades\Cache::lock('whatsapp_booking_create_lead:'.$booking->phone, 30);
+            if (! $lock->get()) {
+                toastr()->warning(translate('WhatsApp_booking_lead_in_progress'));
+
+                return redirect()->route('admin.whatsapp.conversations.index', ['channel' => $channel, 'tab' => 'bookings']);
+            }
+
+            try {
+                $booking = $booking->fresh() ?? $booking;
+                $lifecycle = app(WhatsAppLeadLifecycleService::class);
+                $openId = $lifecycle->openLeadIdsForBookings([$booking])[(int) $booking->id] ?? null;
+                if ($openId) {
+                    $lifecycle->createLeadForBooking($booking, true);
+                    \Illuminate\Support\Facades\Cache::forget('whatsapp_bookings_page1_v3');
+                    toastr()->info(translate('WhatsApp_booking_lead_linked'));
+
+                    return redirect()->route('admin.lead.show', $openId);
+                }
+
+                return $this->storeLead($request, $booking);
+            } finally {
+                $lock->release();
+            }
+        });
+    }
+
+    protected function storeLead(Request $request, ?WhatsAppBooking $whatsAppBooking = null, ?ProviderLead $whatsAppProviderLead = null): RedirectResponse
     {
         if (in_array($request->input('lead_type'), [Lead::TYPE_CUSTOMER, Lead::TYPE_PROVIDER], true) && ! $request->filled('lead_temperature')) {
             $request->merge(['lead_temperature' => Lead::TEMPERATURE_WARM]);
@@ -1115,6 +1351,46 @@ class LeadController extends Controller
             'future_provider_reason_option_id' => 'nullable|integer',
             'future_provider_remarks' => 'nullable|string|max:1000',
         ]);
+
+        $customerDetails = [];
+        if ($whatsAppBooking && $validated['lead_type'] === Lead::TYPE_CUSTOMER) {
+            $customerDetails = $request->validate([
+                'zone_id' => 'nullable|exists:zones,id',
+                'area_id' => 'nullable|string|max:255',
+                'service_category' => 'nullable|exists:categories,id',
+                'service_subcategory' => 'nullable|exists:categories,id',
+                'service_name' => 'nullable|exists:services,id',
+                'variant_key' => 'nullable|string|max:255',
+                'service_description' => 'nullable|string|max:1000',
+                'estimated_service_at' => 'nullable|date',
+                'estimated_service_value' => 'nullable|numeric|min:0|max:99999999',
+            ]);
+            $customerDetails['area_id'] = $this->resolveAreaId($customerDetails['area_id'] ?? null, $customerDetails['zone_id'] ?? null);
+            if (isset($customerDetails['estimated_service_value'])) {
+                $customerDetails['estimated_service_value'] = round((float) $customerDetails['estimated_service_value'], 2);
+            }
+            $customerDetails = array_filter($customerDetails, fn ($value) => $value !== null && $value !== '');
+        }
+
+        $providerDetails = [];
+        if ($whatsAppProviderLead && $validated['lead_type'] === Lead::TYPE_PROVIDER) {
+            $providerDetails = $request->validate([
+                'district_id' => 'nullable|exists:districts,id',
+                'full_address' => 'nullable|string|max:1000',
+                'service_areas' => 'nullable|string|max:1000',
+                'zone_ids' => 'nullable|array',
+                'zone_ids.*' => 'uuid|exists:zones,id',
+                'provider_service_category' => 'nullable|exists:categories,id',
+                'provider_service_subcategory' => 'nullable|exists:categories,id',
+                'provider_service_details' => 'nullable|string|max:1000',
+                'area_id' => 'nullable|string|max:255',
+            ]);
+            $zoneIds = array_values(array_unique(array_filter((array) ($providerDetails['zone_ids'] ?? []))));
+            $providerDetails['area_id'] = $this->resolveAreaId($providerDetails['area_id'] ?? null, $zoneIds[0] ?? null);
+            $providerDetails['zone_ids'] = $zoneIds;
+            $providerDetails['zone_id'] = $zoneIds[0] ?? null;
+            $providerDetails = array_filter($providerDetails, fn ($value) => $value !== null && $value !== '' && $value !== []);
+        }
 
         $invalidHistoryData = null;
         if ($validated['lead_type'] === Lead::TYPE_INVALID) {
@@ -1187,21 +1463,21 @@ class LeadController extends Controller
             LeadTypeHistory::create([
                 'lead_id' => $lead->id,
                 'type' => Lead::TYPE_CUSTOMER,
-                'data' => [
+                'data' => array_merge([
                     'customer_lead_status_id' => CustomerLeadStatus::defaultPendingStatusId(),
                     'booking_status' => 'pending',
                     'lead_temperature' => $lead->lead_temperature,
-                ],
+                ], $customerDetails),
                 'created_by' => Auth::id(),
             ]);
         } elseif ($lead->lead_type === Lead::TYPE_PROVIDER) {
             LeadTypeHistory::create([
                 'lead_id' => $lead->id,
                 'type' => Lead::TYPE_PROVIDER,
-                'data' => [
+                'data' => array_merge([
                     'provider_lead_status_id' => ProviderLeadStatus::defaultPendingStatusId(),
                     'lead_temperature' => $lead->lead_temperature,
-                ],
+                ], $providerDetails),
                 'created_by' => Auth::id(),
             ]);
         } elseif ($lead->lead_type === Lead::TYPE_INVALID && $invalidHistoryData !== null) {
@@ -1255,11 +1531,31 @@ class LeadController extends Controller
             );
         }
 
+        if ($whatsAppBooking) {
+            $whatsAppBooking->lead_id = $lead->id;
+            $whatsAppBooking->save();
+            \Illuminate\Support\Facades\Cache::forget('whatsapp_bookings_page1_v3');
+        }
+        if ($whatsAppProviderLead) {
+            app(WhatsAppLeadLifecycleService::class)->markProviderLeadHandled($whatsAppProviderLead, $lead, false);
+        }
+
         if (function_exists('admin_inbox_notify_lead_created')) {
             admin_inbox_notify_lead_created($lead);
         }
 
         app(LeadWhatsAppAssignmentSyncService::class)->onLeadSaved($lead->fresh());
+
+        if ($whatsAppBooking) {
+            toastr()->success(translate('WhatsApp_booking_lead_created'));
+
+            return redirect()->route('admin.lead.show', $lead->id);
+        }
+        if ($whatsAppProviderLead) {
+            toastr()->success(translate('WhatsApp_provider_lead_created'));
+
+            return redirect()->route('admin.lead.show', $lead->id);
+        }
 
         toastr()->success(translate('Lead created successfully'));
 

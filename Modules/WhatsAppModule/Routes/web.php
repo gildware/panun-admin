@@ -40,6 +40,9 @@ Route::group([
     ], function () {
         Route::get('conversations', [WhatsAppController::class, 'index'])->middleware(['can:whatsapp_chat_view'])->name('conversations.index');
         Route::post('conversations/bookings/cancel', [WhatsAppController::class, 'cancelWhatsAppBooking'])->middleware(['can:booking_add'])->name('conversations.bookings.cancel');
+        Route::post('conversations/bookings/create-lead', [WhatsAppController::class, 'createLeadForWhatsAppBooking'])->middleware(['can:lead_add'])->name('conversations.bookings.create-lead');
+        Route::post('conversations/provider-leads/cancel', [WhatsAppController::class, 'cancelWhatsAppProviderLead'])->middleware(['can:lead_add'])->name('conversations.provider-leads.cancel');
+        Route::post('conversations/provider-leads/link-lead', [WhatsAppController::class, 'linkWhatsAppProviderLead'])->middleware(['can:lead_add'])->name('conversations.provider-leads.link-lead');
         Route::post('conversations/prepare-open-chat', [WhatsAppController::class, 'prepareOpenChat'])->middleware(['can:whatsapp_chat_view'])->name('conversations.prepare-open');
         Route::get('conversations/chat', [WhatsAppController::class, 'chat'])->middleware(['can:whatsapp_chat_view'])->name('conversations.chat');
         Route::post('conversations/chat/reply', [WhatsAppController::class, 'sendReply'])->middleware(['can:whatsapp_chat_send_message'])->name('conversations.reply');

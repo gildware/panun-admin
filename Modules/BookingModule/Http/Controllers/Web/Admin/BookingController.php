@@ -913,8 +913,10 @@ class BookingController extends Controller
             }
         }
 
-        if ($wa->lead_id) {
-            $prefill['lead_id'] = (string) $wa->lead_id;
+        $openLeadId = app(\Modules\WhatsAppModule\Services\WhatsAppLeadLifecycleService::class)
+            ->openLeadIdsForBookings([$wa])[(int) $wa->id] ?? null;
+        if ($openLeadId || $wa->lead_id) {
+            $prefill['lead_id'] = (string) ($openLeadId ?: $wa->lead_id);
         }
 
         $context = (string) $request->query('context');

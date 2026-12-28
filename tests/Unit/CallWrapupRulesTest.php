@@ -8,6 +8,20 @@ use Tests\TestCase;
 
 class CallWrapupRulesTest extends TestCase
 {
+    public function test_whatsapp_recipient_name_falls_back_across_customer_booking_and_lead(): void
+    {
+        $resolve = fn (array $candidates, array $ctx = [], ?string $bookingId = null) => \Modules\LeadManagement\Services\CallWrapupWhatsAppService::resolveRecipientName($candidates, $ctx, '+919999000123', $bookingId);
+
+        $this->assertSame('Sana Mir', $resolve(['Unknown', '9999000123', 'Sana Mir']));
+        $this->assertSame('Adnan Bhat', $resolve([''], ['profile' => ['fields' => ['customer_full_name' => 'Adnan Bhat']]]));
+        $this->assertSame('Imran Dar', $resolve([''], ['bookings' => [
+            ['id' => 'other', 'fields' => ['customer_full_name' => 'Someone Else', 'customer_phone' => '8888000000']],
+            ['id' => 'mine', 'fields' => ['customer_full_name' => 'Imran Dar', 'customer_phone' => '9999000123']],
+        ]]));
+        $this->assertSame('Mehak Jan', $resolve([''], ['leads' => [['id' => 1, 'fields' => ['customer_full_name' => 'Mehak Jan']]]]));
+        $this->assertSame('', $resolve(['', 'Unknown'], ['leads' => [['id' => 1, 'fields' => []]]]));
+    }
+
     public function test_superfone_auto_remarks_are_not_human_notes(): void
     {
         $auto = "Superfone inbound call\nAnswered · 1:12\nAgent: Saima";
@@ -482,6 +496,9 @@ class CallWrapupRulesTest extends TestCase
             'Customer has no WhatsApp',
             \Modules\LeadManagement\Services\CallWrapupWhatsAppService::buildSkipReason('Customer has no WhatsApp', '')
         );
+        foreach (['User is a provider', 'I called a provider for this customer'] as $providerSkip) {
+            $this->assertSame($providerSkip, \Modules\LeadManagement\Services\CallWrapupWhatsAppService::buildSkipReason($providerSkip, ''));
+        }
         $this->assertSame(
             'Customer has no WhatsApp — Landline number',
             \Modules\LeadManagement\Services\CallWrapupWhatsAppService::buildSkipReason('Customer has no WhatsApp', 'Landline number')

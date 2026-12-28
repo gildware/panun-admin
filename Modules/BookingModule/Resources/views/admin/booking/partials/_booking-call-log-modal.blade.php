@@ -14,7 +14,7 @@
         ? $existingBookingFollowupRow->date->format('d M, h:i A')
         : null;
     $bookingCallLogWaContext = app(\Modules\LeadManagement\Services\CallWrapupWhatsAppService::class)
-        ->contextForBooking($booking, null, $customerName, $customerPhone);
+        ->contextForBooking($booking, null, $customerName);
 @endphp
 
 @include('leadmanagement::admin.calls._manual_call_log_modal', [

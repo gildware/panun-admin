@@ -848,6 +848,9 @@ class WhatsAppAiToolExecutor
         if (!$lead) {
             return ['ok' => false, 'error' => 'no_draft_lead'];
         }
+        if (! $lead->isAwaitingStaff()) {
+            return ['ok' => false, 'error' => 'lead_not_editable'];
+        }
 
         $missing = [];
         if (trim((string) $lead->name) === '') {

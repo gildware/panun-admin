@@ -45,12 +45,14 @@
                 'active' => request()->is('admin/booking/web-bookings*'),
                 'count' => $web_bookings_pending_count ?? 0,
             ])
+            @include('adminmodule::layouts.partials.top-nav._whatsapp-bookings-link')
             @include('adminmodule::layouts.partials.top-nav._link', [
                 'href' => route('admin.booking.web-provider-requests.index'),
                 'label' => translate('Web_Provider_Requests'),
                 'active' => request()->is('admin/booking/web-provider-requests*'),
                 'count' => $web_provider_requests_pending_count ?? 0,
             ])
+            @include('adminmodule::layouts.partials.top-nav._whatsapp-provider-leads-link')
             @include('adminmodule::layouts.partials.top-nav._link', [
                 'href' => route('admin.booking.app-custom-requests.index', ['status' => \Modules\BookingModule\Entities\AppCustomRequest::STATUS_PENDING]),
                 'label' => translate('App_Custom_Requests'),

@@ -7,6 +7,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Modules\CategoryManagement\Entities\Category;
 use Modules\LeadManagement\Entities\AdSource;
 use Modules\LeadManagement\Entities\CustomerLeadArea;
 use Modules\LeadManagement\Entities\CustomerLeadStatus;
@@ -15,14 +16,19 @@ use Modules\LeadManagement\Services\LeadChangeLogService;
 use Modules\LeadManagement\Services\LeadFollowupService;
 use Modules\LeadManagement\Services\LeadOpenStatusService;
 use Modules\LeadManagement\Services\PartyPhoneDirectory;
+use Modules\LeadManagement\Entities\District;
 use Modules\LeadManagement\Entities\LeadTypeHistory;
+use Modules\LeadManagement\Entities\PartyAlternatePhone;
 use Modules\LeadManagement\Entities\ProviderLeadStatus;
 use Modules\LeadManagement\Entities\Source;
 use Modules\ProviderManagement\Entities\Provider;
+use Modules\ServiceManagement\Entities\Service;
 use Modules\UserManagement\Entities\User;
+use Modules\WhatsAppModule\Entities\ProviderLead;
 use Modules\WhatsAppModule\Entities\WhatsAppBooking;
 use Modules\WhatsAppModule\Entities\WhatsAppUser;
 use Modules\WhatsAppModule\Support\SocialInboxChannel;
+use Modules\ZoneManagement\Entities\Zone;
 
 /**
  * CRM lead creation / typing for WhatsApp traffic (shared by internal API, webhooks, AI tools).
@@ -308,6 +314,564 @@ class WhatsAppLeadLifecycleService
         }
 
         return $lead;
+    }
+
+    /**
+     * Open lead for each WhatsApp booking request: the linked lead when still open,
+     * otherwise the newest open customer or unknown lead for that customer.
+     *
+     * @param  iterable<WhatsAppBooking>  $bookings
+     * @return array<int, int> booking row id => open lead id
+     */
+    public function openLeadIdsForBookings(iterable $bookings): array
+    {
+        $rows = collect($bookings)->filter(fn ($booking) => $booking instanceof WhatsAppBooking)->values();
+        if ($rows->isEmpty()) {
+            return [];
+        }
+
+        $phoneByRow = [];
+        foreach ($rows as $booking) {
+            $digits = PartyPhoneDirectory::normalizeDigits($this->normalizeLeadPhone((string) $booking->phone));
+            if ($digits !== null) {
+                $phoneByRow[(int) $booking->id] = $digits;
+            }
+        }
+
+        $keysByPhone = $this->relatedPhoneKeysForPhones(array_values(array_unique($phoneByRow)));
+        $allKeys = array_values(array_unique(array_merge([], ...array_values($keysByPhone))));
+        $linkedIds = $rows->pluck('lead_id')->filter()->map(fn ($id) => (int) $id)->unique()->values()->all();
+        if ($allKeys === [] && $linkedIds === []) {
+            return [];
+        }
+
+        $leads = Lead::query()
+            ->where(function ($query) use ($allKeys, $linkedIds) {
+                if ($linkedIds !== []) {
+                    $query->whereIn('id', $linkedIds);
+                }
+                if ($allKeys !== []) {
+                    $query->orWhere(function ($byPhone) use ($allKeys) {
+                        $byPhone->whereIn('lead_type', [Lead::TYPE_CUSTOMER, Lead::TYPE_UNKNOWN])
+                            ->where(function ($phones) use ($allKeys) {
+                                foreach ($allKeys as $digits) {
+                                    $phones->orWhere(fn ($inner) => $this->wherePhoneEndsWith($inner, 'phone_number', $digits));
+                                }
+                            });
+                    });
+                }
+            })
+            ->orderByDesc('updated_at')
+            ->orderByDesc('id')
+            ->get();
+
+        $meta = app(LeadOpenStatusService::class)->buildLeadStatusMeta($leads);
+        $openLeads = $leads->filter(fn (Lead $lead) => (bool) ($meta[(int) $lead->id]['is_open'] ?? false));
+        $openIds = $openLeads->mapWithKeys(fn (Lead $lead) => [(int) $lead->id => true])->all();
+
+        $openByDigits = [];
+        foreach ($openLeads as $lead) {
+            if (! in_array($lead->lead_type, [Lead::TYPE_CUSTOMER, Lead::TYPE_UNKNOWN], true)) {
+                continue;
+            }
+            $digits = PartyPhoneDirectory::normalizeDigits($lead->phone_number);
+            if ($digits !== null) {
+                $openByDigits[$digits] ??= (int) $lead->id;
+            }
+        }
+
+        $rank = $openLeads->values()->mapWithKeys(fn (Lead $lead, int $i) => [(int) $lead->id => $i])->all();
+        $result = [];
+        foreach ($rows as $booking) {
+            $rowId = (int) $booking->id;
+            $linkedId = (int) ($booking->lead_id ?? 0);
+            if ($linkedId > 0 && isset($openIds[$linkedId])) {
+                $result[$rowId] = $linkedId;
+
+                continue;
+            }
+
+            $best = null;
+            foreach ($keysByPhone[$phoneByRow[$rowId] ?? ''] ?? [] as $digits) {
+                $candidate = $openByDigits[$digits] ?? null;
+                if ($candidate !== null && ($best === null || $rank[$candidate] < $rank[$best])) {
+                    $best = $candidate;
+                }
+            }
+            if ($best !== null) {
+                $result[$rowId] = $best;
+            }
+        }
+
+        return $result;
+    }
+
+    /**
+     * @param  list<string>  $phones
+     * @return array<string, list<string>>
+     */
+    protected function relatedPhoneKeysForPhones(array $phones): array
+    {
+        $map = [];
+        foreach ($phones as $phone) {
+            $map[$phone] = [$phone];
+        }
+        if ($phones === [] || ! \Illuminate\Support\Facades\Schema::hasTable('party_alternate_phones')) {
+            return $map;
+        }
+
+        $alternates = PartyAlternatePhone::query()->get(['owner_type', 'owner_id', 'phone_digits']);
+        if ($alternates->isEmpty()) {
+            return $map;
+        }
+
+        $directory = app(PartyPhoneDirectory::class);
+        $owners = $alternates->groupBy(fn ($alt) => $alt->owner_type.'|'.$alt->owner_id);
+        $leadOwnerIds = $alternates
+            ->filter(fn ($alt) => PartyAlternatePhone::isLeadOwnerType((string) $alt->owner_type))
+            ->pluck('owner_id')->unique()->values();
+        $customerOwnerIds = $alternates->where('owner_type', PartyAlternatePhone::OWNER_CUSTOMER)
+            ->pluck('owner_id')->unique()->values();
+
+        $primary = [];
+        if ($leadOwnerIds->isNotEmpty()) {
+            foreach (Lead::query()->withTrashed()->whereIn('id', $leadOwnerIds)->get(['id', 'phone_number']) as $lead) {
+                foreach (PartyAlternatePhone::leadOwnerTypes() as $type) {
+                    $primary[$type.'|'.$lead->id] = PartyPhoneDirectory::normalizeDigits($lead->phone_number);
+                }
+            }
+        }
+        if ($customerOwnerIds->isNotEmpty()) {
+            foreach (User::query()->whereIn('id', $customerOwnerIds)->get(['id', 'phone']) as $user) {
+                $primary[PartyAlternatePhone::OWNER_CUSTOMER.'|'.$user->id] = PartyPhoneDirectory::normalizeDigits($user->phone);
+            }
+        }
+
+        foreach ($owners as $ownerKey => $group) {
+            $first = $group->first();
+            $keys = $first->owner_type === PartyAlternatePhone::OWNER_PROVIDER
+                ? $directory->phonesForOwner((string) $first->owner_type, (string) $first->owner_id)
+                : array_values(array_unique(array_filter(array_merge(
+                    [$primary[$ownerKey] ?? null],
+                    $group->pluck('phone_digits')->map(fn ($d) => (string) $d)->all()
+                ))));
+
+            foreach ($keys as $digits) {
+                if (isset($map[$digits])) {
+                    $map[$digits] = array_values(array_unique(array_merge($map[$digits], $keys)));
+                }
+            }
+        }
+
+        return $map;
+    }
+
+    /**
+     * Staff action from the bookings tab: give a WhatsApp booking request an open customer lead.
+     * An existing open customer or unknown lead for the phone is reused.
+     *
+     * @return array{lead: Lead, created: bool}|null
+     */
+    public function createLeadForBooking(WhatsAppBooking $booking, bool $linkOnly = false): ?array
+    {
+        $whatsAppPhone = (string) $booking->phone;
+        $leadPhone = $this->normalizeLeadPhone($whatsAppPhone);
+        if (! $leadPhone) {
+            return null;
+        }
+
+        $openId = $this->openLeadIdsForBookings([$booking])[(int) $booking->id] ?? null;
+        $lead = $openId ? Lead::query()->find($openId) : null;
+        if ($lead && (int) $booking->lead_id === (int) $lead->id) {
+            return ['lead' => $lead, 'created' => false];
+        }
+
+        if ($linkOnly) {
+            if (! $lead) {
+                return null;
+            }
+            $booking->lead_id = $lead->id;
+            $booking->save();
+            $this->syncCustomerDetailsFromWhatsAppBooking($lead, $booking);
+
+            return ['lead' => $lead, 'created' => false];
+        }
+
+        $name = self::realCustomerName($booking->name)
+            ?? self::realCustomerName($this->resolveWhatsAppUser($whatsAppPhone)?->name);
+        $created = false;
+
+        if ($lead && $lead->lead_type === Lead::TYPE_UNKNOWN) {
+            $lead->lead_type = Lead::TYPE_CUSTOMER;
+            if ($name !== null && self::isAutoGeneratedWhatsAppName($lead->name)) {
+                $lead->name = $name;
+            }
+            $lead->save();
+            $this->seedDefaultTypeHistoryForTypedLead($lead);
+        }
+
+        if (! $lead) {
+            $staffId = Auth::id() ? (string) Auth::id() : null;
+            $note = 'Created by staff from WhatsApp booking request '.$booking->booking_id.'.';
+            $lead = Lead::create([
+                'name' => $name ?? ('WhatsApp '.$leadPhone),
+                'phone_number' => $leadPhone,
+                'source_id' => $this->resolveSourceIdForWhatsAppPhone($whatsAppPhone),
+                'ad_source_id' => $this->resolveAdSourceIdForWhatsAppPhone($whatsAppPhone),
+                'lead_type' => Lead::TYPE_CUSTOMER,
+                'date_time_of_lead_received' => now(),
+                'handled_by' => $staffId,
+                'created_by' => $staffId,
+                'remarks' => $note,
+                'next_followup_at' => app(LeadFollowupService::class)->defaultNextFollowupAt(),
+            ]);
+            $this->seedDefaultTypeHistoryForTypedLead($lead);
+            app(LeadChangeLogService::class)->record((int) $lead->id, [
+                'lead_added' => [
+                    'label' => 'Lead_Added',
+                    'old' => '—',
+                    'new' => $note,
+                ],
+            ]);
+            $created = true;
+        }
+
+        $booking->lead_id = $lead->id;
+        $booking->save();
+        $this->syncCustomerDetailsFromWhatsAppBooking($lead, $booking);
+
+        if ($created) {
+            if (function_exists('admin_inbox_notify_lead_created')) {
+                admin_inbox_notify_lead_created($lead);
+            }
+            try {
+                app(LeadWhatsAppAssignmentSyncService::class)->onLeadSaved($lead->fresh() ?? $lead);
+            } catch (\Throwable $e) {
+                Log::warning('WhatsApp booking lead create: chat assignment sync failed', [
+                    'lead_id' => $lead->id,
+                    'error' => $e->getMessage(),
+                ]);
+            }
+        }
+
+        return ['lead' => $lead->fresh() ?? $lead, 'created' => $created];
+    }
+
+    /**
+     * Starting values for the Add Lead form opened from a WhatsApp booking request.
+     * Read-only: nothing on the lead or area list is written here.
+     *
+     * @return array<string, mixed>
+     */
+    public function leadFormPrefillForBooking(WhatsAppBooking $booking): array
+    {
+        $whatsAppPhone = (string) $booking->phone;
+        $prefill = is_array($booking->admin_prefill_json) ? $booking->admin_prefill_json : [];
+        $service = trim((string) ($booking->service ?? ''));
+        $description = trim((string) ($booking->service_description ?? ''));
+        $address = trim((string) ($booking->address ?? ''));
+        $district = trim((string) ($booking->district ?? ''));
+
+        $zoneId = trim((string) ($prefill['zone_id'] ?? ''));
+        if ($zoneId !== '' && ! Zone::query()->ofStatus(1)->whereKey($zoneId)->exists()) {
+            $zoneId = '';
+        }
+        if ($zoneId === '' && $address !== '') {
+            $match = app(WhatsAppZoneAddressMatcher::class)->match($address);
+            if (($match['confidence'] ?? '') === 'high' && ! empty($match['zone_id'])) {
+                $zoneId = (string) $match['zone_id'];
+            }
+        }
+        if ($zoneId === '' && $district !== '') {
+            $zoneId = (string) Zone::query()->ofStatus(1)->whereRaw('LOWER(name) = ?', [mb_strtolower($district)])->value('id');
+        }
+
+        $area = '';
+        if ($address !== '') {
+            $candidates = array_values(array_unique(array_filter([
+                mb_strtolower($address),
+                mb_strtolower(trim(explode(',', $address)[0])),
+            ])));
+            $existingArea = CustomerLeadArea::query()
+                ->where('is_active', true)
+                ->whereIn(DB::raw('LOWER(name)'), $candidates)
+                ->when($zoneId !== '', fn ($q) => $q->where('zone_id', $zoneId), fn ($q) => $q->whereNull('zone_id'))
+                ->value('id');
+            $area = $existingArea ? (string) $existingArea : mb_substr($address, 0, 255);
+        }
+
+        $categoryId = trim((string) ($prefill['category_id'] ?? ''));
+        $subCategoryId = trim((string) ($prefill['sub_category_id'] ?? ''));
+        $serviceId = trim((string) ($prefill['service_id'] ?? ''));
+        if ($categoryId === '' && $service !== '') {
+            $needle = mb_strtolower($service);
+            $category = Category::query()->withoutGlobalScope('translate')
+                ->where('is_active', 1)
+                ->whereRaw('LOWER(name) = ?', [$needle])
+                ->orderBy('position')
+                ->first(['id', 'position', 'parent_id']);
+            if ($category && (int) $category->position === 1) {
+                $categoryId = (string) $category->id;
+            } elseif ($category && $category->parent_id) {
+                $categoryId = (string) $category->parent_id;
+                $subCategoryId = (string) $category->id;
+            } else {
+                $catalogService = Service::query()->withoutGlobalScope('translate')
+                    ->where('is_active', 1)
+                    ->whereRaw('LOWER(name) = ?', [$needle])
+                    ->first(['id', 'category_id', 'sub_category_id']);
+                if ($catalogService) {
+                    $categoryId = (string) $catalogService->category_id;
+                    $subCategoryId = (string) $catalogService->sub_category_id;
+                    $serviceId = (string) $catalogService->id;
+                }
+            }
+        }
+
+        $details = [];
+        if ($service !== '' && stripos($description, $service) === false) {
+            $details[] = $service;
+        }
+        if ($description !== '') {
+            $details[] = $description;
+        }
+        if ($address !== '' && stripos(implode("\n", $details), $address) === false) {
+            $details[] = 'Address: '.$address;
+        }
+
+        $remarks = ['WhatsApp booking request '.$booking->booking_id.'.'];
+        foreach ([
+            'Alternate phone' => $booking->alt_phone ?? null,
+            'Email' => $prefill['contact_email'] ?? null,
+            'Location' => $booking->location_hint ?? null,
+        ] as $label => $value) {
+            $value = trim((string) $value);
+            if ($value !== '') {
+                $remarks[] = $label.': '.$value;
+            }
+        }
+
+        return [
+            'name' => self::realCustomerName($booking->name)
+                ?? self::realCustomerName($this->resolveWhatsAppUser($whatsAppPhone)?->name),
+            'phone_number' => $this->normalizeLeadPhone($whatsAppPhone) ?? $whatsAppPhone,
+            'source_id' => $this->resolveSourceIdForWhatsAppPhone($whatsAppPhone),
+            'ad_source_id' => $this->resolveAdSourceIdForWhatsAppPhone($whatsAppPhone),
+            'lead_type' => Lead::TYPE_CUSTOMER,
+            'date_time_of_lead_received' => ($booking->created_at ?? now())->format('Y-m-d\TH:i'),
+            'remarks' => mb_substr(implode("\n", $remarks), 0, 1000),
+            'zone_id' => $zoneId,
+            'area_id' => $area,
+            'service_category' => $categoryId,
+            'service_subcategory' => $subCategoryId,
+            'service_name' => $serviceId,
+            'variant_key' => trim((string) ($prefill['variant_key'] ?? '')),
+            'estimated_service_at' => $booking->prefered_datetime?->format('Y-m-d\TH:i'),
+            'service_description' => mb_substr(implode("\n", $details), 0, 1000),
+        ];
+    }
+
+    /**
+     * Open lead for each WhatsApp provider request: the linked lead when still open,
+     * otherwise the newest open provider lead, then the newest open unknown lead.
+     *
+     * @param  iterable<ProviderLead>  $providerLeads
+     * @return array<string, int> provider request id => open lead id
+     */
+    public function openLeadIdsForProviderLeads(iterable $providerLeads): array
+    {
+        $rows = collect($providerLeads)->filter(fn ($row) => $row instanceof ProviderLead)->values();
+        if ($rows->isEmpty()) {
+            return [];
+        }
+
+        $phoneByRow = [];
+        foreach ($rows as $row) {
+            $digits = PartyPhoneDirectory::normalizeDigits($this->normalizeLeadPhone((string) $row->phone));
+            if ($digits !== null) {
+                $phoneByRow[(string) $row->lead_id] = $digits;
+            }
+        }
+
+        $keysByPhone = $this->relatedPhoneKeysForPhones(array_values(array_unique($phoneByRow)));
+        $allKeys = array_values(array_unique(array_merge([], ...array_values($keysByPhone))));
+        $linkedIds = $rows->pluck('crm_lead_id')->filter()->map(fn ($id) => (int) $id)->unique()->values()->all();
+        if ($allKeys === [] && $linkedIds === []) {
+            return [];
+        }
+
+        $leads = Lead::query()
+            ->where(function ($query) use ($allKeys, $linkedIds) {
+                if ($linkedIds !== []) {
+                    $query->whereIn('id', $linkedIds);
+                }
+                if ($allKeys !== []) {
+                    $query->orWhere(function ($byPhone) use ($allKeys) {
+                        $byPhone->whereIn('lead_type', [Lead::TYPE_PROVIDER, Lead::TYPE_UNKNOWN])
+                            ->where(function ($phones) use ($allKeys) {
+                                foreach ($allKeys as $digits) {
+                                    $phones->orWhere(fn ($inner) => $this->wherePhoneEndsWith($inner, 'phone_number', $digits));
+                                }
+                            });
+                    });
+                }
+            })
+            ->orderByDesc('updated_at')
+            ->orderByDesc('id')
+            ->get();
+
+        $meta = app(LeadOpenStatusService::class)->buildLeadStatusMeta($leads);
+        $openLeads = $leads->filter(fn (Lead $lead) => (bool) ($meta[(int) $lead->id]['is_open'] ?? false))->values();
+        $openIds = $openLeads->mapWithKeys(fn (Lead $lead) => [(int) $lead->id => true])->all();
+
+        $result = [];
+        foreach ($rows as $row) {
+            $rowId = (string) $row->lead_id;
+            $linkedId = (int) ($row->crm_lead_id ?? 0);
+            if ($linkedId > 0 && isset($openIds[$linkedId])) {
+                $result[$rowId] = $linkedId;
+
+                continue;
+            }
+
+            $keys = $keysByPhone[$phoneByRow[$rowId] ?? ''] ?? [];
+            if ($keys === []) {
+                continue;
+            }
+            $matches = $openLeads->filter(fn (Lead $lead) => in_array(PartyPhoneDirectory::normalizeDigits($lead->phone_number), $keys, true));
+            $match = $matches->firstWhere('lead_type', Lead::TYPE_PROVIDER) ?? $matches->firstWhere('lead_type', Lead::TYPE_UNKNOWN);
+            if ($match) {
+                $result[$rowId] = (int) $match->id;
+            }
+        }
+
+        return $result;
+    }
+
+    /**
+     * Link a WhatsApp provider request to its CRM lead and mark it handled by staff.
+     */
+    public function markProviderLeadHandled(ProviderLead $providerLead, Lead $lead, bool $syncDetails = true): void
+    {
+        $providerLead->crm_lead_id = $lead->id;
+        $providerLead->status = ProviderLead::STATUS_HUMAN_CONFIRMED;
+        $providerLead->save();
+        \Illuminate\Support\Facades\Cache::forget('whatsapp_leads_page1_v2');
+
+        if (! $syncDetails || $lead->lead_type !== Lead::TYPE_PROVIDER) {
+            return;
+        }
+
+        $history = LeadTypeHistory::currentFor((int) $lead->id, Lead::TYPE_PROVIDER);
+        $oldData = ($history && is_array($history->data)) ? $history->data : [];
+        $newData = $oldData;
+        $address = trim((string) ($providerLead->address ?? ''));
+        $service = trim((string) ($providerLead->service ?? ''));
+        if ($address !== '') {
+            $this->fillIfEmpty($newData, 'full_address', mb_substr($address, 0, 1000));
+        }
+        if ($service !== '') {
+            $this->fillIfEmpty($newData, 'provider_service_details', mb_substr($service, 0, 1000));
+        }
+        if ($newData === $oldData) {
+            return;
+        }
+
+        $changeLog = app(LeadChangeLogService::class);
+        $changeLog->record((int) $lead->id, $changeLog->buildTypeHistoryDiff(Lead::TYPE_PROVIDER, $oldData, $newData));
+        if ($history) {
+            $history->update(['data' => $newData]);
+        } else {
+            $newData['provider_lead_status_id'] ??= ProviderLeadStatus::defaultPendingStatusId();
+            LeadTypeHistory::create([
+                'lead_id' => $lead->id,
+                'type' => Lead::TYPE_PROVIDER,
+                'data' => $newData,
+                'created_by' => Auth::id(),
+            ]);
+        }
+    }
+
+    /**
+     * Starting values for the Add Lead form opened from a WhatsApp provider request.
+     *
+     * @return array<string, mixed>
+     */
+    public function leadFormPrefillForProviderLead(ProviderLead $providerLead): array
+    {
+        $whatsAppPhone = (string) $providerLead->phone;
+        $address = trim((string) ($providerLead->address ?? ''));
+        $service = trim((string) ($providerLead->service ?? ''));
+
+        $zoneId = '';
+        $districtId = null;
+        if ($address !== '') {
+            $match = app(WhatsAppZoneAddressMatcher::class)->match($address);
+            if (($match['confidence'] ?? '') === 'high' && ! empty($match['zone_id'])) {
+                $zoneId = (string) $match['zone_id'];
+            }
+            $haystack = mb_strtolower($address.' '.($match['district_for_booking_row'] ?? ''));
+            $district = District::query()->where('is_active', true)->get(['id', 'name'])
+                ->first(fn ($d) => trim((string) $d->name) !== '' && str_contains($haystack, mb_strtolower(trim((string) $d->name))));
+            $districtId = $district?->id;
+        }
+
+        $area = '';
+        if ($address !== '') {
+            $candidates = array_values(array_unique(array_filter([
+                mb_strtolower($address),
+                mb_strtolower(trim(explode(',', $address)[0])),
+            ])));
+            $area = (string) CustomerLeadArea::query()
+                ->where('is_active', true)
+                ->whereIn(DB::raw('LOWER(name)'), $candidates)
+                ->when($zoneId !== '', fn ($q) => $q->where('zone_id', $zoneId), fn ($q) => $q->whereNull('zone_id'))
+                ->value('id');
+        }
+
+        $categoryId = '';
+        $subCategoryId = '';
+        if ($service !== '') {
+            $needle = mb_strtolower($service);
+            $category = Category::query()->withoutGlobalScope('translate')
+                ->where('is_active', 1)
+                ->whereRaw('LOWER(name) = ?', [$needle])
+                ->orderBy('position')
+                ->first(['id', 'position', 'parent_id']);
+            if ($category && (int) $category->position === 1) {
+                $categoryId = (string) $category->id;
+            } elseif ($category && $category->parent_id) {
+                $categoryId = (string) $category->parent_id;
+                $subCategoryId = (string) $category->id;
+            } else {
+                $catalogService = Service::query()->withoutGlobalScope('translate')
+                    ->where('is_active', 1)
+                    ->whereRaw('LOWER(name) = ?', [$needle])
+                    ->first(['id', 'category_id', 'sub_category_id']);
+                if ($catalogService) {
+                    $categoryId = (string) $catalogService->category_id;
+                    $subCategoryId = (string) $catalogService->sub_category_id;
+                }
+            }
+        }
+
+        return [
+            'name' => self::realCustomerName($providerLead->name)
+                ?? self::realCustomerName($this->resolveWhatsAppUser($whatsAppPhone)?->name),
+            'phone_number' => $this->normalizeLeadPhone($whatsAppPhone) ?? $whatsAppPhone,
+            'source_id' => $this->resolveSourceIdForWhatsAppPhone($whatsAppPhone),
+            'ad_source_id' => $this->resolveAdSourceIdForWhatsAppPhone($whatsAppPhone),
+            'lead_type' => Lead::TYPE_PROVIDER,
+            'date_time_of_lead_received' => ($providerLead->created_at ?? now())->format('Y-m-d\TH:i'),
+            'remarks' => 'WhatsApp provider request '.$providerLead->lead_id.'.',
+            'district_id' => $districtId,
+            'full_address' => mb_substr($address, 0, 1000),
+            'zone_ids' => $zoneId !== '' ? [$zoneId] : [],
+            'area_id' => $area,
+            'provider_service_category' => $categoryId,
+            'provider_service_subcategory' => $subCategoryId,
+            'provider_service_details' => mb_substr($service, 0, 1000),
+        ];
     }
 
     public function ensureLeadTypeForPhone(string $whatsAppPhone, string $leadType, ?string $name = null): ?Lead

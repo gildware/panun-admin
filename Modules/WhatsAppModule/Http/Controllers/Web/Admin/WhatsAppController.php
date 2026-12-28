@@ -190,17 +190,18 @@ class WhatsAppController extends Controller
         if ($tab === 'leads') {
             try {
                 $page = (int) $request->get('page', 1);
-                $cacheKey = 'whatsapp_leads_page1';
+                $cacheKey = 'whatsapp_leads_page1_v2';
                 $ttl = config('whatsappmodule.cache_ttl', 60);
+                $columns = ['lead_id', 'phone', 'name', 'address', 'service', 'status', 'crm_lead_id', 'cancellation_reason', 'created_at'];
                 if ($page === 1 && $ttl > 0) {
-                    $leads = Cache::remember($cacheKey, $ttl, function () {
-                        return ProviderLead::select(['lead_id', 'phone', 'name', 'address', 'service', 'status', 'created_at'])
+                    $leads = Cache::remember($cacheKey, $ttl, function () use ($columns) {
+                        return ProviderLead::select($columns)
                             ->orderByDesc('created_at')
                             ->simplePaginate(20);
                     });
                     $leads->withPath($request->url())->appends($request->query());
                 } else {
-                    $leads = ProviderLead::select(['lead_id', 'phone', 'name', 'address', 'service', 'status', 'created_at'])
+                    $leads = ProviderLead::select($columns)
                         ->orderByDesc('created_at')
                         ->simplePaginate(20)->withQueryString();
                 }
@@ -210,23 +211,27 @@ class WhatsAppController extends Controller
                 $leads = new \Illuminate\Pagination\LengthAwarePaginator([], 0, 20);
                 $leadsError = $e->getMessage();
             }
-            return $this->waConversationsIndexView($request, $tab, compact('leads', 'leadsError'));
+            $openProviderLeadIds = app(WhatsAppLeadLifecycleService::class)->openLeadIdsForProviderLeads(
+                collect($leads->items())->filter(fn ($row) => $row->isAwaitingStaff())
+            );
+
+            return $this->waConversationsIndexView($request, $tab, compact('leads', 'leadsError', 'openProviderLeadIds'));
         }
 
         if ($tab === 'bookings') {
             try {
                 $page = (int) $request->get('page', 1);
-                $cacheKey = 'whatsapp_bookings_page1_v2';
+                $cacheKey = 'whatsapp_bookings_page1_v3';
                 $ttl = config('whatsappmodule.cache_ttl', 60);
                 if ($page === 1 && $ttl > 0) {
                     $bookings = Cache::remember($cacheKey, $ttl, function () {
-                        return WhatsAppBooking::select(['booking_id', 'id', 'phone', 'name', 'service', 'status', 'cancellation_reason', 'system_booking_id', 'created_at'])
+                        return WhatsAppBooking::select(['booking_id', 'id', 'phone', 'name', 'service', 'status', 'cancellation_reason', 'system_booking_id', 'lead_id', 'created_at'])
                             ->orderByDesc('created_at')
                             ->simplePaginate(20);
                     });
                     $bookings->withPath($request->url())->appends($request->query());
                 } else {
-                    $bookings = WhatsAppBooking::select(['booking_id', 'id', 'phone', 'name', 'service', 'status', 'cancellation_reason', 'system_booking_id', 'created_at'])
+                    $bookings = WhatsAppBooking::select(['booking_id', 'id', 'phone', 'name', 'service', 'status', 'cancellation_reason', 'system_booking_id', 'lead_id', 'created_at'])
                         ->orderByDesc('created_at')
                         ->simplePaginate(20)->withQueryString();
                 }
@@ -236,7 +241,12 @@ class WhatsAppController extends Controller
                 $bookings = new \Illuminate\Pagination\LengthAwarePaginator([], 0, 20);
                 $bookingsError = $e->getMessage();
             }
-            return $this->waConversationsIndexView($request, $tab, compact('bookings', 'bookingsError'));
+            $openBookingLeadIds = app(WhatsAppLeadLifecycleService::class)->openLeadIdsForBookings(
+                collect($bookings->items())->filter(fn ($booking) => empty($booking->system_booking_id)
+                    && ($booking->status ?? '') !== WhatsAppBooking::STATUS_CANCELLED)
+            );
+
+            return $this->waConversationsIndexView($request, $tab, compact('bookings', 'bookingsError', 'openBookingLeadIds'));
         }
 
         if ($tab === 'users') {
@@ -439,11 +449,162 @@ class WhatsAppController extends Controller
         $wa->cancellation_reason = $validated['cancellation_reason'];
         $wa->save();
 
-        Cache::forget('whatsapp_bookings_page1_v2');
+        Cache::forget('whatsapp_bookings_page1_v3');
 
         Toastr::success(translate('WhatsApp_booking_cancelled'));
 
         return redirect()->route('admin.whatsapp.conversations.index', ['channel' => SocialInboxChannel::current(), 'tab' => 'bookings']);
+    }
+
+    /**
+     * Staff action: create (or link) an open customer lead for a WhatsApp booking request.
+     */
+    public function createLeadForWhatsAppBooking(Request $request): RedirectResponse
+    {
+        $this->authorize('lead_add');
+
+        $validated = $request->validate([
+            'booking_id' => ['required', 'string', 'max:64'],
+            'link_only' => ['nullable', 'boolean'],
+        ]);
+        $linkOnly = $request->boolean('link_only');
+
+        $back = redirect()->route('admin.whatsapp.conversations.index', ['channel' => SocialInboxChannel::current(), 'tab' => 'bookings']);
+        $wa = WhatsAppBooking::query()->where('booking_id', $validated['booking_id'])->first();
+        if (! $wa) {
+            Toastr::error(translate('Not_found'));
+
+            return $back;
+        }
+
+        if (trim((string) ($wa->system_booking_id ?? '')) !== ''
+            || (string) ($wa->status ?? '') === WhatsAppBooking::STATUS_CANCELLED) {
+            Toastr::error(translate('WhatsApp_booking_lead_not_allowed'));
+
+            return $back;
+        }
+
+        $lock = Cache::lock('whatsapp_booking_create_lead:'.$wa->phone, 30);
+        if (! $lock->get()) {
+            Toastr::warning(translate('WhatsApp_booking_lead_in_progress'));
+
+            return $back;
+        }
+
+        try {
+            $result = app(WhatsAppLeadLifecycleService::class)->createLeadForBooking($wa->fresh() ?? $wa, $linkOnly);
+        } catch (\Throwable $e) {
+            report($e);
+            Toastr::error(translate('Something_went_wrong'));
+
+            return $back;
+        } finally {
+            $lock->release();
+        }
+
+        if (! $result) {
+            Toastr::error(translate($linkOnly ? 'WhatsApp_booking_open_lead_missing' : 'Phone_number_is_required'));
+
+            return $back;
+        }
+
+        Cache::forget('whatsapp_bookings_page1_v3');
+        Toastr::success(translate($result['created'] ? 'WhatsApp_booking_lead_created' : 'WhatsApp_booking_lead_linked'));
+
+        return redirect()->route('admin.lead.show', $result['lead']->id);
+    }
+
+    public function cancelWhatsAppProviderLead(Request $request): RedirectResponse
+    {
+        $this->authorize('lead_add');
+
+        $validated = $request->validate([
+            'lead_id' => ['required', 'string', 'max:255'],
+            'cancellation_reason' => ['required', 'string', 'min:3', 'max:2000'],
+        ]);
+
+        $back = redirect()->route('admin.whatsapp.conversations.index', ['channel' => SocialInboxChannel::current(), 'tab' => 'leads']);
+        $providerLead = ProviderLead::query()->where('lead_id', $validated['lead_id'])->first();
+        if (! $providerLead) {
+            Toastr::error(translate('Not_found'));
+
+            return $back;
+        }
+        if (! $providerLead->isAwaitingStaff()) {
+            Toastr::error(translate('WhatsApp_provider_lead_not_allowed'));
+
+            return $back;
+        }
+
+        $providerLead->status = ProviderLead::STATUS_CANCELLED;
+        $providerLead->cancellation_reason = $validated['cancellation_reason'];
+        $providerLead->save();
+        Cache::forget('whatsapp_leads_page1_v2');
+
+        Toastr::success(translate('WhatsApp_provider_lead_cancelled'));
+
+        return $back;
+    }
+
+    /**
+     * Staff action: open the existing CRM lead for a WhatsApp provider request and mark the request handled.
+     */
+    public function linkWhatsAppProviderLead(Request $request): RedirectResponse
+    {
+        $this->authorize('lead_add');
+
+        $validated = $request->validate([
+            'lead_id' => ['required', 'string', 'max:255'],
+        ]);
+
+        $back = redirect()->route('admin.whatsapp.conversations.index', ['channel' => SocialInboxChannel::current(), 'tab' => 'leads']);
+        $providerLead = ProviderLead::query()->where('lead_id', $validated['lead_id'])->first();
+        if (! $providerLead) {
+            Toastr::error(translate('Not_found'));
+
+            return $back;
+        }
+        if (! $providerLead->isAwaitingStaff()) {
+            if ($providerLead->crm_lead_id && Lead::query()->whereKey($providerLead->crm_lead_id)->exists()) {
+                return redirect()->route('admin.lead.show', $providerLead->crm_lead_id);
+            }
+            Toastr::error(translate('WhatsApp_provider_lead_not_allowed'));
+
+            return $back;
+        }
+
+        $lock = Cache::lock('whatsapp_provider_lead_create_lead:'.$providerLead->phone, 30);
+        if (! $lock->get()) {
+            Toastr::warning(translate('WhatsApp_booking_lead_in_progress'));
+
+            return $back;
+        }
+
+        try {
+            $lifecycle = app(WhatsAppLeadLifecycleService::class);
+            $openId = $lifecycle->openLeadIdsForProviderLeads([$providerLead])[(string) $providerLead->lead_id] ?? null;
+            $lead = $openId ? Lead::query()->find($openId) : null;
+            if ($lead) {
+                $lifecycle->markProviderLeadHandled($providerLead, $lead);
+            }
+        } catch (\Throwable $e) {
+            report($e);
+            Toastr::error(translate('Something_went_wrong'));
+
+            return $back;
+        } finally {
+            $lock->release();
+        }
+
+        if (! $lead) {
+            Toastr::error(translate('WhatsApp_booking_open_lead_missing'));
+
+            return $back;
+        }
+
+        Toastr::success(translate('WhatsApp_provider_lead_linked'));
+
+        return redirect()->route('admin.lead.show', $lead->id);
     }
 
     /**
@@ -1940,7 +2101,7 @@ class WhatsAppController extends Controller
                     ->map(function ($row) {
                         $parts = array_filter([
                             (string) ($row->service ?? ''),
-                            (string) ($row->status ?? ''),
+                            trim((string) ($row->status ?? '')) !== '' ? ProviderLead::staffStatusMeta($row->status)['label'] : '',
                         ]);
 
                         return [
@@ -1974,6 +2135,9 @@ class WhatsAppController extends Controller
                         $bid = $row->booking_id ?? $row->id;
                         $svc = trim((string) ($row->service ?? ''));
                         $st = trim((string) ($row->status ?? ''));
+                        if ($st !== '') {
+                            $st = WhatsAppBooking::staffStatusMeta($st)['label'];
+                        }
                         $snippet = $svc !== '' && $st !== '' ? $svc . ' · ' . $st : ($svc !== '' ? $svc : $st);
 
                         return [

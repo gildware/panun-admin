@@ -1506,6 +1506,9 @@
                 if ($form[0]) {
                     $form[0].reset();
                 }
+                if (waSkipCategory) {
+                    $(waSkipCategory).trigger('change.select2');
+                }
                 $('#call-log-mode-input').val('add');
                 $('#call-log-method-input').prop('disabled', true);
                 $form.attr('action', storeUrl);
@@ -1780,6 +1783,26 @@
             }
             if (waSkipCategory) {
                 waSkipCategory.addEventListener('change', evaluateForm);
+                if ($.fn.select2) {
+                    var $waSkipSelect = $(waSkipCategory);
+                    if (!$waSkipSelect.hasClass('select2-hidden-accessible')) {
+                        $waSkipSelect.select2({
+                            width: '100%',
+                            placeholder: waSkipCategory.getAttribute('data-placeholder') || 'Select reason',
+                            allowClear: true,
+                            minimumResultsForSearch: 0,
+                            dropdownParent: $modal,
+                        });
+                        $waSkipSelect.on('change.mclWaSkip select2:select.mclWaSkip select2:clear.mclWaSkip', evaluateForm);
+                        $waSkipSelect.on('select2:open.mclWaSkip', function () {
+                            var search = document.querySelector('.select2-container--open .select2-search__field');
+                            if (search) {
+                                search.placeholder = 'Search reason';
+                                search.focus();
+                            }
+                        });
+                    }
+                }
             }
             if (waSkipDetails) {
                 waSkipDetails.addEventListener('input', evaluateForm);
