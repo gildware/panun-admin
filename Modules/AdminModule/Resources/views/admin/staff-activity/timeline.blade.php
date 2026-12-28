@@ -128,9 +128,9 @@
                             </span>
                         @endif
                     </div>
-                    <div class="sa-kpi">
-                        <small>Off-Shift Work</small>
-                        <strong class="ai">{{ $kpis['off_shift_work'] }}</strong>
+                    <div class="sa-kpi{{ !empty($timeline['extra_work_sessions']) ? ' is-extra' : '' }}" title="Time worked outside scheduled shift hours">
+                        <small>Worked Extra</small>
+                        <strong class="extra">{{ $kpis['off_shift_work'] }}</strong>
                     </div>
                     <div class="sa-kpi">
                         <small>Calls Checked Live</small>
@@ -227,7 +227,7 @@
                             <span><i class="sa-sw" style="background:#64748b"></i>Background</span>
                             <span><i class="sa-sw" style="background:#06b6d4"></i>Break</span>
                             <span><i class="sa-sw" style="background:#dc2626"></i>On-Shift Offline</span>
-                            <span><i class="sa-sw" style="background:#6d5dfc"></i>Off-Shift Work</span>
+                            <span><i class="sa-sw seg-overtime"></i>Worked Extra</span>
                         </div>
                     </div>
 
@@ -381,6 +381,17 @@
                         </div>
                     </div>
 
+                    @if(!empty($timeline['extra_work_sessions']))
+                        <div class="sa-extra-strip" id="sa-extra-strip">
+                            <span class="sa-extra-title"><i class="sa-sw seg-overtime"></i>Worked Extra · {{ $kpis['off_shift_work'] }}</span>
+                            @foreach($timeline['extra_work_sessions'] as $extraSession)
+                                <span class="sa-extra-chip" title="{{ $extraSession['context'] }}">
+                                    {{ $extraSession['time_range_label'] }} <b>{{ $extraSession['duration_label'] }}</b>
+                                </span>
+                            @endforeach
+                        </div>
+                    @endif
+
                     <div class="sa-detail-banner" id="sa-timeline-detail">
                         <div id="sa-timeline-detail-text">
                             @if($defaultDetail && ! empty($defaultDetail['info_html']))
@@ -503,7 +514,7 @@
                     };
 
                     $hlStats = [];
-                    foreach (['offline', 'break', 'idle', 'anomaly'] as $hk) {
+                    foreach (['offline', 'break', 'idle', 'anomaly', 'extra'] as $hk) {
                         $matched = $feedCollection->filter(fn ($it) => ($it['highlight_kind'] ?? null) === $hk);
                         $hlStats[$hk] = [
                             'count' => $matched->count(),
@@ -518,6 +529,7 @@
                         'call' => 'Call',
                         'away_gap' => 'Offline / Break / Idle',
                         'auth' => 'Auth',
+                        'extra_work' => 'Worked Extra',
                     ];
                     if ($canManageAll) {
                         $actionTypeOptions['anomaly'] = 'Anomaly';
@@ -603,6 +615,13 @@
                                 Idle
                                 <span class="sa-hl-meta">{{ $hlStats['idle']['count'] }}@if($hlStats['idle']['dur'] !== '') &middot; {{ $hlStats['idle']['dur'] }}@endif</span>
                             </button>
+                            @if($hlStats['extra']['count'] > 0)
+                                <button type="button" class="sa-hl-chip tone-extra" data-hl-filter="hl:extra">
+                                    <span class="sa-hl-dot"></span>
+                                    Worked Extra
+                                    <span class="sa-hl-meta">{{ $hlStats['extra']['count'] }}@if($hlStats['extra']['dur'] !== '') &middot; {{ $hlStats['extra']['dur'] }}@endif</span>
+                                </button>
+                            @endif
                             @if($canManageAll && $hlStats['anomaly']['count'] > 0)
                                 <button type="button" class="sa-hl-chip tone-anomaly" data-hl-filter="hl:anomaly">
                                     <span class="sa-hl-dot"></span>
@@ -660,6 +679,10 @@
                                         } elseif ($highlightKind === 'break') {
                                             $primaryCatLabel = $subTypeLabel ?: 'Break';
                                             $primaryCatTone = $actionTypeTone === 'warn' ? 'warn' : 'info';
+                                            $showSubType = false;
+                                        } elseif ($highlightKind === 'extra') {
+                                            $primaryCatLabel = 'Worked Extra';
+                                            $primaryCatTone = 'extra';
                                             $showSubType = false;
                                         } elseif ($highlightKind === 'idle') {
                                             $primaryCatLabel = 'Idle';
@@ -726,7 +749,7 @@
                                         <div class="sa-log-main">
                                             <div class="sa-log-details">{!! $item['details_html'] ?? $item['html'] !!}</div>
                                             <div class="sa-log-tags">
-                                                <span class="sa-log-tag-pill{{ $shiftKey === 'off_shift' ? ' is-offshift' : '' }}">{{ $shiftLabel }}</span>
+                                                <span class="sa-log-tag-pill{{ !empty($item['is_extra_work']) ? ' is-extra' : ($shiftKey === 'off_shift' ? ' is-offshift' : '') }}">{{ $shiftLabel }}</span>
                                                 @if($canManageAll && !empty($item['device_label']))
                                                     <span class="sa-log-tag-pill{{ ($item['device'] ?? '') === 'mobile' ? ' is-mobile' : '' }}">{{ $item['device_label'] }}</span>
                                                 @endif

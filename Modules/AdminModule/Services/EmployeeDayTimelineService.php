@@ -431,6 +431,8 @@ class EmployeeDayTimelineService
             $axisTicks[] = $axisEnd->format('H:i');
         }
 
+        $extraWorkSessions = $this->buildExtraWorkSessions($intervals, $shift, $dayStart, $dayEnd, $isToday);
+
         // 9. Build unified chronological Activity Feed (device & anomaly tags included for managers/admins only)
         $feed = $this->buildActivityFeed(
             $uid,
@@ -442,7 +444,8 @@ class EmployeeDayTimelineService
             $activityLogs,
             $includeManagerDiagnostics ? ($engagement['ghost_windows'] ?? []) : [],
             $includeManagerDiagnostics ? ($engagement['buckets'] ?? []) : [],
-            $includeManagerDiagnostics
+            $includeManagerDiagnostics,
+            $extraWorkSessions
         );
 
         $feedDeviceCounts = $includeManagerDiagnostics
@@ -469,6 +472,7 @@ class EmployeeDayTimelineService
             'shift_bracket' => $shiftBracket,
             'shift_brackets' => $shiftBrackets,
             'segments' => $segments,
+            'extra_work_sessions' => $extraWorkSessions,
             'engagement' => $engagement,
             'engagement_slots' => $engagementSlots,
             'active_devices' => $activeDevices,
@@ -615,7 +619,7 @@ class EmployeeDayTimelineService
                 $kindLabel = 'On Call · '.($matchedCall['source_label'] ?? 'Verified Call');
             } elseif ($status === StaffPresenceService::STATUS_ONLINE) {
                 $css = $inShift ? 'seg-active' : 'seg-overtime';
-                $kindLabel = $inShift ? 'Active On-Shift' : 'Off-Shift Work';
+                $kindLabel = $inShift ? 'Active On-Shift' : 'Worked Extra';
             } elseif ($status === StaffPresenceService::STATUS_IDLE) {
                 $css = 'seg-idle';
                 $kindLabel = $inShift ? 'Auto-Idle On-Shift' : 'Idle Off-Shift';
@@ -643,7 +647,9 @@ class EmployeeDayTimelineService
                 'status' => $status,
                 'in_shift' => $inShift,
                 'kind_label' => $kindLabel,
-                'period' => ($isIgnoredShortOffline || ($css === 'seg-call' && ($matchedCall['source'] ?? null) !== 'approved_phone_call')) ? null : $matchedPeriod,
+                'period' => ($isIgnoredShortOffline
+                    || (! $inShift && $css === 'seg-off-out')
+                    || ($css === 'seg-call' && ($matchedCall['source'] ?? null) !== 'approved_phone_call')) ? null : $matchedPeriod,
                 'call' => $css === 'seg-call' ? $matchedCall : null,
             ];
         }
@@ -663,7 +669,7 @@ class EmployeeDayTimelineService
                 && in_array($rawSegments[$i + 1]['css'], $nonOfflineCss, true)) {
                 $rawSegments[$i]['status'] = StaffPresenceService::STATUS_ONLINE;
                 $rawSegments[$i]['css'] = $seg['in_shift'] ? 'seg-active' : 'seg-overtime';
-                $rawSegments[$i]['kind_label'] = $seg['in_shift'] ? 'Active On-Shift' : 'Off-Shift Work';
+                $rawSegments[$i]['kind_label'] = $seg['in_shift'] ? 'Active On-Shift' : 'Worked Extra';
             }
         }
 
@@ -743,6 +749,8 @@ class EmployeeDayTimelineService
                 $reasonPart = ($rText !== '' ? ' — Reason: <i>'.e($rText).'</i>' : '').$expectedPart.$proofLinkPart.' · Status: <b>'.e($reviewBadge).'</b>';
             } elseif ($isAwayGap) {
                 $reasonPart = ' — <i>No reason submitted yet</i>';
+            } elseif ($seg['css'] === 'seg-overtime') {
+                $reasonPart = ' — <i>Worked outside scheduled shift hours</i>';
             }
 
             $devicePart = '';
@@ -766,7 +774,7 @@ class EmployeeDayTimelineService
                 $shortText = match ($seg['css']) {
                     'seg-active' => 'Active',
                     'seg-call' => 'On Call',
-                    'seg-overtime' => 'Off-Shift',
+                    'seg-overtime' => 'Worked Extra',
                     'seg-break' => 'Break',
                     'seg-idle', 'seg-off-in', 'seg-late' => $durLabel,
                     default => '',
@@ -778,7 +786,7 @@ class EmployeeDayTimelineService
             $zoomKindShort = match ($seg['css']) {
                 'seg-active' => 'Active',
                 'seg-call' => 'On Call',
-                'seg-overtime' => 'Off-Shift',
+                'seg-overtime' => 'Worked Extra',
                 'seg-break' => 'Break',
                 'seg-idle' => 'Idle',
                 'seg-bg' => 'Bg',
@@ -814,6 +822,106 @@ class EmployeeDayTimelineService
     }
 
     /**
+     * Group online work done outside scheduled shift windows into "Worked Extra" sessions.
+     *
+     * @param  array<int, array{start: int, end: int, status: string, priority: int}>  $intervals
+     * @param  array<string, mixed>  $shift
+     * @return list<array<string, mixed>>
+     */
+    private function buildExtraWorkSessions(array $intervals, array $shift, Carbon $dayStart, Carbon $dayEnd, bool $isToday): array
+    {
+        $tz = EmployeeShiftService::TIMEZONE;
+        $shiftWindows = EmployeeShiftService::shiftWindows($shift);
+        $mergeGapSec = 15 * 60;
+        $sessions = [];
+
+        foreach (EmployeeShiftService::offShiftIntervalsForDay($shift, $dayStart, $dayEnd) as $range) {
+            $rStart = $range['start']->timestamp;
+            $rEnd = $range['end']->timestamp;
+
+            $overlapping = array_values(array_filter(
+                $intervals,
+                fn (array $iv) => $iv['end'] > $rStart && $iv['start'] < $rEnd
+            ));
+            if ($overlapping === []) {
+                continue;
+            }
+
+            $points = [$rStart, $rEnd];
+            foreach ($overlapping as $iv) {
+                $points[] = max($rStart, $iv['start']);
+                $points[] = min($rEnd, $iv['end']);
+            }
+            $points = array_values(array_unique($points));
+            sort($points);
+
+            $blocks = [];
+            for ($i = 0; $i < count($points) - 1; $i++) {
+                $s = $points[$i];
+                $e = $points[$i + 1];
+                $active = null;
+                foreach ($overlapping as $iv) {
+                    if ($iv['start'] <= $s && $iv['end'] >= $e && ($active === null || $iv['priority'] >= $active['priority'])) {
+                        $active = $iv;
+                    }
+                }
+                if (($active['status'] ?? null) !== StaffPresenceService::STATUS_ONLINE) {
+                    continue;
+                }
+
+                $last = count($blocks) - 1;
+                if ($last >= 0 && $s - $blocks[$last]['end'] <= $mergeGapSec) {
+                    $blocks[$last]['end'] = $e;
+                    $blocks[$last]['seconds'] += $e - $s;
+                } else {
+                    $blocks[] = ['start' => $s, 'end' => $e, 'seconds' => $e - $s];
+                }
+            }
+
+            $prevWindow = null;
+            $nextWindow = null;
+            foreach ($shiftWindows as $win) {
+                if ($win['end']->timestamp <= $rStart) {
+                    $prevWindow = $win;
+                } elseif ($nextWindow === null && $win['start']->timestamp >= $rEnd) {
+                    $nextWindow = $win;
+                }
+            }
+
+            foreach ($blocks as $block) {
+                if ($block['seconds'] < 60) {
+                    continue;
+                }
+                $start = Carbon::createFromTimestamp($block['start'], $tz);
+                $end = Carbon::createFromTimestamp($block['end'], $tz);
+                $isOngoing = $isToday && $block['end'] >= $dayEnd->timestamp && $rEnd >= $dayEnd->timestamp;
+                $rangeMeta = $this->formatTimelineRange($start, $end, $isOngoing);
+
+                $sincePrev = $prevWindow !== null ? $block['start'] - $prevWindow['end']->timestamp : PHP_INT_MAX;
+                $untilNext = $nextWindow !== null ? $nextWindow['start']->timestamp - $block['end'] : PHP_INT_MAX;
+                $context = match (true) {
+                    $prevWindow !== null && $nextWindow !== null && min($sincePrev, $untilNext) > $mergeGapSec => 'Between scheduled shifts',
+                    $prevWindow !== null && $sincePrev <= $untilNext => 'After the shift ended at '.$prevWindow['end']->format('h:i A'),
+                    $nextWindow !== null => 'Before the shift starting at '.$nextWindow['start']->format('h:i A'),
+                    default => 'No scheduled shift for this day',
+                };
+
+                $sessions[] = [
+                    'start_ts' => $block['start'],
+                    'end_ts' => $block['end'],
+                    'is_ongoing' => $isOngoing,
+                    'duration_seconds' => $block['seconds'],
+                    'duration_label' => $this->presenceService->formatDuration($block['seconds']),
+                    'time_range_label' => $rangeMeta['time_range_label'],
+                    'context' => $context,
+                ];
+            }
+        }
+
+        return $sessions;
+    }
+
+    /**
      * Build unified chronological feed across presence gaps, calls, view logs, and work mutations.
      *
      * @param  array<string, mixed>  $shift
@@ -832,7 +940,8 @@ class EmployeeDayTimelineService
         Collection $activityLogs,
         array $ghostWindows = [],
         array $engagementBuckets = [],
-        bool $includeManagerDiagnostics = true
+        bool $includeManagerDiagnostics = true,
+        array $extraWorkSessions = []
     ): array {
         $tz = EmployeeShiftService::TIMEZONE;
         $items = [];
@@ -909,26 +1018,6 @@ class EmployeeDayTimelineService
             return $item;
         };
 
-        // Determine first & last active (non-offline) timestamps on this day to detect mid-session offline gaps on off-shift days
-        $firstActiveTs = null;
-        $lastActiveTs = null;
-        foreach ($periods as $ap) {
-            if ($ap->status === StaffPresenceService::STATUS_OFFLINE) {
-                continue;
-            }
-            $apStart = $ap->started_at->copy()->timezone($tz)->max($dayStart)->timestamp;
-            $apEnd = ($ap->ended_at ? $ap->ended_at->copy()->timezone($tz) : $dayEnd->copy())->min($dayEnd)->timestamp;
-            if ($apEnd <= $apStart) {
-                continue;
-            }
-            if ($firstActiveTs === null || $apStart < $firstActiveTs) {
-                $firstActiveTs = $apStart;
-            }
-            if ($lastActiveTs === null || $apEnd > $lastActiveTs) {
-                $lastActiveTs = $apEnd;
-            }
-        }
-
         // Coalesce fragmented back-to-back Auto-Idle heartbeat slices (<= 15s apart with no real active burst between them)
         $feedPeriods = [];
         $lastIdleIdx = null;
@@ -980,6 +1069,31 @@ class EmployeeDayTimelineService
             }
         }
 
+        // Offline gaps only count inside scheduled shift windows
+        $shiftWindows = EmployeeShiftService::shiftWindows($shift);
+        $clippedPeriods = [];
+        foreach ($feedPeriods as $fp) {
+            if ($fp['period']->status !== StaffPresenceService::STATUS_OFFLINE) {
+                $clippedPeriods[] = $fp;
+
+                continue;
+            }
+            foreach ($shiftWindows as $win) {
+                $clipStart = $fp['start']->copy()->max($win['start'])->copy();
+                $clipEnd = $fp['end']->copy()->min($win['end'])->copy();
+                if ($clipEnd->lte($clipStart)) {
+                    continue;
+                }
+                $clippedPeriods[] = [
+                    'period' => $fp['period'],
+                    'start' => $clipStart,
+                    'end' => $clipEnd,
+                    'is_ongoing' => $fp['is_ongoing'] && $clipEnd->lt($win['end']),
+                ];
+            }
+        }
+        $feedPeriods = $clippedPeriods;
+
         // A. Away / Break / Idle / Late-login periods
         foreach ($feedPeriods as $fp) {
             /** @var StaffPresencePeriod $p */
@@ -997,21 +1111,7 @@ class EmployeeDayTimelineService
                 continue;
             }
 
-            $ctx = $contextTag($start);
-            $isExplainedOrReviewed = $p->explained_at !== null || $p->reason_category !== null || $p->review_status !== null;
-            $isMidSessionOffShiftOffline = $p->status === StaffPresenceService::STATUS_OFFLINE
-                && $ctx !== 'on_shift'
-                && $firstActiveTs !== null
-                && $lastActiveTs !== null
-                && $start->timestamp >= $firstActiveTs
-                && $end->timestamp <= $lastActiveTs;
-
-            if ($p->status === StaffPresenceService::STATUS_OFFLINE
-                && $ctx !== 'on_shift'
-                && ! $isExplainedOrReviewed
-                && ! $isMidSessionOffShiftOffline) {
-                continue;
-            }
+            $ctx = $p->status === StaffPresenceService::STATUS_OFFLINE ? 'on_shift' : $contextTag($start);
 
             $durLabel = $dur > 0 ? $this->presenceService->formatDuration($dur) : '<1m';
             $reasonText = trim(implode(' — ', array_filter([$p->reasonLabel(), $p->reason_note])));
@@ -1261,6 +1361,7 @@ class EmployeeDayTimelineService
             };
 
             $isAuthLog = $log->category === StaffActivityLog::CATEGORY_AUTH;
+            $isExtraWorkLog = $ctx !== 'on_shift' && ! $isAuthLog && $log->category !== StaffActivityLog::CATEGORY_PRESENCE;
             $tagType = $isAuthLog ? 'auth' : 'view';
             $actionType = $isAuthLog ? 'auth' : 'record_view';
             $actionTypeLabel = $isAuthLog ? 'Auth' : 'Record View';
@@ -1305,8 +1406,9 @@ class EmployeeDayTimelineService
                 'duration_sub' => null,
                 'session_count' => 1,
                 'sub_events' => $subEvents,
-                'right_text' => $ctx === 'on_shift' ? $catLabel : 'Off-Shift Work',
-                'right_tone' => $ctx === 'on_shift' ? 'slate' : 'ai',
+                'right_text' => $isExtraWorkLog ? 'Worked Extra' : $catLabel,
+                'right_tone' => $isExtraWorkLog ? 'extra' : 'slate',
+                'is_extra_work' => $isExtraWorkLog,
                 'period_id' => null,
                 'can_review' => false,
                 '_merge_key' => $mergeKey,
@@ -1365,7 +1467,7 @@ class EmployeeDayTimelineService
                     'session_count' => 1,
                     'sub_events' => [],
                     'right_text' => 'Follow-up',
-                    'right_tone' => $ctx === 'on_shift' ? 'ok' : 'ai',
+                    'right_tone' => $ctx === 'on_shift' ? 'ok' : 'extra',
                     'period_id' => null,
                     'can_review' => false,
                 ], $inferDeviceAt($at));
@@ -1417,7 +1519,7 @@ class EmployeeDayTimelineService
                     'session_count' => 1,
                     'sub_events' => [],
                     'right_text' => 'Booking FU',
-                    'right_tone' => $ctx === 'on_shift' ? 'ok' : 'ai',
+                    'right_tone' => $ctx === 'on_shift' ? 'ok' : 'extra',
                     'period_id' => null,
                     'can_review' => false,
                 ], $inferDeviceAt($at));
@@ -1477,8 +1579,8 @@ class EmployeeDayTimelineService
                     'duration_sub' => null,
                     'session_count' => 1,
                     'sub_events' => [],
-                    'right_text' => $ctx === 'on_shift' ? 'WhatsApp' : 'Off-Shift Work',
-                    'right_tone' => $ctx === 'on_shift' ? 'info' : 'ai',
+                    'right_text' => $ctx === 'on_shift' ? 'WhatsApp' : 'Worked Extra',
+                    'right_tone' => $ctx === 'on_shift' ? 'info' : 'extra',
                     'period_id' => null,
                     'can_review' => false,
                 ], $inferDeviceAt($at));
@@ -1541,9 +1643,69 @@ class EmployeeDayTimelineService
             ], $inferDeviceAt($gStart));
         }
 
-        usort($items, fn (array $a, array $b) => ($a['start_ts'] <=> $b['start_ts']) ?: ($a['end_ts'] <=> $b['end_ts']));
+        $sortFeed = fn (array $a, array $b) => ($a['start_ts'] <=> $b['start_ts']) ?: ($a['end_ts'] <=> $b['end_ts']);
+        usort($items, $sortFeed);
+        $items = $this->coalesceConsecutiveRecordViews($items, $tz);
 
-        return $this->coalesceConsecutiveRecordViews($items, $tz);
+        foreach ($items as &$item) {
+            $isWorkEvent = $item['is_extra_work'] ?? in_array($item['action_type'] ?? null, ['work_action', 'call'], true);
+            if ($isWorkEvent && in_array('off_shift', $item['tags'] ?? [], true)) {
+                $item['shift_label'] = 'Worked Extra';
+                $item['shift_tone'] = 'extra';
+                $item['is_extra_work'] = true;
+            }
+        }
+        unset($item);
+
+        // F. Worked Extra sessions outside scheduled shift hours
+        foreach ($extraWorkSessions as $session) {
+            $xStart = Carbon::createFromTimestamp($session['start_ts'], $tz);
+            $xEnd = Carbon::createFromTimestamp($session['end_ts'], $tz);
+            $xRange = $this->formatTimelineRange($xStart, $xEnd, $session['is_ongoing']);
+            $spanSec = $session['end_ts'] - $session['start_ts'];
+            $xHtml = '<b>Worked extra</b> · '.e($session['context']);
+
+            $items[] = $attachDevice([
+                'ts' => $session['start_ts'],
+                'start_ts' => $session['start_ts'],
+                'end_ts' => $session['end_ts'],
+                'has_range' => $xRange['has_range'],
+                'is_ongoing' => $session['is_ongoing'],
+                'time' => $xRange['start_time'],
+                'end_time' => $xRange['end_time'],
+                'time_range_label' => $xRange['time_range_label'],
+                'time_window' => $xRange['time_window'],
+                'tags' => ['off_shift', 'extra_work', 'hl_extra'],
+                'highlight_kind' => 'extra',
+                'shift_label' => 'Outside Shift',
+                'shift_tone' => 'extra',
+                'is_extra_work' => true,
+                'action_type' => 'extra_work',
+                'action_type_label' => 'Worked Extra',
+                'action_type_tone' => 'extra',
+                'type_label' => 'Worked Extra',
+                'type_tone' => 'extra',
+                'badge_text' => 'Worked Extra',
+                'badge_tone' => 'extra',
+                'html' => $xHtml.' ('.$session['duration_label'].')',
+                'details_html' => $xHtml,
+                'duration_seconds' => $session['duration_seconds'],
+                'duration_label' => $session['duration_label'],
+                'duration_sub' => $spanSec >= $session['duration_seconds'] + 120 ? 'active in this window' : null,
+                'session_count' => 1,
+                'sub_events' => [],
+                'right_text' => 'Worked Extra',
+                'right_tone' => 'extra',
+                'period_id' => null,
+                'can_review' => false,
+            ], $inferDeviceAt($xStart));
+        }
+
+        if ($extraWorkSessions !== []) {
+            usort($items, $sortFeed);
+        }
+
+        return $items;
     }
 
     /**

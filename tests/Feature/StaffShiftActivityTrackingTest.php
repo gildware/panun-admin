@@ -2092,7 +2092,7 @@ class StaffShiftActivityTrackingTest extends TestCase
         Carbon::setTestNow();
     }
 
-    public function test_activity_log_highlights_breaks_idle_and_offshift_mid_session_offline_gaps(): void
+    public function test_activity_log_highlights_breaks_idle_and_hides_offshift_offline_gaps(): void
     {
         // Sunday 2026-12-27 is a week-off day
         $t = fn (string $time) => EmployeeShiftService::toDbTime(Carbon::parse('2026-12-27 '.$time, EmployeeShiftService::TIMEZONE));
@@ -2116,7 +2116,7 @@ class StaffShiftActivityTrackingTest extends TestCase
             'shift_context' => StaffPresencePeriod::SHIFT_OFF_SHIFT,
             'device_type' => 'desktop',
         ]);
-        // Explained early offline gap -> MUST be shown
+        // Explained offline gap outside any scheduled shift -> hidden
         $explainedOffline = StaffPresencePeriod::query()->create([
             'user_id' => $emp->id,
             'status' => StaffPresenceService::STATUS_OFFLINE,
@@ -2179,16 +2179,14 @@ class StaffShiftActivityTrackingTest extends TestCase
 
         $this->assertNull($feed->firstWhere('period_id', (string) $overnightOffline->id));
 
-        $expItem = $feed->firstWhere('period_id', (string) $explainedOffline->id);
-        $this->assertNotNull($expItem);
-        $this->assertSame('offline', $expItem['highlight_kind']);
-        $this->assertTrue($expItem['can_review']);
+        $this->assertNull($feed->firstWhere('period_id', (string) $explainedOffline->id));
+        $this->assertNull($feed->firstWhere('period_id', (string) $midOffline->id));
+        $this->assertCount(0, $feed->where('highlight_kind', 'offline'));
 
-        $midItem = $feed->firstWhere('period_id', (string) $midOffline->id);
-        $this->assertNotNull($midItem);
-        $this->assertSame('offline', $midItem['highlight_kind']);
-        $this->assertSame('20m', $midItem['duration_label']);
-        $this->assertSame('Offline Gap', $midItem['right_text']);
+        $extraItems = $feed->where('highlight_kind', 'extra')->values();
+        $this->assertCount(2, $extraItems);
+        $this->assertSame(3600, $extraItems[0]['duration_seconds']);
+        $this->assertSame('Worked Extra', $extraItems[0]['action_type_label']);
 
         $brkItem = $feed->firstWhere('period_id', (string) $breakPeriod->id);
         $this->assertNotNull($brkItem);
@@ -2199,6 +2197,67 @@ class StaffShiftActivityTrackingTest extends TestCase
         $this->assertNotNull($idleItem);
         $this->assertSame('idle', $idleItem['highlight_kind']);
         $this->assertSame('7m', $idleItem['duration_label']);
+
+        Carbon::setTestNow();
+    }
+
+    public function test_offline_gaps_are_clipped_to_shift_windows_and_extra_work_is_shown(): void
+    {
+        $admin = $this->makeEmployee('Extra Admin', 'super-admin');
+        $emp = $this->makeEmployee('Extra Staff', 'admin-employee');
+        PeopleProfile::query()->create(['user_id' => $emp->id, 'department' => 'Leads', 'require_panel_login' => true]);
+
+        $days = [];
+        foreach (array_keys(\Modules\AdminModule\Entities\PeopleShiftWeeklySchedule::DAYS) as $dk) {
+            $days[$dk] = ['is_off' => false, 'slots' => [['start' => '08:00', 'end' => '11:00'], ['start' => '17:00', 'end' => '22:00']]];
+        }
+        $req = \Illuminate\Http\Request::create('/admin/staff-activity/shifts/weekly', 'POST', [
+            'user_id' => (string) $emp->id,
+            'require_panel_login' => 1,
+            'days' => $days,
+        ]);
+        $req->headers->set('Accept', 'application/json');
+        $req->setUserResolver(fn () => $admin);
+        app(\Modules\AdminModule\Http\Controllers\Web\Admin\StaffShiftRosterController::class)->saveWeekly($req);
+        app(EmployeeShiftService::class)->clearCache();
+
+        $t = fn (string $time) => EmployeeShiftService::toDbTime(Carbon::parse('2026-12-28 '.$time, EmployeeShiftService::TIMEZONE));
+        $period = fn (string $status, string $from, ?string $to) => StaffPresencePeriod::query()->create([
+            'user_id' => $emp->id,
+            'status' => $status,
+            'started_at' => $t($from),
+            'ended_at' => $to ? $t($to) : null,
+            'shift_context' => StaffPresencePeriod::SHIFT_ON_SHIFT,
+            'device_type' => 'desktop',
+        ]);
+
+        $period(StaffPresenceService::STATUS_ONLINE, '08:00:00', '09:00:00');
+        $inShiftGap = $period(StaffPresenceService::STATUS_OFFLINE, '09:00:00', '09:30:00');
+        $period(StaffPresenceService::STATUS_ONLINE, '09:30:00', '11:30:00');
+        $spanningGap = $period(StaffPresenceService::STATUS_OFFLINE, '11:30:00', '17:30:00');
+        $period(StaffPresenceService::STATUS_ONLINE, '17:30:00', '22:00:00');
+        $afterShiftGap = $period(StaffPresenceService::STATUS_OFFLINE, '22:00:00', null);
+
+        Carbon::setTestNow($t('23:00:00'));
+        $timeline = app(EmployeeDayTimelineService::class)->build($emp->fresh(), Carbon::parse('2026-12-28', EmployeeShiftService::TIMEZONE), includeManagerDiagnostics: true);
+        $feed = collect($timeline['feed']);
+
+        $this->assertSame('09:00 AM – 09:30 AM', $feed->firstWhere('period_id', (string) $inShiftGap->id)['time_range_label']);
+        $clipped = $feed->where('period_id', (string) $spanningGap->id)->values();
+        $this->assertCount(1, $clipped);
+        $this->assertSame('05:00 PM – 05:30 PM', $clipped[0]['time_range_label']);
+        $this->assertSame('On-Shift', $clipped[0]['shift_label']);
+        $this->assertNull($feed->firstWhere('period_id', (string) $afterShiftGap->id));
+
+        $extra = $feed->where('highlight_kind', 'extra')->values();
+        $this->assertCount(1, $extra);
+        $this->assertSame('11:00 AM – 11:30 AM', $extra[0]['time_range_label']);
+        $this->assertSame('30m', $extra[0]['duration_label']);
+        $this->assertSame('30m', $timeline['kpis']['off_shift_work']);
+
+        $extraSeg = collect($timeline['segments'])->firstWhere('css', 'seg-overtime');
+        $this->assertNotNull($extraSeg);
+        $this->assertStringContainsString('Worked Extra', $extraSeg['info_html']);
 
         Carbon::setTestNow();
     }
