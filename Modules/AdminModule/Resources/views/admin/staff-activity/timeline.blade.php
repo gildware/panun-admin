@@ -30,7 +30,7 @@
                     <span class="sa-mock-meta">
                         {{ implode(' · ', array_filter([$timeline['date_label'], $shift['work_location'], $shift['department']])) }}
                     </span>
-                    <span class="sa-mock-badge">Shift: {{ !empty($shift['is_split_shift']) ? ($shift['human_window_label'] ?? $shift['window_label']) : $shift['window_label'] }}</span>
+                    <span class="sa-mock-badge">Shift: {{ !empty($shift['is_scheduled']) ? ($shift['human_window_label'] ?? $shift['window_label']) : $shift['window_label'] }}</span>
                     @php
                         $activeDevices = $timeline['active_devices'] ?? [];
                         $liveDevCount = (int) ($activeDevices['active_count'] ?? 0);
@@ -181,8 +181,8 @@
                         'start_sec' => 8 * 3600,
                         'end_sec' => 22 * 3600,
                         'total_seconds' => 14 * 3600,
-                        'start_label' => '08:00',
-                        'end_label' => '22:00',
+                        'start_label' => '8:00 AM',
+                        'end_label' => '10:00 PM',
                     ];
                 @endphp
                 <div class="sa-gantt-wrap" id="sa-gantt-wrap">
@@ -228,6 +228,9 @@
                             <span><i class="sa-sw" style="background:#06b6d4"></i>Break</span>
                             <span><i class="sa-sw" style="background:#dc2626"></i>On-Shift Offline</span>
                             <span><i class="sa-sw seg-overtime"></i>Worked Extra</span>
+                            @if(!empty($axisMeta['now_ts']))
+                                <span><i class="sa-sw sa-sw-now"></i>Current Time</span>
+                            @endif
                         </div>
                     </div>
 
@@ -254,6 +257,11 @@
                                         @foreach($renderBrackets as $brk)
                                             <div class="sa-shift-zone" style="left:{{ $brk['left_pct'] }}%;width:{{ $brk['width_pct'] }}%"></div>
                                         @endforeach
+                                    </div>
+                                @endif
+                                @if(!empty($axisMeta['now_ts']))
+                                    <div class="sa-gantt-now" id="sa-gantt-now" style="left:{{ $axisMeta['now_pct'] }}%" data-now-ts="{{ $axisMeta['now_ts'] }}" role="img" aria-label="Current time {{ $axisMeta['now_label'] }}">
+                                        <span>Now {{ $axisMeta['now_label'] }}</span>
                                     </div>
                                 @endif
                                 <div class="sa-zoom-select-box" id="sa-zoom-select-box" aria-hidden="true"><span></span></div>
@@ -1117,10 +1125,12 @@
             var h = Math.floor(s / 3600);
             var m = Math.floor((s % 3600) / 60);
             var rem = s % 60;
+            var h12 = h % 12 || 12;
+            var ampm = h >= 12 ? ' PM' : ' AM';
             if (includeSeconds) {
-                return pad2(h) + ':' + pad2(m) + ':' + pad2(rem);
+                return h12 + ':' + pad2(m) + ':' + pad2(rem) + ampm;
             }
-            return pad2(h) + ':' + pad2(m);
+            return h12 + ':' + pad2(m) + ampm;
         }
 
         function formatZoomLabel(z) {
@@ -1179,9 +1189,10 @@
             var hoursSpan = totalAxisSec / 3600;
             var pxPerHour = cw / Math.max(0.1, hoursSpan);
             var candidateSteps = [1, 2, 5, 10, 15, 30, 60, 120, 180, 240];
-            var stepMin = 120;
+            var stepMin = candidateSteps[candidateSteps.length - 1];
             for (var i = 0; i < candidateSteps.length; i++) {
-                if ((candidateSteps[i] / 60) * pxPerHour >= 60) {
+                var minTickPx = candidateSteps[i] >= 60 ? 64 : 84;
+                if ((candidateSteps[i] / 60) * pxPerHour >= minTickPx) {
                     stepMin = candidateSteps[i];
                     break;
                 }
@@ -1193,7 +1204,7 @@
             var firstInterior = Math.ceil(axisStartSec / stepSec) * stepSec;
             if (firstInterior <= axisStartSec) firstInterior += stepSec;
 
-            var minEdgePx = 38;
+            var minEdgePx = stepMin >= 60 ? 64 : 84;
             for (var t = firstInterior; t < axisEndSec; t += stepSec) {
                 var frac = (t - axisStartSec) / totalAxisSec;
                 var pxPos = frac * cw;
@@ -1209,7 +1220,7 @@
                 var tk = ticks[j];
                 var pct = ((tk.sec - axisStartSec) / totalAxisSec) * 100;
                 var pctStr = pct.toFixed(4) + '%';
-                axisHtml += '<span class="sa-axis-tick' + (tk.cls ? ' ' + tk.cls : '') + '" style="left:' + pctStr + '">' + formatAxisSec(tk.sec, false) + '</span>';
+                axisHtml += '<span class="sa-axis-tick' + (tk.cls ? ' ' + tk.cls : '') + '" style="left:' + pctStr + '">' + formatAxisSec(tk.sec, false).replace(':00 ', ' ') + '</span>';
                 if (tk.cls === '') {
                     gridHtml += '<i style="left:' + pctStr + '"></i>';
                 }
@@ -1293,6 +1304,41 @@
             return null;
         }
 
+        var nowEl = document.getElementById('sa-gantt-now');
+        var nowLbl = nowEl ? nowEl.querySelector('span') : null;
+        var serverNowTs = nowEl ? parseInt(nowEl.getAttribute('data-now-ts') || '0', 10) : 0;
+        var loadedAtMs = Date.now();
+
+        function updateNowLine() {
+            if (!nowEl || !serverNowTs || axisEndTs <= axisStartTs) return;
+            var nowTs = serverNowTs + Math.floor((Date.now() - loadedAtMs) / 1000);
+            var span = axisEndTs - axisStartTs;
+            if (nowTs < axisStartTs || nowTs > axisEndTs) {
+                nowEl.style.display = 'none';
+                axisEl.querySelectorAll('.sa-axis-tick').forEach(function (tick) { tick.style.visibility = ''; });
+                return;
+            }
+            var frac = (nowTs - axisStartTs) / span;
+            var label = formatAxisSec(axisStartSec + (nowTs - axisStartTs), false);
+            nowEl.style.display = '';
+            nowEl.style.left = (frac * 100).toFixed(4) + '%';
+            nowEl.setAttribute('aria-label', 'Current time ' + label);
+            if (nowLbl) nowLbl.textContent = 'Now ' + label;
+            var cw = getCanvasWidth();
+            var px = frac * cw;
+            nowEl.classList.toggle('is-near-left', px < 48);
+            nowEl.classList.toggle('is-near-right', (cw - px) < 48);
+            if (nowLbl) {
+                var lblRect = nowLbl.getBoundingClientRect();
+                axisEl.querySelectorAll('.sa-axis-tick').forEach(function (tick) {
+                    var tickRect = tick.getBoundingClientRect();
+                    var overlaps = tickRect.right + 4 > lblRect.left && tickRect.left - 4 < lblRect.right;
+                    tick.style.visibility = overlaps ? 'hidden' : '';
+                });
+            }
+        }
+        if (nowEl) setInterval(updateNowLine, 15000);
+
         function applyZoom(newZoom, anchorFrac, anchorViewX) {
             var oldZoom = zoom;
             var baseW = getBaseWidth();
@@ -1331,6 +1377,7 @@
             updateDynamicLabels(newCanvasW);
             updateToolbarUI();
             updateVisibleRangeUI();
+            updateNowLine();
         }
 
         function zoomToFractionRange(fStart, fEnd) {
@@ -1520,8 +1567,8 @@
 
             var vpRect = viewport.getBoundingClientRect();
             var screenOffset = e.clientX - vpRect.left;
-            crosshairEl.classList.toggle('is-near-left', screenOffset < 36);
-            crosshairEl.classList.toggle('is-near-right', (vpRect.width - screenOffset) < 36);
+            crosshairEl.classList.toggle('is-near-left', screenOffset < 48);
+            crosshairEl.classList.toggle('is-near-right', (vpRect.width - screenOffset) < 48);
         });
 
         canvas.addEventListener('mouseleave', function () {

@@ -121,6 +121,15 @@ class EmployeeDayTimelineService
             }
         }
 
+        if ($isToday) {
+            if ($now->lt($axisStart)) {
+                $axisStart = $now->copy()->startOfHour();
+            }
+            if ($now->gte($axisEnd)) {
+                $axisEnd = $now->copy()->addHour()->startOfHour()->min($day->copy()->endOfDay());
+            }
+        }
+
         $totalAxisSeconds = max(3600, (int) $axisStart->diffInSeconds($axisEnd));
 
         // Shift bracket(s) position on the Gantt axis (supports split shifts cleanly)
@@ -138,7 +147,7 @@ class EmployeeDayTimelineService
                         'width_pct' => round(($bStart->diffInSeconds($bEnd) / $totalAxisSeconds) * 100, 3),
                         'label' => $isSplit
                             ? 'Shift '.($wIdx + 1).' · '.$win['human_label']
-                            : 'Scheduled Shift · '.$shift['window_label'],
+                            : 'Scheduled Shift · '.($shift['human_window_label'] ?? $shift['window_label']),
                     ];
                 }
             }
@@ -150,7 +159,7 @@ class EmployeeDayTimelineService
                     $shiftBracket = [
                         'left_pct' => round(($axisStart->diffInSeconds($bStartAll) / $totalAxisSeconds) * 100, 3),
                         'width_pct' => round(($bStartAll->diffInSeconds($bEndAll) / $totalAxisSeconds) * 100, 3),
-                        'label' => 'Scheduled Shift · '.$shift['window_label'],
+                        'label' => 'Scheduled Shift · '.($shift['human_window_label'] ?? $shift['window_label']),
                     ];
                 }
             }
@@ -237,7 +246,7 @@ class EmployeeDayTimelineService
             $callPins[] = [
                 'id' => $call->id,
                 'ts' => $cStart->timestamp,
-                'time_label' => $cStart->format('H:i'),
+                'time_label' => $cStart->format('g:i A'),
                 'left_pct' => $leftPct,
                 'tone' => $pinTone,
                 'char' => $pinChar,
@@ -316,7 +325,7 @@ class EmployeeDayTimelineService
         $firstLoginText = '—';
         $firstLoginTone = 'slate';
         if ($firstLoginAt) {
-            $firstLoginText = $firstLoginAt->format('H:i');
+            $firstLoginText = $firstLoginAt->format('g:i A');
             if ($shift['is_scheduled'] && $shift['shift_start']) {
                 $diff = (int) $shift['shift_start']->diffInMinutes($firstLoginAt, false);
                 if ($diff > $shift['grace_minutes']) {
@@ -424,11 +433,11 @@ class EmployeeDayTimelineService
         $axisTicks = [];
         $cursor = $axisStart->copy();
         while ($cursor->lte($axisEnd)) {
-            $axisTicks[] = $cursor->format('H:i');
+            $axisTicks[] = $cursor->format('g:i A');
             $cursor->addHours(2);
         }
-        if (end($axisTicks) !== $axisEnd->format('H:i')) {
-            $axisTicks[] = $axisEnd->format('H:i');
+        if (end($axisTicks) !== $axisEnd->format('g:i A')) {
+            $axisTicks[] = $axisEnd->format('g:i A');
         }
 
         $extraWorkSessions = $this->buildExtraWorkSessions($intervals, $shift, $dayStart, $dayEnd, $isToday);
@@ -483,8 +492,11 @@ class EmployeeDayTimelineService
                 'start_sec' => (int) $dayStart->diffInSeconds($axisStart),
                 'end_sec' => (int) $dayStart->diffInSeconds($axisEnd),
                 'total_seconds' => $totalAxisSeconds,
-                'start_label' => $axisStart->format('H:i'),
-                'end_label' => $axisEnd->format('H:i'),
+                'start_label' => $axisStart->format('g:i A'),
+                'end_label' => $axisEnd->format('g:i A'),
+                'now_ts' => $isToday ? $now->timestamp : null,
+                'now_pct' => $isToday ? round(min(100, max(0, ($axisStart->diffInSeconds($now) / $totalAxisSeconds) * 100)), 4) : null,
+                'now_label' => $isToday ? $now->format('g:i A') : null,
             ],
             'axis_ticks' => $axisTicks,
             'default_detail' => $defaultSegment,
@@ -760,8 +772,8 @@ class EmployeeDayTimelineService
 
             $infoHtml = sprintf(
                 '<b>%s – %s · %s (%s)</b>%s%s',
-                e($seg['start']->format('H:i')),
-                e($seg['end']->format('H:i')),
+                e($seg['start']->format('g:i A')),
+                e($seg['end']->format('g:i A')),
                 e($seg['kind_label']),
                 e($durLabel),
                 $devicePart,
@@ -1146,7 +1158,7 @@ class EmployeeDayTimelineService
                 $typeTone = $badgeTone;
                 $expStr = $p->expected_minutes ? ' · expected '.(int) $p->expected_minutes.'m' : '';
                 $ongoingStr = $isOngoing ? ' (ongoing)' : '';
-                $summary = '<b>'.($p->status === StaffPresenceService::STATUS_ON_BREAK ? 'On Break' : 'Busy').' '.$durLabel.'</b> ('.$start->format('H:i').' – '.$end->format('H:i').$ongoingStr.$expStr.')'.($reasonText ? ' · <i>'.e($reasonText).'</i>' : '').$proofHtml;
+                $summary = '<b>'.($p->status === StaffPresenceService::STATUS_ON_BREAK ? 'On Break' : 'Busy').' '.$durLabel.'</b> ('.$start->format('g:i A').' – '.$end->format('g:i A').$ongoingStr.$expStr.')'.($reasonText ? ' · <i>'.e($reasonText).'</i>' : '').$proofHtml;
                 $detailsHtml = '<b>'.($p->status === StaffPresenceService::STATUS_ON_BREAK ? 'On Break' : 'Busy').'</b>'.($reasonText ? ' · <i>'.e($reasonText).'</i>' : '').$proofHtml;
                 $subParts = array_filter([
                     $isOngoing ? 'ongoing' : null,
@@ -1164,7 +1176,7 @@ class EmployeeDayTimelineService
                 $fallbackNote = $ctx === 'on_shift'
                     ? ' · <i>No reason yet</i>'
                     : ($isIdle ? ' · <span class="sa-tbl-muted">No panel interaction</span>' : ' · <span class="sa-tbl-muted">Mid-session offline gap</span>');
-                $summary = '<b>'.$label.' '.$durLabel.'</b> ('.$start->format('H:i').' – '.$end->format('H:i').')'.($reasonText ? ' · Reason: <i>"'.e($reasonText).'"</i>' : $fallbackNote).$proofHtml;
+                $summary = '<b>'.$label.' '.$durLabel.'</b> ('.$start->format('g:i A').' – '.$end->format('g:i A').')'.($reasonText ? ' · Reason: <i>"'.e($reasonText).'"</i>' : $fallbackNote).$proofHtml;
                 $detailsHtml = '<b>'.$label.'</b>'.($reasonText ? ' · Reason: <i>"'.e($reasonText).'"</i>' : $fallbackNote).$proofHtml;
                 $durationSub = $isOngoing ? 'ongoing' : null;
             }

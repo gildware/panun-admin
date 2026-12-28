@@ -284,8 +284,8 @@ class StaffEngagementService
                 $zoomLabel = '';
                 $infoHtml = sprintf(
                     '<b>%s – %s · %s</b> · No panel engagement recorded in this 15-min window.',
-                    e($slotStart->format('H:i')),
-                    e($slotEnd->format('H:i')),
+                    e($slotStart->format('g:i A')),
+                    e($slotEnd->format('g:i A')),
                     $isFuture ? 'Upcoming' : 'Inactive / Off'
                 );
             } else {
@@ -370,8 +370,8 @@ class StaffEngagementService
 
                 $infoHtml = sprintf(
                     '<b>%s – %s · %s</b> · %s%s%s',
-                    e($slotStart->format('H:i')),
-                    e($slotEnd->format('H:i')),
+                    e($slotStart->format('g:i A')),
+                    e($slotEnd->format('g:i A')),
                     e($stateLabel),
                     implode(', ', $parts),
                     $flagNote,
