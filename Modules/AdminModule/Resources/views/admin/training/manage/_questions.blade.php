@@ -15,7 +15,7 @@
             <div class="lms-q-top">
                 <span class="lms-index">{{ $loop->iteration }}</span>
                 <input class="form-control" name="questions[{{ $question->id }}][prompt]" value="{{ $question->prompt }}" placeholder="Question" required>
-                <button class="lms-iconbtn is-danger" type="submit" form="del-q-{{ $question->id }}" title="Remove question" onclick="return confirm('Remove this question?')"><span class="material-icons">delete</span></button>
+                <button class="lms-iconbtn is-danger" type="submit" form="del-q-{{ $question->id }}" title="Remove question" data-confirm-click data-confirm-message="Remove this question?"><span class="material-icons">delete</span></button>
             </div>
             <div class="mt-2">
                 @foreach(array_pad($question->options, 3, '') as $index => $option)

@@ -83,7 +83,7 @@
                         </div>
                         <div class="col-md-3">
                             <label class="form-label small mb-1">{{ translate('Event') }}</label>
-                            <select name="event_name" class="form-select">
+                            <select name="event_name" class="form-select js-select">
                                 <option value="">{{ translate('All') }}</option>
                                 <option value="LeadSubmitted" @selected($eventName === 'LeadSubmitted')>LeadSubmitted</option>
                                 <option value="Schedule" @selected($eventName === 'Schedule')>Schedule</option>
@@ -92,7 +92,7 @@
                         </div>
                         <div class="col-md-3">
                             <label class="form-label small mb-1">{{ translate('Status') }}</label>
-                            <select name="status" class="form-select">
+                            <select name="status" class="form-select js-select">
                                 <option value="">{{ translate('All') }}</option>
                                 <option value="sent" @selected($status === 'sent')>{{ translate('Sent') }}</option>
                                 <option value="failed" @selected($status === 'failed')>{{ translate('Failed') }}</option>

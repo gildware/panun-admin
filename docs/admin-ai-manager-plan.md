@@ -254,15 +254,15 @@ Phase 5 local check: settings save and reset wrote history, a rules dry-run retu
 | `lead.followup_overdue` | `next_followup_at < now() - 1h` | high → critical > 24h | Call now / log follow-up |
 | `lead.never_contacted` | Open > 24h, no `lead_followups.taken` and no answered Superfone call | high | Make first contact |
 | `lead.reschedule_loop` | ≥ 3 reschedules with no `taken` | medium | Escalate or mark non-responsive |
-| `lead.stuck_unknown` | `lead_type='unknown'` after an answered call / taken follow-up | medium | Classify the lead type |
+| `lead.stuck_unknown` | Open `lead_type='unknown'` after an answered call / taken follow-up | medium | Classify the lead type |
 | `lead.customer_missing_fields` | Customer lead missing `zone_id`, `area_id`, `service_category`, `estimated_service_at`, or `remarks` | medium | Fill the listed fields |
 | `lead.provider_missing_fields` | Provider lead missing `district_id`, `zone_ids`, `provider_service_category` | medium | Fill the listed fields |
 | `lead.closed_without_reason` | Cancelled/invalid/future lead without reason ID or remarks | medium | Add a closing reason |
-| `lead.booked_without_booking` | Status base `booked/completed`, no `bookings.lead_id` row and no `data.booking_id` | high | Link or create the booking |
+| `lead.booked_without_booking` | Status base `booked/completed`, and no booking is linked to this lead | high | Link the existing booking or create one |
 | `lead.open_but_has_booking` | Active booking exists but the lead status is still `pending`, or hunting is still `published` | medium | Update lead status / unpublish |
 | `lead.hunting_stale` | `hunting_status='published'` > 48h with no interests | medium | Re-target or close |
 | `lead.provider_already_exists` | Open provider lead whose phone matches an approved `providers.contact_phone_digits` | medium | Close the lead as already a provider |
-| `lead.provider_completed_no_provider` | Provider lead completed with no matching `providers` row | high | Create the provider account |
+| `lead.provider_completed_no_provider` | Provider lead completed with no matching company, contact, owner, or other provider phone | high | Create the provider account |
 | `lead.low_quality_closed` | Closed lead with `LeadDataQualityScoreService` score < 60 (deep tier) | low | Coaching item in digest |
 
 **Bookings**

@@ -35,9 +35,30 @@
     $linkedQuickTitle = !empty($linkedLeadDetails)
         ? '#'.$linkedLeadDetails['id'].' '.$linkedLeadDetails['name']
         : (!empty($linkedBookingDetails) ? '#'.$linkedBookingDetails['readable_id'] : null);
+    $splitLeadUrl = $lead ? route('admin.lead.show', ['id' => $lead->id, 'in_modal' => 1]) : '';
+    $splitLeadTabUrl = $lead ? route('admin.lead.show', $lead->id) : '';
+    $splitLeadTitle = $lead
+        ? ('#'.$lead->id.($lead->name ? ' · '.$lead->name : ''))
+        : '';
+    $splitBookingUrl = $call->booking
+        ? route('admin.booking.details', [$call->booking_id, 'web_page' => 'details', 'in_modal' => 1])
+        : '';
+    $splitBookingTabUrl = $call->booking
+        ? route('admin.booking.details', [$call->booking_id, 'web_page' => 'details'])
+        : '';
+    $splitBookingTitle = $call->booking
+        ? (string) ($call->booking->readable_id ?: $call->booking_id)
+        : '';
 @endphp
 
-<div class="call-wrapup" data-call-id="{{ $call->id }}">
+<div class="call-wrapup"
+     data-call-id="{{ $call->id }}"
+     data-split-lead-url="{{ $splitLeadUrl }}"
+     data-split-lead-tab-url="{{ $splitLeadTabUrl }}"
+     data-split-lead-title="{{ $splitLeadTitle }}"
+     data-split-booking-url="{{ $splitBookingUrl }}"
+     data-split-booking-tab-url="{{ $splitBookingTabUrl }}"
+     data-split-booking-title="{{ $splitBookingTitle }}">
     <div class="call-wrapup__hero">
         <div>
             <div class="call-wrapup__phone">{{ $call->customer_phone ?: '—' }}</div>
@@ -245,9 +266,9 @@
                             {{ $hasSuggestions ? translate('Search_all') : translate('Link_call') }}
                         </button>
                         @if($canCreateLead)
-                            <form method="post" action="{{ route('admin.calls.create-lead', $call) }}" data-wrapup-async-link="1">
+                            <form method="post" action="{{ route('admin.calls.create-lead', $call) }}" data-wrapup-async-link="1" data-allow-duplicate-submit>
                                 @csrf
-                                <button type="submit" class="btn call-wrapup__btn-ghost">
+                                <button type="submit" class="btn call-wrapup__btn-ghost" data-no-loading>
                                     <span class="material-icons" aria-hidden="true">person_add</span>
                                     {{ translate('New_lead') }}
                                 </button>
@@ -255,10 +276,16 @@
                         @endif
                         @if($reopenLead)
                             @can('lead_update')
-                                <form method="post" action="{{ route('admin.calls.reopen-link', $call) }}" data-wrapup-async-link="1" data-wrapup-confirm="{{ translate('Reopen_non_responsive_lead_and_link_call') }}">
+                                <form method="post" action="{{ route('admin.calls.reopen-link', $call) }}" data-wrapup-async-link="1" data-allow-duplicate-submit
+                                      data-wrapup-confirm="1"
+                                      data-wrapup-confirm-title="{{ translate('Lead') }} #{{ $reopenLead->id }}{{ $reopenLead->name ? ' · '.$reopenLead->name : '' }}"
+                                      data-wrapup-confirm-meta="{{ translate('Non_responsive') }}"
+                                      data-wrapup-confirm-warning="{{ translate('Reopen_non_responsive_lead_and_link_call') }}"
+                                      data-wrapup-confirm-reason="{{ translate('Yes_reopen_this_lead_and_link_the_call') }}"
+                                      data-wrapup-confirm-submit="{{ translate('Reopen_and_link') }}">
                                     @csrf
                                     <input type="hidden" name="lead_id" value="{{ $reopenLead->id }}">
-                                    <button type="submit" class="btn call-wrapup__btn-ghost">
+                                    <button type="button" class="btn call-wrapup__btn-ghost" data-no-loading data-wrapup-async-link-btn>
                                         <span class="material-icons" aria-hidden="true">refresh</span>
                                         {{ translate('Reopen') }} #{{ $reopenLead->id }}
                                     </button>
@@ -274,37 +301,76 @@
                                 $mType = (string) ($matchLead->lead_type ?: 'unknown');
                                 $mTypeLabel = translate(str_replace(' ', '_', $leadTypes[$mType] ?? ucfirst($mType)));
                                 $mTemp = $matchLead->lead_temperature ? \Modules\LeadManagement\Entities\Lead::leadTemperatureShortLabel($matchLead->lead_temperature) : null;
+                                $mClosed = ! app(\Modules\LeadManagement\Services\LeadOpenStatusService::class)->isLeadOpen($matchLead);
+                                $mNr = $matchLead->isNonResponsive();
                                 $mMeta = array_filter([
                                     $mTemp,
                                     $matchLead->source?->name,
                                     $matchLead->next_followup_at ? translate('Next_followup').': '.$matchLead->next_followup_at->format('d M, h:i A') : null,
                                 ]);
+                                $mConfirmWarning = $mNr
+                                    ? translate('This_lead_is_closed_as_non_responsive_linking_will_reopen_it')
+                                    : translate('This_lead_is_closed_confirm_you_want_to_attach_this_call');
+                                $mConfirmMeta = implode(' · ', array_filter([
+                                    $mTypeLabel,
+                                    $mClosed ? ($mNr ? translate('Non_responsive') : translate('Closed')) : null,
+                                    $mTemp,
+                                    $matchLead->source?->name,
+                                ]));
                             @endphp
-                            <div class="call-wrapup__match">
+                            <div class="call-wrapup__match {{ $mClosed ? 'is-closed' : '' }}">
                                 <div class="call-wrapup__match-main">
                                     <div class="call-wrapup__match-top">
                                         <span class="call-wrapup__kind is-lead">{{ translate('Lead') }}</span>
                                         <span class="call-wrapup__match-id">#{{ $matchLead->id }}</span>
                                         <strong class="call-wrapup__match-name">{{ $matchLead->name ?: translate('Unknown') }}</strong>
                                         <span class="call-wrapup__type-pill is-{{ $mType }}">{{ $mTypeLabel }}</span>
+                                        @if($mClosed)
+                                            <span class="call-wrapup__status-pill is-closed">{{ $mNr ? 'Non Responsive' : 'Closed' }}</span>
+                                        @endif
                                     </div>
                                     @if($mMeta !== [])
                                         <div class="call-wrapup__match-meta">{{ implode(' · ', $mMeta) }}</div>
                                     @endif
                                 </div>
-                                <form method="post" action="{{ route('admin.calls.link', $call) }}" data-wrapup-async-link="1">
+                                <form method="post" action="{{ route('admin.calls.link', $call) }}" data-wrapup-async-link="1" data-allow-duplicate-submit
+                                      @if($mClosed)
+                                          data-wrapup-confirm="1"
+                                          data-wrapup-confirm-title="{{ translate('Lead') }} #{{ $matchLead->id }} · {{ $matchLead->name ?: translate('Unknown') }}"
+                                          data-wrapup-confirm-meta="{{ $mConfirmMeta }}"
+                                          data-wrapup-confirm-warning="{{ $mConfirmWarning }}"
+                                          data-wrapup-confirm-reason="{{ translate('Yes_link_this_call_to_this_closed_record') }}"
+                                          data-wrapup-confirm-submit="{{ $mNr ? translate('Reopen_and_link') : translate('Confirm_and_link') }}"
+                                      @endif>
                                     @csrf
                                     <input type="hidden" name="lead_id" value="{{ $matchLead->id }}">
-                                    <button type="submit" class="btn btn--primary call-wrapup__match-btn">
-                                        <span class="material-icons" aria-hidden="true">link</span>
-                                        {{ translate('Link') }}
-                                    </button>
+                                    @if($mClosed)
+                                        <input type="hidden" name="confirmed" value="1">
+                                        <input type="hidden" name="link_reason" value="{{ \Modules\LeadManagement\Services\CallLinkGuardService::REASON_CLOSED_RECORD }}">
+                                    @endif
+                                    <div class="call-wrapup__match-actions">
+                                        <button type="button"
+                                                class="btn call-wrapup__btn-ghost call-wrapup__match-preview"
+                                                data-wrapup-split-preview
+                                                data-split-kind="lead"
+                                                data-split-url="{{ route('admin.lead.show', ['id' => $matchLead->id, 'in_modal' => 1]) }}"
+                                                data-split-tab-url="{{ route('admin.lead.show', $matchLead->id) }}"
+                                                data-split-title="#{{ $matchLead->id }}{{ $matchLead->name ? ' · '.$matchLead->name : '' }}">
+                                            <span class="material-icons" aria-hidden="true">vertical_split</span>
+                                            <span data-wrapup-split-label>{{ translate('View_side_by_side') }}</span>
+                                        </button>
+                                        <button type="{{ $mClosed ? 'button' : 'submit' }}" class="btn btn--primary call-wrapup__match-btn" data-no-loading @if($mClosed) data-wrapup-async-link-btn @endif>
+                                            <span class="material-icons" aria-hidden="true">link</span>
+                                            {{ translate('Link') }}
+                                        </button>
+                                    </div>
                                 </form>
                             </div>
                         @endforeach
                         @foreach($suggestedBookings as $matchBooking)
                             @php
                                 $bStatus = ucfirst(str_replace('_', ' ', (string) $matchBooking->booking_status));
+                                $bClosed = in_array((string) $matchBooking->booking_status, \Modules\BookingModule\Entities\Booking::CLOSED_STATUSES_FOR_INBOUND_LEAD_MATCH, true);
                                 $bService = trim(implode(' · ', array_filter([
                                     $matchBooking->category?->name,
                                     $matchBooking->subCategory?->name,
@@ -322,24 +388,51 @@
                                         : null,
                                 ]);
                             @endphp
-                            <div class="call-wrapup__match is-booking">
+                            <div class="call-wrapup__match is-booking {{ $bClosed ? 'is-closed' : '' }}">
                                 <div class="call-wrapup__match-main">
                                     <div class="call-wrapup__match-top">
                                         <span class="call-wrapup__kind is-booking">{{ translate('Booking') }}</span>
                                         <span class="call-wrapup__match-id">{{ $matchBooking->readable_id ?: $matchBooking->id }}</span>
                                         <strong class="call-wrapup__match-name">{{ $bStatus }}</strong>
+                                        @if($bClosed)
+                                            <span class="call-wrapup__status-pill is-closed">Closed</span>
+                                        @endif
                                     </div>
                                     @if($bMeta !== [])
                                         <div class="call-wrapup__match-meta">{{ implode(' · ', $bMeta) }}</div>
                                     @endif
                                 </div>
-                                <form method="post" action="{{ route('admin.calls.booking', $call) }}" data-wrapup-async-link="1">
+                                <form method="post" action="{{ route('admin.calls.booking', $call) }}" data-wrapup-async-link="1" data-allow-duplicate-submit
+                                      @if($bClosed)
+                                          data-wrapup-confirm="1"
+                                          data-wrapup-confirm-title="{{ $matchBooking->readable_id ?: $matchBooking->id }} · {{ $bStatus }}"
+                                          data-wrapup-confirm-meta="{{ implode(' · ', $bMeta) }}"
+                                          data-wrapup-confirm-warning="{{ translate('This_booking_is_closed_confirm_you_want_to_link_this_call') }}{{ $bStatus !== '' ? ' ('.$bStatus.')' : '' }}."
+                                          data-wrapup-confirm-reason="{{ translate('Yes_link_this_call_to_this_closed_record') }}"
+                                          data-wrapup-confirm-submit="{{ translate('Confirm_and_link') }}"
+                                      @endif>
                                     @csrf
                                     <input type="hidden" name="booking_id" value="{{ $matchBooking->id }}">
-                                    <button type="submit" class="btn btn--primary call-wrapup__match-btn">
-                                        <span class="material-icons" aria-hidden="true">link</span>
-                                        {{ translate('Link') }}
-                                    </button>
+                                    @if($bClosed)
+                                        <input type="hidden" name="confirmed" value="1">
+                                        <input type="hidden" name="link_reason" value="{{ \Modules\LeadManagement\Services\CallLinkGuardService::REASON_CLOSED_RECORD }}">
+                                    @endif
+                                    <div class="call-wrapup__match-actions">
+                                        <button type="button"
+                                                class="btn call-wrapup__btn-ghost call-wrapup__match-preview"
+                                                data-wrapup-split-preview
+                                                data-split-kind="booking"
+                                                data-split-url="{{ route('admin.booking.details', [$matchBooking->id, 'web_page' => 'details', 'in_modal' => 1]) }}"
+                                                data-split-tab-url="{{ route('admin.booking.details', [$matchBooking->id, 'web_page' => 'details']) }}"
+                                                data-split-title="{{ $matchBooking->readable_id ?: $matchBooking->id }}">
+                                            <span class="material-icons" aria-hidden="true">vertical_split</span>
+                                            <span data-wrapup-split-label>{{ translate('View_side_by_side') }}</span>
+                                        </button>
+                                        <button type="{{ $bClosed ? 'button' : 'submit' }}" class="btn btn--primary call-wrapup__match-btn" data-no-loading @if($bClosed) data-wrapup-async-link-btn @endif>
+                                            <span class="material-icons" aria-hidden="true">link</span>
+                                            {{ translate('Link') }}
+                                        </button>
+                                    </div>
                                 </form>
                             </div>
                         @endforeach
@@ -352,16 +445,11 @@
                 @endif
             @else
                 <div class="call-wrapup__actions call-wrapup__actions--bar">
-                    @if($lead)
-                        <a class="btn call-wrapup__btn-ghost" href="{{ route('admin.lead.show', $lead->id) }}" target="_blank" rel="noopener">
-                            <span class="material-icons" aria-hidden="true">open_in_new</span>
-                            {{ translate('Open_lead') }}
-                        </a>
-                    @elseif($call->booking)
-                        <a class="btn call-wrapup__btn-ghost" href="{{ route('admin.booking.details', [$call->booking_id, 'web_page' => 'details']) }}" target="_blank" rel="noopener">
-                            <span class="material-icons" aria-hidden="true">open_in_new</span>
-                            {{ translate('Open_booking') }}
-                        </a>
+                    @if($isLinked)
+                        <button type="button" class="btn call-wrapup__btn-ghost" data-wrapup-split-toggle>
+                            <span class="material-icons" aria-hidden="true">vertical_split</span>
+                            <span data-wrapup-split-label>{{ translate('View_side_by_side') }}</span>
+                        </button>
                     @endif
                     <button type="button"
                             class="btn call-wrapup__btn-ghost calls-link-lead-btn"
@@ -381,74 +469,13 @@
                         <span class="material-icons" aria-hidden="true">swap_horiz</span>
                         {{ translate('Change_link') }}
                     </button>
-                    <form method="post" action="{{ route('admin.calls.unmatch', $call) }}" data-wrapup-async-link="1">
+                    <form method="post" action="{{ route('admin.calls.unmatch', $call) }}" data-wrapup-async-link="1" data-allow-duplicate-submit>
                         @csrf
-                        <button type="submit" class="btn call-wrapup__btn-danger">
+                        <button type="submit" class="btn call-wrapup__btn-danger" data-no-loading>
                             <span class="material-icons" aria-hidden="true">link_off</span>
                             {{ translate('Unlink') }}
                         </button>
                     </form>
-                </div>
-                <div class="call-wrapup__details-stack">
-                    @if(!empty($linkedLeadDetails))
-                        <div class="call-wrapup__detail-card is-lead">
-                            <div class="call-wrapup__detail-head">
-                                <span class="call-wrapup__kind is-lead">{{ translate('Lead') }}</span>
-                                <span class="call-wrapup__match-id">#{{ $linkedLeadDetails['id'] }}</span>
-                                <a class="call-wrapup__detail-name" href="{{ $linkedLeadDetails['url'] }}" target="_blank" rel="noopener">{{ $linkedLeadDetails['name'] }}</a>
-                                <span class="call-wrapup__type-pill is-{{ $linkedLeadDetails['type'] }}">{{ $linkedLeadDetails['type_label'] }}</span>
-                                @if(!empty($linkedLeadDetails['temperature']))
-                                    <span class="call-wrapup__temp-pill is-{{ $linkedLeadDetails['temperature_key'] }}">{{ $linkedLeadDetails['temperature'] }}</span>
-                                @endif
-                                @if(!empty($linkedLeadDetails['status']))
-                                    <span class="call-wrapup__status-pill">{{ $linkedLeadDetails['status'] }}</span>
-                                @endif
-                                @if($call->called_party_type === \Modules\LeadManagement\Entities\LeadFollowup::CALLED_PARTY_PROVIDER && !in_array($linkedLeadDetails['type'] ?? '', ['provider', 'future_provider'], true))
-                                    <span class="call-wrapup__type-pill is-provider">{{ translate('Provider') }} {{ translate('Call') }}</span>
-                                @endif
-                            </div>
-                            @if(!empty($linkedLeadDetails['fields']))
-                                <div class="call-wrapup__detail-grid">
-                                    @foreach($linkedLeadDetails['fields'] as $field)
-                                        <div class="call-wrapup__detail-item {{ !empty($field['wide']) ? 'is-wide' : '' }}">
-                                            <span>{{ $field['label'] }}</span>
-                                            <strong>{{ $field['value'] }}</strong>
-                                        </div>
-                                    @endforeach
-                                </div>
-                            @endif
-                            @if(!empty($linkedLeadDetails['next_followup_message']))
-                                <div class="call-wrapup__detail-remarks">
-                                    <span>{{ translate('Next_followup') }}:</span> {{ $linkedLeadDetails['next_followup_message'] }}
-                                </div>
-                            @endif
-                            @if(!empty($linkedLeadDetails['remarks']))
-                                <div class="call-wrapup__detail-remarks">
-                                    <span>{{ translate('Remarks') }}:</span> {{ $linkedLeadDetails['remarks'] }}
-                                </div>
-                            @endif
-                        </div>
-                    @endif
-
-                    @if(!empty($linkedBookingDetails))
-                        <div class="call-wrapup__detail-card is-booking">
-                            <div class="call-wrapup__detail-head">
-                                <span class="call-wrapup__kind is-booking">{{ translate('Booking') }}</span>
-                                <span class="call-wrapup__match-id is-booking">{{ $linkedBookingDetails['readable_id'] }}</span>
-                                <a class="call-wrapup__detail-name" href="{{ $linkedBookingDetails['url'] }}" target="_blank" rel="noopener">{{ $linkedBookingDetails['status'] }}</a>
-                            </div>
-                            @if(!empty($linkedBookingDetails['fields']))
-                                <div class="call-wrapup__detail-grid">
-                                    @foreach($linkedBookingDetails['fields'] as $field)
-                                        <div class="call-wrapup__detail-item">
-                                            <span>{{ $field['label'] }}</span>
-                                            <strong>{{ $field['value'] }}</strong>
-                                        </div>
-                                    @endforeach
-                                </div>
-                            @endif
-                        </div>
-                    @endif
                 </div>
             @endif
         </div>
@@ -597,11 +624,41 @@
                                 <button type="button" class="call-wrapup__preset-btn" data-followup-preset="tomorrow_11">Tomorrow 11 AM</button>
                             </div>
                             <div class="call-wrapup__field call-wrapup__field--datetime">
-                                <label for="wrapup-followup-at">{{ translate('Date_&_Time') }} <span class="call-wrapup__req">*</span></label>
-                                <input id="wrapup-followup-at" type="datetime-local" name="next_followup_at" class="form-control" value="{{ old('next_followup_at', '') }}" required>
+                                <label for="wrapup-followup-date">{{ translate('Date_&_Time') }} <span class="call-wrapup__req">*</span></label>
+                                <input type="hidden" id="wrapup-followup-at" name="next_followup_at" value="{{ old('next_followup_at', '') }}" required>
+                                <div class="call-wrapup__datetime" id="wrapup-followup-datetime">
+                                    <input id="wrapup-followup-date"
+                                           class="form-control call-wrapup__date-field"
+                                           type="text"
+                                           inputmode="none"
+                                           autocomplete="off"
+                                           placeholder="Select a date"
+                                           readonly>
+                                    <div class="call-wrapup__time-control">
+                                        <input id="wrapup-followup-time-entry"
+                                               class="call-wrapup__time-entry"
+                                               type="text"
+                                               inputmode="text"
+                                               autocomplete="off"
+                                               spellcheck="false"
+                                               placeholder="11:00 AM"
+                                               aria-label="{{ translate('Date_&_Time') }}">
+                                        <button type="button"
+                                                class="call-wrapup__time-btn"
+                                                id="wrapup-followup-time-btn"
+                                                data-time-for="wrapup-followup-time"
+                                                aria-label="Choose time">
+                                            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 8v4.5l3 2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+                                        </button>
+                                    </div>
+                                    <input type="hidden" id="wrapup-followup-time" value="">
+                                </div>
                             </div>
                             <div class="call-wrapup__field">
                                 <label for="wrapup-followup-reason">{{ translate('What_needs_to_be_done') }} <span class="call-wrapup__req">*</span></label>
+                                @if($lead?->lead_type === 'customer')
+                                    @include('leadmanagement::admin.leads.progress._action-picker', ['target' => 'wrapup-followup-reason'])
+                                @endif
                                 <textarea id="wrapup-followup-reason" name="next_followup_reason" class="form-control" rows="2" maxlength="1000" placeholder="{{ translate('What_to_do_on_next_follow_up_placeholder') }}" required>{{ old('next_followup_reason', '') }}</textarea>
                             </div>
                         </div>
@@ -628,6 +685,9 @@
                     $waSkipReasons = $whatsappSkipReasons ?? \Modules\LeadManagement\Services\CallWrapupWhatsAppService::SKIP_REASONS;
                     $waMinMsg = \Modules\LeadManagement\Services\CallWrapupWhatsAppService::MIN_MESSAGE_LENGTH;
                     $waMinOther = \Modules\LeadManagement\Services\CallWrapupWhatsAppService::MIN_OTHER_SKIP_DETAILS;
+                    $waCanSendOther = ! empty($waCtx['can_send_other_phone']);
+                    $waRecipientOptions = is_array($waCtx['recipient_options'] ?? null) ? $waCtx['recipient_options'] : [];
+                    $waDefaultRecipientDigits = \Modules\LeadManagement\Services\PartyPhoneDirectory::normalizeDigits((string) ($waCtx['phone'] ?? ''));
                 @endphp
                 @if($waApplicable)
                     <div id="wrapup-wa-box"
@@ -645,9 +705,15 @@
                          data-wa-preferred-template="{{ $waCtx['preferred_template'] ?? '' }}"
                          data-wa-is-not-picked="{{ ! empty($waCtx['is_not_picked']) ? '1' : '0' }}"
                          data-wa-min-msg="{{ $waMinMsg }}"
-                         data-wa-min-other="{{ $waMinOther }}">
+                         data-wa-min-other="{{ $waMinOther }}"
+                         data-wa-default-phone="{{ $waCtx['phone'] ?? '' }}"
+                         data-wa-recipient-url="{{ route('admin.calls.wrap-up.whatsapp-recipient', $call) }}"
+                         data-wa-can-send-other="{{ $waCanSendOther ? '1' : '0' }}"
+                         data-wa-original-session-open="{{ $waSessionOpen ? '1' : '0' }}">
                         <input type="hidden" id="wrapup-wa-mode" name="whatsapp_mode" value="{{ $waDefaultMode }}">
                         <input type="hidden" id="wrapup-wa-send-type" name="whatsapp_send_type" value="{{ $waSessionOpen ? 'text' : 'template' }}">
+                        <input type="hidden" id="wrapup-wa-send-to" name="whatsapp_send_to" value="called">
+                        <input type="hidden" id="wrapup-wa-recipient-phone" name="whatsapp_recipient_phone" value="{{ $waCtx['phone'] ?? '' }}">
 
                         <div class="call-wrapup__wa-head">
                             <div class="call-wrapup__wa-title">
@@ -660,7 +726,7 @@
                                             <span class="call-wrapup__wa-recipient-name" title="{{ $waCtx['recipient_name'] }}">{{ $waCtx['recipient_name'] }}</span>
                                             <span aria-hidden="true">·</span>
                                         @endif
-                                        <span class="call-wrapup__wa-recipient-phone">{{ $waCtx['phone'] }}</span>
+                                        <span class="call-wrapup__wa-recipient-phone" id="wrapup-wa-recipient-phone-label">{{ $waCtx['phone'] }}</span>
                                     </span>
                                 @endif
                                 @if($waAlreadySent)
@@ -668,9 +734,9 @@
                                 @elseif(!$waCloudConfigured)
                                     <span class="call-wrapup__chip is-need">API not configured</span>
                                 @elseif($waSessionOpen)
-                                    <span class="call-wrapup__chip is-ok">24h window open</span>
+                                    <span class="call-wrapup__chip is-ok" id="wrapup-wa-window-chip">24h window open</span>
                                 @else
-                                    <span class="call-wrapup__chip is-need">24h closed · Template only</span>
+                                    <span class="call-wrapup__chip is-need" id="wrapup-wa-window-chip">24h closed · Template only</span>
                                 @endif
                             </div>
 
@@ -698,8 +764,66 @@
 
                         @if($waCloudConfigured)
                             <div id="wrapup-wa-send-pane" class="call-wrapup__wa-pane" @if($waDefaultMode !== 'send') hidden @endif>
+                                @if($waCanSendOther)
+                                    <div class="call-wrapup__wa-recipient-picker" id="wrapup-wa-recipient-picker">
+                                        <div class="call-wrapup__wa-recipient-picker-head">Send WhatsApp to</div>
+                                        <div class="call-wrapup__wa-recipient-options" role="radiogroup" aria-label="WhatsApp recipient number">
+                                            @forelse($waRecipientOptions as $option)
+                                                @php
+                                                    $optDigits = (string) ($option['phone_digits'] ?? '');
+                                                    $optKind = (string) ($option['kind'] ?? 'other');
+                                                    $optLabel = match ($optKind) {
+                                                        'called' => 'Called number',
+                                                        'main' => 'Main number',
+                                                        default => 'Other number',
+                                                    };
+                                                    $isDefault = $waDefaultRecipientDigits !== null && $optDigits === $waDefaultRecipientDigits;
+                                                @endphp
+                                                <label class="call-wrapup__wa-recipient-option">
+                                                    <input type="radio"
+                                                           name="wrapup_wa_recipient_choice"
+                                                           value="{{ $optDigits }}"
+                                                           data-wa-recipient-kind="{{ $optKind }}"
+                                                           @checked($isDefault)>
+                                                    <span>
+                                                        <strong>{{ $optLabel }}</strong>
+                                                        <span>{{ $option['display'] ?? $optDigits }}</span>
+                                                    </span>
+                                                </label>
+                                            @empty
+                                                <label class="call-wrapup__wa-recipient-option">
+                                                    <input type="radio" name="wrapup_wa_recipient_choice" value="{{ $waDefaultRecipientDigits }}" data-wa-recipient-kind="called" checked>
+                                                    <span>
+                                                        <strong>Called number</strong>
+                                                        <span>{{ $waCtx['phone'] ?? '' }}</span>
+                                                    </span>
+                                                </label>
+                                            @endforelse
+                                            <label class="call-wrapup__wa-recipient-option">
+                                                <input type="radio" name="wrapup_wa_recipient_choice" value="new" data-wa-recipient-kind="new">
+                                                <span>
+                                                    <strong>Add another number</strong>
+                                                    <span>Save it on this customer and send WhatsApp there</span>
+                                                </span>
+                                            </label>
+                                        </div>
+                                        <div id="wrapup-wa-new-phone-wrap" class="call-wrapup__wa-new-phone" hidden>
+                                            <label for="wrapup-wa-new-phone">Other customer number <span class="call-wrapup__req">*</span></label>
+                                            <input type="text"
+                                                   id="wrapup-wa-new-phone"
+                                                   name="whatsapp_other_phone"
+                                                   class="form-control"
+                                                   maxlength="32"
+                                                   inputmode="tel"
+                                                   autocomplete="off"
+                                                   placeholder="Enter the other number">
+                                            <p class="call-wrapup__hint mb-0">This number will be saved as another phone for this customer, same as provider other numbers.</p>
+                                        </div>
+                                        <p id="wrapup-wa-recipient-error" class="call-wrapup__hint text-danger mb-0" hidden></p>
+                                    </div>
+                                @endif
                                 @if($waSessionOpen)
-                                    <div class="call-wrapup__wa-sendtype-bar">
+                                    <div class="call-wrapup__wa-sendtype-bar" id="wrapup-wa-sendtype-bar">
                                         <span class="call-wrapup__wa-sendtype-label">Message type</span>
                                         <div class="call-wrapup__wa-tabs" role="group" aria-label="WhatsApp message type">
                                             <button type="button" class="call-wrapup__wa-tab is-active" data-wa-sendtype="text">Free text</button>
@@ -711,7 +835,7 @@
                                 @if($waSessionOpen)
                                     <div id="wrapup-wa-text-subpane" class="call-wrapup__wa-subpane">
                                         <div class="call-wrapup__wa-toolbar">
-                                            <label for="wrapup-wa-message">Message to {{ $waCtx['phone'] ?: 'customer' }} <span class="call-wrapup__req">*</span></label>
+                                            <label for="wrapup-wa-message">Message to <span id="wrapup-wa-message-phone">{{ $waCtx['phone'] ?: 'customer' }}</span> <span class="call-wrapup__req">*</span></label>
                                             <div class="call-wrapup__wa-tools">
                                                 <span id="wrapup-wa-msg-count" class="call-wrapup__counter">0 / {{ $waMinMsg }} min</span>
                                                 <button type="button" id="wrapup-wa-draft-btn" class="btn call-wrapup__btn-ghost call-wrapup__wa-draft-btn">
@@ -781,7 +905,7 @@
                                     <div id="wrapup-wa-template-preview-wrap" class="call-wrapup__wa-preview-wrap" hidden>
                                         <div class="call-wrapup__wa-preview-head">
                                             <span class="material-icons" aria-hidden="true">visibility</span>
-                                            <span>WhatsApp preview · will send to <strong>{{ $waCtx['phone'] ?: 'customer' }}</strong></span>
+                                            <span>WhatsApp preview · will send to <strong id="wrapup-wa-preview-phone">{{ $waCtx['phone'] ?: 'customer' }}</strong></span>
                                         </div>
                                         <div id="wrapup-wa-template-preview" class="call-wrapup__wa-preview"></div>
                                     </div>
@@ -818,6 +942,12 @@
                 <div class="call-wrapup__submit">
                     <span id="wrapup-submit-note" class="call-wrapup__submit-note"></span>
                     <button type="submit" id="wrapup-save-btn" class="btn btn--primary call-wrapup__save-btn" disabled>{{ translate('Save_and_finish_call') }}</button>
+                    @if($isLinked)
+                        <label class="call-wrapup__open-after" for="wrapup-open-linked">
+                            <input type="checkbox" id="wrapup-open-linked" checked>
+                            <span>Open linked lead or booking after close</span>
+                        </label>
+                    @endif
                 </div>
             </form>
         </div>

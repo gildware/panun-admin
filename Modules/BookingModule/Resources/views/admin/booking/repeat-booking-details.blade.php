@@ -1,10 +1,10 @@
-@extends('adminmodule::layouts.master')
+@extends((request()->boolean('in_modal') || request()->boolean('inModal')) ? 'bookingmodule::admin.booking.layout-modal' : 'adminmodule::layouts.master')
 
 @section('title', translate('Booking_Details'))
 
 @push('css_or_js')
     <link rel="stylesheet" href="{{ asset('assets/admin-module/plugins/swiper/swiper-bundle.min.css') }}">
-    <link rel="stylesheet" href="{{ asset('assets/admin-module/css/booking-detail-redesign.css') }}?v=2026082414">
+    <link rel="stylesheet" href="{{ asset('assets/admin-module/css/booking-detail-redesign.css') }}?v={{ @filemtime(public_path('assets/admin-module/css/booking-detail-redesign.css')) }}">
     <link rel="stylesheet" href="{{ asset('assets/chatting-module/css/staff-chat-entity-badges.css') }}?v={{ @filemtime(public_path('assets/chatting-module/css/staff-chat-entity-badges.css')) ?: time() }}">
     @include('bookingmodule::admin.booking.partials._booking-status-colors-styles')
     @include('bookingmodule::admin.booking.partials._booking-comments-styles')
@@ -46,6 +46,13 @@
                 <div class="col-12 booking-detail-v2 booking-detail-v2--{{ $repeatChromeStatusClass }}">
                     <div class="booking-detail-v2__wrap">
                         @include('adminmodule::admin.ai-manager._record-banner')
+                        @include('leadmanagement::admin.partials._record-ai-review', [
+                            'recordAiReview' => app(\Modules\LeadManagement\Services\RecordAiReviewService::class)->find('booking', $booking->id),
+                            'aiReviewCanRun' => auth()->user()?->can('booking_view'),
+                            'aiReviewRunUrl' => route('admin.booking.ai-review', $booking->id),
+                            'aiReviewKind' => 'booking',
+                            'aiReviewCardClass' => 'record-ai-review-card',
+                        ])
                         @include('bookingmodule::admin.booking.partials._repeat-detail-compact-topbar')
                         @include('bookingmodule::admin.booking.partials._repeat-detail-compact-header')
 
@@ -684,7 +691,7 @@
                                             $maxBookingAmountRepeat = business_config('max_booking_amount', 'booking_setup')->live_values ?? 0;
                                             $__repeatStatusCashBlock = $booking['payment_method'] == 'cash_after_service' && $booking->is_verified == '2' && $booking->total_booking_amount >= $maxBookingAmountRepeat;
                                         @endphp
-                                        <select class="js-select without-search" id="booking_status" data-current="{{ $booking->booking_status }}" data-can-complete="{{ booking_can_be_completed($booking) ? '1' : '0' }}">
+                                        <select class="js-select" id="booking_status" data-current="{{ $booking->booking_status }}" data-can-complete="{{ booking_can_be_completed($booking) ? '1' : '0' }}">
                                             <option value="0" disabled selected>{{ translate('Booking_Status') }}: {{ ucwords(str_replace('_', ' ', $booking->booking_status)) }}</option>
                                             @foreach ($__repeatStatusNext as $__selSt)
                                                 @php
@@ -984,6 +991,7 @@
     </div>
 
     @include('providermanagement::admin.partials.provider-performance-feedback-modal')
+    @include('providermanagement::admin.partials.customer-performance-feedback-modal')
     @if(!is_null($booking->nextService))
     <div class="modal fade" id="serviceUpdateModal--{{ $booking['id'] }}" tabindex="-1"
         aria-labelledby="serviceUpdateModalLabel" aria-hidden="true">
@@ -1223,6 +1231,7 @@
 
         const bookingContextId = @json($booking->id);
         const bookingCurrentProviderId = @json($booking->provider_id);
+        @include('bookingmodule::admin.booking.partials._customer-feedback-page-script')
 
         function openProviderPerformanceFeedbackModal(evaluatedProviderId, actionType = 'completed') {
             $('#providerPerformanceContextBookingId').val(bookingContextId);
@@ -1443,7 +1452,12 @@
                                 if (componentId === 'booking_status' && (updatedValue === 'completed' || updatedValue === 'canceled' || updatedValue === 'cancelled')) {
                                     if (bookingCurrentProviderId) {
                                         pendingPostFeedbackAction = 'reload';
+                                        window.bookingNeedCustomerAdminFb = !!window.bookingCustomerId;
                                         openProviderPerformanceFeedbackModal(bookingCurrentProviderId, updatedValue);
+                                        return;
+                                    }
+                                    if (window.bookingCustomerId && typeof window.openCustomerPerformanceFeedbackModal === 'function') {
+                                        window.openCustomerPerformanceFeedbackModal(window.bookingCustomerId, updatedValue);
                                         return;
                                     }
                                 }
@@ -2101,8 +2115,9 @@
     </script>
     <script>
         $(document).ready(function() {
-            $('.without-search').select2({
-                minimumResultsForSearch: Infinity
+            $('#booking_status').select2({
+                width: '100%',
+                minimumResultsForSearch: 0
             });
 
             function repeatShowVisitTab(visitId) {

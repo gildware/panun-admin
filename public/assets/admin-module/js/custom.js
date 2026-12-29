@@ -123,19 +123,28 @@
     ].join(", ");
 
     function shouldSkipAdminSelect2Init(el) {
-        if (el.hasAttribute("size") && parseInt(el.getAttribute("size"), 10) > 1) {
+        var $el = $(el);
+
+        if (
+            $el.hasClass("zone-tree-select") ||
+            $el.hasClass("js-select-manual") ||
+            $el.hasClass("lead-area-select") ||
+            $el.hasClass("lead-temperature-select") ||
+            $el.hasClass("people-att-select") ||
+            el.hasAttribute("data-date-month") ||
+            el.hasAttribute("data-date-year") ||
+            el.hasAttribute("data-admin-native-select")
+        ) {
             return true;
         }
 
-        return (
-            $(el).hasClass("zone-tree-select") ||
-            $(el).hasClass("js-select-manual") ||
-            $(el).hasClass("lead-area-select")
-        );
+        return !!$el.closest(
+            ".daterangepicker, .dataTables_length, .dataTables_filter, .swal2-container, template, .admin-ui-compact"
+        ).length;
     }
 
     function adminSelect2OptionsFromElement($el) {
-        var options = { width: "100%" };
+        var options = { width: "100%", minimumResultsForSearch: 0 };
         var placeholder = $el.data("placeholder");
 
         if (placeholder) {
@@ -179,19 +188,65 @@
         return options;
     }
 
+    function repairAdminSelect2Container($el) {
+        var inst = $el.data("select2");
+        if (!inst) {
+            return;
+        }
+
+        var expected = adminSelect2OptionsFromElement($el).dropdownParent;
+        if (!expected || !expected.length) {
+            return;
+        }
+
+        var current = inst.$dropdownParent;
+        if (current && current.length && current[0] === expected[0]) {
+            return;
+        }
+
+        var previous = (inst.options && inst.options.options) || {};
+        var next = $.extend({}, previous, {
+            dropdownParent: expected,
+            minimumResultsForSearch: 0,
+            width: previous.width || "100%",
+        });
+
+        $el.select2("destroy");
+        $el.select2(next);
+    }
+
     function bootAdminSelect2($el, options) {
         options = options || {};
         var force = !!options.force;
 
-        if (!force && $el.hasClass("select2-hidden-accessible")) {
+        if (!force && $el.hasClass("select2-hidden-accessible") && $el.data("select2")) {
+            repairAdminSelect2Container($el);
             return;
         }
 
         if ($el.data("select2")) {
             $el.select2("destroy");
+        } else if ($el.hasClass("select2-hidden-accessible")) {
+            $el.next(".select2-container").remove();
+            $el.removeClass("select2-hidden-accessible").removeAttr("data-select2-id aria-hidden tabindex");
+        }
+
+        if ($el.prop("multiple")) {
+            $el.addClass("js-select-multi");
+        }
+        $el.addClass("js-select");
+        if ($el.attr("size") && parseInt($el.attr("size"), 10) > 1) {
+            $el.removeAttr("size");
         }
 
         $el.select2(adminSelect2OptionsFromElement($el));
+    }
+
+    function applyAdminSelect2Defaults() {
+        if ($.fn.select2 && $.fn.select2.defaults) {
+            $.fn.select2.defaults.set("minimumResultsForSearch", 0);
+            $.fn.select2.defaults.set("width", "100%");
+        }
     }
 
     window.initAdminPageSelect2 = function (root, options) {
@@ -201,11 +256,15 @@
             return;
         }
 
+        applyAdminSelect2Defaults();
+
         var $root = root ? $(root) : $(document);
         var includeSingle = options.includeSingle !== false;
+        var includeRemaining = !!options.includeRemaining;
+        var $scope = $root.is("select") ? $root : $root.find("select");
 
         if (includeSingle) {
-            $root.find(".js-select").filter("select").each(function () {
+            $scope.filter(".js-select").each(function () {
                 if (shouldSkipAdminSelect2Init(this)) {
                     return;
                 }
@@ -225,21 +284,50 @@
                 bootAdminSelect2($(this), options);
             });
 
-        $root.find(".js-select[multiple]").each(function () {
+        $scope.filter(".js-select[multiple]").each(function () {
             if (shouldSkipAdminSelect2Init(this)) {
                 return;
             }
 
             bootAdminSelect2($(this), options);
         });
+
+        if (includeRemaining) {
+            $scope.each(function () {
+                if (shouldSkipAdminSelect2Init(this)) {
+                    return;
+                }
+
+                if ($(this).hasClass("select2-hidden-accessible")) {
+                    repairAdminSelect2Container($(this));
+                    return;
+                }
+
+                bootAdminSelect2($(this), options);
+            });
+        }
+
+        if (typeof window.initAdminCompactPickers === "function") {
+            window.initAdminCompactPickers(root || document);
+        }
     };
 
     $(document).ready(function () {
         initAdminNavMenuGroups();
+        applyAdminSelect2Defaults();
     });
 
     $(window).on("load", function () {
         openAdminNavMenuGroupsWithActive();
-        initAdminPageSelect2(document);
+        initAdminPageSelect2(document, { includeRemaining: true });
+    });
+
+    document.addEventListener("admin:page-loaded", function (event) {
+        var root = event.detail && event.detail.root ? event.detail.root : document;
+        window.setTimeout(function () {
+            if (typeof window.initAdminPageSelect2 === "function") {
+                window.initAdminPageSelect2(root, { includeRemaining: true });
+            }
+        }, 40);
     });
 })(jQuery);

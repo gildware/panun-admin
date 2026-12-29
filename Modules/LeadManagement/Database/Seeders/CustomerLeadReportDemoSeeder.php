@@ -39,7 +39,7 @@ class CustomerLeadReportDemoSeeder extends Seeder
         $cancelId = (string) (CustomerLeadStatus::query()->where('base_type', 'cancel')->value('id') ?? 3);
 
         $reasonPrice = (string) LeadCancellationReason::query()->where('name', 'Price Mismatch')->value('id');
-        $reasonAdvance = (string) LeadCancellationReason::query()->where('name', 'like', '%Advance%')->value('id');
+        $reasonAdvance = (string) LeadCancellationReason::query()->where('code', 'advance')->value('id');
         $reasonVisiting = (string) LeadCancellationReason::query()->where('name', 'like', '%Visiting%')->value('id');
 
         $reasonNoResponse = LeadCancellationReason::firstOrCreate(

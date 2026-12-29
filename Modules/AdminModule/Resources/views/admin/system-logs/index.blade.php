@@ -44,7 +44,7 @@
                             <form class="row g-2 align-items-end mt-3" method="GET" action="{{ route('admin.system-logs.index') }}">
                                 <div class="col-md-3">
                                     <label class="form-label mb-1">{{ translate('Level') }}</label>
-                                    <select class="form-control" name="level">
+                                    <select class="form-control js-select" name="level">
                                         @foreach(['ERROR','CRITICAL','ALERT','EMERGENCY','WARNING','INFO','DEBUG','ALL'] as $opt)
                                             <option value="{{ $opt }}" {{ $level === $opt ? 'selected' : '' }}>{{ $opt }}</option>
                                         @endforeach

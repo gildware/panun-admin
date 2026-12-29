@@ -27,7 +27,7 @@
                         @csrf
                         <div>
                             <label class="form-label" for="assign-course">Course</label>
-                            <select id="assign-course" class="form-select" name="training_program_id" required>
+                            <select id="assign-course" class="form-select js-select" name="training_program_id" required>
                                 <option value="" disabled @selected(! old('training_program_id'))>Choose a course</option>
                                 @foreach($programs as $program)
                                     <option value="{{ $program->id }}" @selected(old('training_program_id') === $program->id)>{{ $program->name }} · {{ $program->difficultyLabel() }}</option>
@@ -49,7 +49,7 @@
                         </div>
                         <div data-target="employee" @if($scope !== 'employee') hidden @endif>
                             <label class="form-label" for="assign-person">Employee</label>
-                            <select id="assign-person" class="form-select" name="user_id" @disabled($scope !== 'employee')>
+                            <select id="assign-person" class="form-select js-select" name="user_id" @disabled($scope !== 'employee')>
                                 <option value="" disabled @selected(! old('user_id'))>Choose an employee</option>
                                 @foreach($staff as $person)
                                     @php $department = \Modules\AdminModule\Support\TrainingPeople::department($person); @endphp
@@ -61,7 +61,7 @@
                         </div>
                         <div data-target="department" @if($scope !== 'department') hidden @endif>
                             <label class="form-label" for="assign-department">Department</label>
-                            <select id="assign-department" class="form-select" name="department_id" @disabled($scope !== 'department')>
+                            <select id="assign-department" class="form-select js-select" name="department_id" @disabled($scope !== 'department')>
                                 <option value="" disabled @selected(! old('department_id'))>Choose a department</option>
                                 @foreach($departments as $department)
                                     <option value="{{ $department->id }}" @selected(old('department_id') === $department->id)>

@@ -51,7 +51,15 @@ class ProviderPerformanceService
     {
         // New behavior: we only calculate and suggest actions.
         // Suspension/blacklist remains a manual admin action.
+        $this->forgetProviderPerformanceCache($providerId);
         $this->getAggregatedProviderPerformanceMetrics([$providerId]);
+    }
+
+    public function forgetProviderPerformanceCache(string $providerId): void
+    {
+        $hash = sha1($providerId);
+        Cache::forget('provider_perf_metrics:v2:1:'.$hash);
+        Cache::forget('provider_perf_metrics:v2:0:'.$hash);
     }
 
     public function getAggregatedProviderPerformanceMetrics(array $providerIds, bool $includeBookingTotals = true): Collection

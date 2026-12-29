@@ -40,7 +40,7 @@
     </div>
     <aside class="zone-coverage__side">
         <label class="zone-coverage-focus-label" for="zone-coverage-parent">{{ translate('Zone_coverage_focus_parent') }}</label>
-        <select id="zone-coverage-parent" class="form-select form-select-sm zone-coverage-parent"></select>
+        <select id="zone-coverage-parent" class="form-select form-select-sm zone-coverage-parent js-select"></select>
         <div class="zone-coverage-mode" role="group" aria-label="{{ translate('Map_view') }}">
             <button type="button" class="zone-coverage-mode__btn is-active" data-coverage-mode="covered" aria-pressed="true">{{ translate('Zone_coverage_covered') }}</button>
             <button type="button" class="zone-coverage-mode__btn" data-coverage-mode="uncovered" aria-pressed="false">{{ translate('Zone_coverage_uncovered') }}</button>

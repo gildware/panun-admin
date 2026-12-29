@@ -73,7 +73,7 @@
             @if($isCustom)
                 <div class="col-md-4">
                     <label class="form-label fz-12 mb-1">{{ translate('Section_type') }}</label>
-                    <select class="form-select form-select-sm mah-custom-type-select">
+                    <select class="form-select form-select-sm mah-custom-type-select js-select">
                         <option value="services" {{ $contentType === 'services' ? 'selected' : '' }}>{{ translate('Services') }}</option>
                         <option value="providers" {{ $contentType === 'providers' ? 'selected' : '' }}>{{ translate('Providers') }}</option>
                         <option value="banners" {{ $contentType === 'banners' ? 'selected' : '' }}>{{ translate('Banners') }}</option>

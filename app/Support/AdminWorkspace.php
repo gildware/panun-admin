@@ -140,6 +140,8 @@ class AdminWorkspace
             'admin/my-progress*',
             'admin/lead*',
             'admin/booking*',
+            'admin/payments*',
+            'admin/payment-links*',
             'admin/task-board*',
             'admin/open-work*',
             'admin/ai-manager*',

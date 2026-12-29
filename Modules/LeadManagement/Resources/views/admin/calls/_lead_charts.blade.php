@@ -31,7 +31,7 @@
             @endforeach
             <label>
                 {{ translate('Category') }}
-                <select name="lead_category" class="form-select form-select-sm">
+                <select name="lead_category" class="form-select form-select-sm js-select">
                     <option value="">{{ translate('All') }}</option>
                     @foreach($leadOptions['categories'] as $option)
                         <option value="{{ $option['id'] }}" @selected(($leadFilters['category'] ?? null) === $option['id'])>{{ $option['name'] }}</option>
@@ -40,7 +40,7 @@
             </label>
             <label>
                 {{ translate('Service') }}
-                <select name="lead_service" class="form-select form-select-sm">
+                <select name="lead_service" class="form-select form-select-sm js-select">
                     <option value="">{{ translate('All') }}</option>
                     @foreach($leadOptions['services'] as $option)
                         <option value="{{ $option['id'] }}" @selected(($leadFilters['service'] ?? null) === $option['id'])>{{ $option['name'] }}</option>
@@ -49,7 +49,7 @@
             </label>
             <label>
                 {{ translate('Zone') }}
-                <select name="lead_zone" class="form-select form-select-sm">
+                <select name="lead_zone" class="form-select form-select-sm js-select">
                     <option value="">{{ translate('All') }}</option>
                     @foreach($leadOptions['zones'] as $option)
                         <option value="{{ $option['id'] }}" @selected(($leadFilters['zone'] ?? null) === $option['id'])>{{ $option['name'] }}</option>

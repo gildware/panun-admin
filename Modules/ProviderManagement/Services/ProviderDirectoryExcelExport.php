@@ -9,8 +9,11 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use Modules\LeadManagement\Entities\PartyAlternatePhone;
+use Modules\LeadManagement\Services\PartyPhoneDirectory;
 use Modules\ProviderManagement\Entities\Provider;
 use Modules\ProviderManagement\Entities\ProviderExpertise;
 use Modules\ProviderManagement\Entities\ProviderQuestionnaire;
@@ -53,6 +56,8 @@ class ProviderDirectoryExcelExport
                     'phone' => translate('phone'),
                     'company_phone' => translate('company_phone'),
                     'contact_person_phone' => translate('contact_person_phone'),
+                    'other_phones' => translate('Other_phones'),
+                    'whatsapp_groups' => translate('WhatsApp_groups'),
                     'company_email' => translate('company_email'),
                     'contact_person_email' => translate('contact_person_email'),
                 ],
@@ -65,6 +70,7 @@ class ProviderDirectoryExcelExport
                     'street' => translate('street'),
                     'city' => translate('city'),
                     'pincode' => translate('pincode'),
+                    'district' => translate('District'),
                     'zones' => translate('Zones'),
                     'area' => translate('Area'),
                     'latitude' => translate('latitude'),
@@ -283,9 +289,11 @@ class ProviderDirectoryExcelExport
             'profile_link',
             'company_name',
             'categories',
+            'district',
             'zones',
             'rating',
             'phone',
+            'whatsapp_groups',
             'bookings',
             'app',
             'joined',
@@ -342,6 +350,8 @@ class ProviderDirectoryExcelExport
             'phone',
             'company_phone',
             'contact_person_phone',
+            'other_phones',
+            'whatsapp_groups',
         ]);
 
         $with = [
@@ -729,6 +739,8 @@ class ProviderDirectoryExcelExport
             'expertise' => collect(),
             'documents' => collect(),
             'document_files' => collect(),
+            'other_phones' => collect(),
+            'whatsapp_groups' => [],
         ];
         if ($ids->isEmpty()) {
             return $context;
@@ -763,7 +775,61 @@ class ProviderDirectoryExcelExport
                     ->groupBy('document_id');
         }
 
+        if ($this->wants($keys, ['other_phones', 'whatsapp_groups'])) {
+            $context['other_phones'] = $this->otherPhonesByProvider($providers);
+        }
+
+        if (in_array('whatsapp_groups', $keys, true)) {
+            $context['whatsapp_groups'] = app(WhatsAppProviderMatchService::class)->groupsForProviders($providers);
+        }
+
         return $context;
+    }
+
+    /**
+     * @param  Collection<int, Provider>  $providers
+     * @return Collection<string, list<string>>
+     */
+    private function otherPhonesByProvider(Collection $providers): Collection
+    {
+        $ids = $providers->pluck('id')->filter()->values();
+        if ($ids->isEmpty() || ! Schema::hasTable('party_alternate_phones')) {
+            return collect();
+        }
+
+        $primaryByProvider = [];
+        foreach ($providers as $provider) {
+            $digits = [];
+            foreach ([
+                $provider->company_phone,
+                $provider->contact_person_phone,
+                $provider->owner?->phone,
+            ] as $raw) {
+                $normalized = PartyPhoneDirectory::normalizeDigits(is_string($raw) ? $raw : null);
+                if ($normalized) {
+                    $digits[] = $normalized;
+                }
+            }
+            $primaryByProvider[(string) $provider->id] = array_values(array_unique($digits));
+        }
+
+        $phones = app(PartyPhoneDirectory::class);
+        $grouped = [];
+        PartyAlternatePhone::query()
+            ->where('owner_type', PartyAlternatePhone::OWNER_PROVIDER)
+            ->whereIn('owner_id', $ids)
+            ->orderBy('id')
+            ->get(['owner_id', 'phone_digits'])
+            ->each(function ($row) use (&$grouped, $primaryByProvider, $phones) {
+                $ownerId = (string) ($row->owner_id ?? '');
+                $digits = (string) ($row->phone_digits ?? '');
+                if ($ownerId === '' || $digits === '' || in_array($digits, $primaryByProvider[$ownerId] ?? [], true)) {
+                    return;
+                }
+                $grouped[$ownerId][] = $this->sensitive($phones->formatDigitsDisplay($digits));
+            });
+
+        return collect($grouped);
     }
 
     /**
@@ -791,12 +857,15 @@ class ProviderDirectoryExcelExport
             'phone' => $this->sensitive((string) ($provider->company_phone ?: $provider->contact_person_phone)),
             'company_phone' => $this->sensitive((string) $provider->company_phone),
             'contact_person_phone' => $this->sensitive((string) $provider->contact_person_phone),
+            'other_phones' => implode(', ', $context['other_phones']->get((string) $provider->id, [])),
+            'whatsapp_groups' => $this->whatsappGroupNames($provider, $context),
             'company_email' => $this->sensitive((string) $provider->company_email),
             'contact_person_email' => $this->sensitive((string) $provider->contact_person_email),
             'address' => trim((string) $provider->company_address),
             'street' => trim((string) $provider->street),
             'city' => trim((string) $provider->city),
             'pincode' => trim((string) $provider->pincode),
+            'district' => trim((string) ($provider->district ?? '')),
             'zones' => $this->zoneNames($provider),
             'area' => $this->areaNames($provider),
             'latitude' => trim((string) data_get($provider->coordinates, 'latitude', '')),
@@ -1075,6 +1144,24 @@ class ProviderDirectoryExcelExport
         }
 
         return $provider->areas->pluck('name')->filter()->unique()->values()->implode(', ');
+    }
+
+    /**
+     * @param  array<string, mixed>  $context
+     */
+    private function whatsappGroupNames(Provider $provider, array $context): string
+    {
+        $groups = $context['whatsapp_groups'][(string) $provider->id] ?? [];
+        if (! is_array($groups) || $groups === []) {
+            return '';
+        }
+
+        return collect($groups)
+            ->pluck('name')
+            ->filter()
+            ->unique()
+            ->values()
+            ->implode(', ');
     }
 
     private function zoneNames(Provider $provider): string

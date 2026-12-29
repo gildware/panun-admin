@@ -255,7 +255,7 @@
                             <div class="choose-option">
                                 <div class="text-start">
                                     <label class="test-start my-2">{{ translate('Business Plan') }}</label>
-                                    <select class="form-select mb-3 js-select-modal" name="new_subscription" id="choose_subscription">
+                                    <select class="form-select mb-3 js-select-modal js-select" name="new_subscription" id="choose_subscription">
                                         <option selected>{{ translate('Select Plan') }}</option>
                                         @foreach($subscriptions as $subscription)
                                             <option value="{{ $subscription->id }}">{{ $subscription->name}}</option>

@@ -18,19 +18,19 @@
         <div class="modal-content">
             <div class="modal-header">
                 <h5 class="modal-title" id="workflowConfirmModalLabel">
-                    <span class="material-icons align-middle me-1">help_outline</span>
-                    {{ translate('Confirm_previous_steps') }}
+                    <span class="material-icons align-middle me-1">block</span>
+                    {{ translate('Action_blocked_complete_steps_first') }}
                 </h5>
                 <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ translate('Close') }}"></button>
             </div>
             <div class="modal-body">
-                <p class="small text-muted mb-3" id="workflow-confirm-intro">
+                <p class="small text-muted mb-3 d-none" id="workflow-confirm-intro">
                     {{ translate('Please_confirm_you_completed_these_steps_before_continuing') }}
                 </p>
                 <p class="small text-muted mb-3 d-none" id="workflow-confirm-intro-post">
                     {{ translate('You_updated_the_panel_confirm_you_also_completed') }}
                 </p>
-                <p class="small mb-3 d-none" id="workflow-confirm-intro-hard">
+                <p class="small mb-3" id="workflow-confirm-intro-hard">
                     {{ translate('Complete_the_steps_below_then_try_again_Use_Next_Step_button_for_checkboxes') }}
                 </p>
                 <ul class="list-unstyled mb-0" id="workflow-confirm-steps"></ul>

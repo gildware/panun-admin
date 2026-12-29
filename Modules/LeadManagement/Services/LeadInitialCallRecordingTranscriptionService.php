@@ -116,7 +116,7 @@ PROMPT;
             ]],
             'generationConfig' => [
                 'temperature' => 0.2,
-                'maxOutputTokens' => 4096,
+                'maxOutputTokens' => 16000,
                 'responseMimeType' => 'application/json',
             ],
         ];
@@ -165,7 +165,7 @@ PROMPT;
                 $parsed = $this->parseJsonResponse($text);
 
                 return [
-                    'transcript' => $this->truncateTranscript($parsed['transcript'], 12000),
+                    'transcript' => $this->truncateTranscript($parsed['transcript'], 40000),
                     'summary' => $this->truncateSummary($parsed['summary'], 1900),
                 ];
             } catch (\Throwable $e) {

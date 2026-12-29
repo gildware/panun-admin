@@ -303,7 +303,7 @@
                                             <div class="col-sm-6">
                                                 <div class="form-business">
                                                     <label for="" class="mb-2 title-color">{{translate('Identity Type')}}</label>
-                                                    <select class="select-identity theme-input-style2 w-100" name="identity_type" required>
+                                                    <select class="select-identity theme-input-style2 w-100 js-select" name="identity_type" required>
                                                         <option selected disabled>{{translate('Select_Identity_Type')}}</option>
                                                         <option value="passport"{{$provider->owner->identification_type == 'passport' ? 'selected': ''}}>{{translate('Passport')}}</option>
                                                         <option value="driving_license"{{$provider->owner->identification_type == 'driving_license' ? 'selected': ''}}>{{translate('Driving_License')}}</option>

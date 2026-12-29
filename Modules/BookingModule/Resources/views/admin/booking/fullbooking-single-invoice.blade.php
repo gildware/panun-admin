@@ -209,6 +209,7 @@ h1, h2,h3,h4, h5, h6 {
                         @endphp
                         <div class="mt-2">{{$business_address->live_values}}</div>
                         <div>{{$business_phone->live_values}}</div>
+                        <div>Official call / WhatsApp: {{ config('leadmanagement.progress.official_phone', '+91-8899881555') }}</div>
                         <div>{{$business_email->live_values}}</div>
                     </td>
                 </tr>

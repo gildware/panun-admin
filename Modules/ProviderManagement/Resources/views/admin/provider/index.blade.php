@@ -1196,7 +1196,7 @@
 
                     $select.select2({
                         width: '100%',
-                        minimumResultsForSearch: $select.data('allow-search') ? 0 : Infinity,
+                        minimumResultsForSearch: 0,
                         dropdownParent: filterOffcanvas ? $(filterOffcanvas) : $('body')
                     });
                 });

@@ -767,7 +767,10 @@
     });
 
     document.getElementById('biz-ai-reset')?.addEventListener('click', async function () {
-        if (!confirm(resetConfirm)) return;
+        const resetOk = typeof window.adminConfirm === 'function'
+            ? await window.adminConfirm(resetConfirm, { danger: true })
+            : false;
+        if (!resetOk) return;
         try {
             await fetchJson(resetUrl, {
                 method: 'POST',

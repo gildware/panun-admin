@@ -85,24 +85,27 @@
         focus = String(focus || '').trim();
         if (!focus) return null;
         var plan = focusPlan[focus] || {};
-        if (plan.edit) {
+        var guideOpen = !!document.getElementById('ai-manager-fix-guide');
+        if (!guideOpen && plan.edit) {
             var editBtn = document.querySelector(plan.edit);
             if (editBtn) editBtn.click();
         }
-        if (plan.modal && window.bootstrap) {
+        if (!guideOpen && plan.modal && window.bootstrap) {
             var modalEl = document.querySelector(plan.modal);
             if (modalEl) bootstrap.Modal.getOrCreateInstance(modalEl).show();
         }
         var field = focusField(focus, plan);
-        if (plan.click && !fieldShown(field)) {
+        if (!guideOpen && plan.click && !fieldShown(field)) {
             var clickEl = document.querySelector(plan.click);
             if (clickEl) clickEl.click();
             field = focusField(focus, plan);
         }
-        if (plan.modal || plan.click || plan.edit) {
+        if (!guideOpen && (plan.modal || plan.click || plan.edit)) {
             setTimeout(function () { highlight(focusField(focus, plan) || field); }, 280);
         }
-        highlight(field);
+        if (!guideOpen || fieldShown(field)) {
+            highlight(field);
+        }
         return visibleFocusTarget(fieldShown(field) ? field : (focusField(focus, plan) || field));
     }
 
@@ -120,6 +123,15 @@
     }
 
     document.addEventListener('click', function (event) {
+        var toggle = event.target.closest('[data-ai-guide-toggle]');
+        if (!toggle) return;
+        var guide = toggle.closest('.ai-fix-guide');
+        if (!guide) return;
+        var collapsed = guide.classList.toggle('is-collapsed');
+        toggle.textContent = collapsed ? 'Show' : 'Hide';
+    });
+
+    document.addEventListener('click', function (event) {
         var link = event.target.closest('.ai-fix-link');
         if (!link) return;
         var href = link.getAttribute('href') || '';
@@ -133,16 +145,102 @@
         } catch (e) {}
     });
 
+    function ensureDismissModal() {
+        var existing = document.getElementById('ai-dismiss-modal');
+        if (existing) return existing;
+
+        var wrap = document.createElement('div');
+        wrap.innerHTML = ''
+            + '<div class="modal fade ai-dismiss-modal" id="ai-dismiss-modal" tabindex="-1" aria-labelledby="aiDismissModalLabel" aria-hidden="true">'
+            + '  <div class="modal-dialog modal-dialog-centered">'
+            + '    <div class="modal-content">'
+            + '      <div class="modal-header">'
+            + '        <h5 class="modal-title" id="aiDismissModalLabel">Dismiss this issue</h5>'
+            + '        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>'
+            + '      </div>'
+            + '      <div class="modal-body">'
+            + '        <label class="form-label" for="ai-dismiss-reason">Why dismiss this issue?</label>'
+            + '        <textarea id="ai-dismiss-reason" class="form-control" rows="3" maxlength="500" placeholder="Add a short reason"></textarea>'
+            + '        <p class="ai-dismiss-modal__error" id="ai-dismiss-error">Write at least 3 characters.</p>'
+            + '      </div>'
+            + '      <div class="modal-footer">'
+            + '        <button type="button" class="ai-btn ai-btn--ghost" data-bs-dismiss="modal">Cancel</button>'
+            + '        <button type="button" class="ai-btn ai-btn--primary" id="ai-dismiss-confirm">Dismiss</button>'
+            + '      </div>'
+            + '    </div>'
+            + '  </div>'
+            + '</div>';
+        document.body.appendChild(wrap.firstElementChild);
+        return document.getElementById('ai-dismiss-modal');
+    }
+
+    function askDismissReason() {
+        return new Promise(function (resolve) {
+            var modalEl = ensureDismissModal();
+            var reasonEl = document.getElementById('ai-dismiss-reason');
+            var errorEl = document.getElementById('ai-dismiss-error');
+            var confirmBtn = document.getElementById('ai-dismiss-confirm');
+            var settled = false;
+
+            function finish(value) {
+                if (settled) return;
+                settled = true;
+                resolve(value);
+            }
+
+            reasonEl.value = '';
+            errorEl.classList.remove('is-visible');
+
+            function onConfirm() {
+                var reason = String(reasonEl.value || '').trim();
+                if (reason.length < 3) {
+                    errorEl.classList.add('is-visible');
+                    reasonEl.focus();
+                    return;
+                }
+                finish(reason);
+                if (window.bootstrap && bootstrap.Modal) {
+                    bootstrap.Modal.getOrCreateInstance(modalEl).hide();
+                }
+            }
+
+            function onHidden() {
+                modalEl.removeEventListener('hidden.bs.modal', onHidden);
+                confirmBtn.removeEventListener('click', onConfirm);
+                finish(null);
+            }
+
+            confirmBtn.addEventListener('click', onConfirm);
+            modalEl.addEventListener('hidden.bs.modal', onHidden);
+
+            if (window.bootstrap && bootstrap.Modal) {
+                bootstrap.Modal.getOrCreateInstance(modalEl).show();
+                setTimeout(function () { reasonEl.focus(); }, 180);
+            } else {
+                modalEl.classList.add('show');
+                modalEl.style.display = 'block';
+                reasonEl.focus();
+            }
+        });
+    }
+
+    window.aiManagerAskDismissReason = askDismissReason;
+
     document.addEventListener('submit', function (event) {
         var form = event.target.closest('.ai-dismiss-form');
         if (!form) return;
-        var reason = window.prompt('Why dismiss this issue?');
-        if (reason === null || String(reason).trim().length < 3) {
-            event.preventDefault();
+        if (form.dataset.aiDismissReady === '1') {
+            form.dataset.aiDismissReady = '';
             return;
         }
-        var input = form.querySelector('[name="reason"]');
-        if (input) input.value = String(reason).trim();
+        event.preventDefault();
+        askDismissReason().then(function (reason) {
+            if (!reason) return;
+            var input = form.querySelector('[name="reason"]');
+            if (input) input.value = reason;
+            form.dataset.aiDismissReady = '1';
+            form.submit();
+        });
     });
 
     window.aiManagerApplyFocus = applyFocus;

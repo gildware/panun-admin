@@ -202,6 +202,11 @@ class LeadOpenStatusDeepBuilder
      */
     public function holdReason(Lead $lead, Collection $followups): array
     {
+        $recorded = app(LeadHoldService::class)->recordedReason($lead, $lead->lead_type === Lead::TYPE_PROVIDER);
+        if ($recorded) {
+            return $recorded;
+        }
+
         $latest = $followups->sortByDesc(function ($followup) {
             $at = $followup->followup_at ?? null;
 

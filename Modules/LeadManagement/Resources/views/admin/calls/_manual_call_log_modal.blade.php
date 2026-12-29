@@ -246,7 +246,7 @@
                             <label class="form-label small text-muted mb-1" for="call-log-provider-select">{{ translate('Select_Provider') }}</label>
                             <select name="called_provider_id"
                                     id="call-log-provider-select"
-                                    class="form-control"
+                                    class="form-control js-select"
                                     data-placeholder="{{ translate('Search_provider_by_name_or_phone') }}"
                                     data-selected="{{ old('called_provider_id') }}">
                                 <option value="">{{ translate('Select_Provider') }}</option>
@@ -495,6 +495,9 @@
                                     </div>
                                     <div class="call-wrapup__field">
                                         <label for="mcl-followup-reason">{{ translate('What_needs_to_be_done') }} <span class="call-wrapup__req">*</span></label>
+                                        @if($entityType === 'lead' && !empty($leadProgress))
+                                            @include('leadmanagement::admin.leads.progress._action-picker', ['target' => 'mcl-followup-reason'])
+                                        @endif
                                         <textarea id="mcl-followup-reason"
                                                   name="next_followup_reason"
                                                   class="form-control"

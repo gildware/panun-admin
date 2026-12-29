@@ -1131,7 +1131,7 @@
                                                                            name="advanced_booking_restriction_value"
                                                                            required>
                                                                 </div>
-                                                                <select class="form-select w-auto bg-light border-0" name="advanced_booking_restriction_type">
+                                                                <select class="form-select w-auto bg-light border-0 js-select" name="advanced_booking_restriction_type">
                                                                     <option value="0" selected
                                                                             disabled>{{translate('Select')}}</option>
                                                                     <option
@@ -1153,7 +1153,7 @@
                                                                            name="cart_checkout_leniency_value"
                                                                            required>
                                                                 </div>
-                                                                <select class="form-select w-auto bg-light border-0" name="cart_checkout_leniency_type">
+                                                                <select class="form-select w-auto bg-light border-0 js-select" name="cart_checkout_leniency_type">
                                                                     <option
                                                                         value="minute" {{($dataValues->where('key_name', 'cart_checkout_leniency_type')->first()?->live_values ?? 'minute') == 'minute' ?'selected':''}}>{{translate('Minutes')}}</option>
                                                                     <option
@@ -1976,7 +1976,7 @@
                                                                                value="{{$discountAmount?->live_values ?? 0}}"
                                                                                min="1" max="100" step="any" required>
                                                                     </div>
-                                                                    <select class="form-selects h-45 custom-select px-2 w-auto bg-light border-0" name="referral_discount_type" id="referral_discount_type">
+                                                                    <select class="form-selects h-45 custom-select px-2 w-auto bg-light border-0 js-select" name="referral_discount_type" id="referral_discount_type">
                                                                         <option value="flat" {{$referralDiscountType?->live_values == 'flat' ? 'selected' : ''}}>{{ currency_symbol() }}</option>
                                                                         <option value="percentage" {{$referralDiscountType?->live_values == 'percentage' ? 'selected' : ''}}>%</option>
                                                                     </select>
@@ -1995,7 +1995,7 @@
                                                                                value="{{$validity?->live_values ?? 0}}"
                                                                                placeholder="Ex: 4" min="1" type="number" required="">
                                                                     </div>
-                                                                    <select class="form-selects h-45 custom-select px-2 w-auto bg-light border-0" name="referral_discount_validity_type" id="referral_discount_validity_type">
+                                                                    <select class="form-selects h-45 custom-select px-2 w-auto bg-light border-0 js-select" name="referral_discount_validity_type" id="referral_discount_validity_type">
                                                                         <option value="day" {{$validityType?->live_values == 'day' ? 'selected' : ''}}>{{translate('Day')}}</option>
                                                                         <option value="month" {{$validityType?->live_values == 'month' ? 'selected' : ''}}>{{translate('Month')}}</option>
                                                                     </select>
@@ -3052,7 +3052,7 @@
                                 ?>
                                 @if($subscriptionStatus)
                                     <label class="test-start my-2">{{ translate('Business Plan') }}</label>
-                                    <select class="form-select mb-3 js-select-modal" name="subscription_id">
+                                    <select class="form-select mb-3 js-select-modal js-select" name="subscription_id">
                                         <option selected>{{ translate('Select Plan') }}</option>
                                         @foreach($subscriptionPackage as $package)
                                             <option value="{{ $package->id }}">{{ $package->name}}</option>

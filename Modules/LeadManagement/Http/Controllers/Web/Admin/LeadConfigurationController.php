@@ -11,6 +11,8 @@ use Illuminate\Validation\ValidationException;
 use Modules\LeadManagement\Entities\AdSource;
 use Modules\LeadManagement\Entities\District;
 use Modules\LeadManagement\Entities\LeadCancellationReason;
+use Modules\LeadManagement\Entities\LeadHoldReason;
+use Modules\LeadManagement\Entities\ProviderHoldReason;
 use Modules\LeadManagement\Entities\LeadFutureCustomerReason;
 use Modules\LeadManagement\Entities\LeadFutureCustomerReasonOption;
 use Modules\LeadManagement\Entities\LeadFutureProviderReason;
@@ -23,6 +25,7 @@ use Modules\LeadManagement\Entities\ProviderChecklistItem;
 use Modules\LeadManagement\Entities\ProviderCancellationReason;
 use Modules\LeadManagement\Entities\ProviderLeadStatus;
 use Modules\LeadManagement\Entities\Source;
+use Modules\LeadManagement\Services\CallWrapupService;
 
 class LeadConfigurationController extends Controller
 {
@@ -35,12 +38,17 @@ class LeadConfigurationController extends Controller
         $futureProviderReasons = LeadFutureProviderReason::with('options')->orderBy('name')->get();
         $districts = District::orderBy('name')->get();
         $cancellationReasons = LeadCancellationReason::with('options')->orderBy('name')->get();
+        $holdReasons = LeadHoldReason::with('options')->orderBy('name')->get();
+        $providerHoldReasons = ProviderHoldReason::with('options')->orderBy('name')->get();
         $customerLeadStatuses = CustomerLeadStatus::orderBy('name')->get();
         $customerLeadTags = CustomerLeadTag::orderBy('name')->get();
         $providerLeadStatuses = ProviderLeadStatus::orderBy('name')->get();
         $providerCancellationReasons = ProviderCancellationReason::with('options')->orderBy('name')->get();
         $providerChecklistItems = ProviderChecklistItem::orderBy('sort_order')->orderBy('id')->get();
         $outboundEnquiryStatuses = LeadOutboundEnquiryStatus::orderBy('name')->get();
+        $wrapup = app(CallWrapupService::class);
+        $callWrapupSnoozeMinutes = $wrapup->lockSnoozeMinutes();
+        $callWrapupMaxConcurrentSnooze = $wrapup->lockSnoozeMaxConcurrent();
 
         return view('leadmanagement::admin.configuration.index', compact(
             'sources',
@@ -50,13 +58,33 @@ class LeadConfigurationController extends Controller
             'futureProviderReasons',
             'districts',
             'cancellationReasons',
+            'holdReasons',
+            'providerHoldReasons',
             'customerLeadStatuses',
             'customerLeadTags',
             'providerLeadStatuses',
             'providerChecklistItems',
             'providerCancellationReasons',
-            'outboundEnquiryStatuses'
+            'outboundEnquiryStatuses',
+            'callWrapupSnoozeMinutes',
+            'callWrapupMaxConcurrentSnooze'
         ));
+    }
+
+    public function updateCallWrapupSnooze(Request $request): RedirectResponse
+    {
+        $wrapup = app(CallWrapupService::class);
+        $data = $this->validateConfiguration($request, [
+            'call_wrapup_snooze_minutes' => 'required|integer|min:'.CallWrapupService::LOCK_SNOOZE_MINUTES_MIN.'|max:'.CallWrapupService::LOCK_SNOOZE_MINUTES_MAX,
+            'call_wrapup_max_concurrent_snooze' => 'required|integer|min:'.CallWrapupService::LOCK_SNOOZE_CONCURRENT_MIN.'|max:'.CallWrapupService::LOCK_SNOOZE_CONCURRENT_MAX,
+        ]);
+
+        $wrapup->saveLockSnoozeSettings(
+            (int) $data['call_wrapup_snooze_minutes'],
+            (int) $data['call_wrapup_max_concurrent_snooze']
+        );
+
+        return $this->redirectToConfigurationTab($request, translate('Configuration_saved_successfully'));
     }
 
     public function store(Request $request): RedirectResponse
@@ -258,8 +286,12 @@ class LeadConfigurationController extends Controller
             'invalid_reason_option' => [LeadReasonFollowupOption::class, 'name'],
             'cancellation_reason_option' => [LeadReasonFollowupOption::class, 'name'],
             'provider_cancellation_reason_option' => [LeadReasonFollowupOption::class, 'name'],
+            'hold_reason_option' => [LeadReasonFollowupOption::class, 'name'],
+            'provider_hold_reason_option' => [LeadReasonFollowupOption::class, 'name'],
             'district' => [District::class, 'name'],
             'cancellation_reason' => [LeadCancellationReason::class, 'name'],
+            'hold_reason' => [LeadHoldReason::class, 'name'],
+            'provider_hold_reason' => [ProviderHoldReason::class, 'name'],
             'customer_lead_status' => [CustomerLeadStatus::class, 'name'],
             'customer_lead_tag' => [CustomerLeadTag::class, 'name'],
             'provider_lead_status' => [ProviderLeadStatus::class, 'name'],
@@ -278,6 +310,8 @@ class LeadConfigurationController extends Controller
             'invalid_reason',
             'cancellation_reason',
             'provider_cancellation_reason',
+            'hold_reason',
+            'provider_hold_reason',
         ], true);
     }
 
@@ -293,6 +327,8 @@ class LeadConfigurationController extends Controller
             'invalid_reason_option' => 'invalid_reason',
             'cancellation_reason_option' => 'cancellation_reason',
             'provider_cancellation_reason_option' => 'provider_cancellation_reason',
+            'hold_reason_option' => 'hold_reason',
+            'provider_hold_reason_option' => 'provider_hold_reason',
             default => null,
         };
     }
@@ -305,6 +341,8 @@ class LeadConfigurationController extends Controller
             'invalid_reason_option' => 'lead_invalid_reasons',
             'cancellation_reason_option' => 'lead_cancellation_reasons',
             'provider_cancellation_reason_option' => 'provider_cancellation_reasons',
+            'hold_reason_option' => 'lead_hold_reasons',
+            'provider_hold_reason_option' => 'provider_hold_reasons',
             default => null,
         };
     }

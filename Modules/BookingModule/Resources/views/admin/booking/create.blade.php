@@ -94,6 +94,7 @@
                            value="{{ old('booking_go_back_url', $bookingGoBackUrl ?? request('booking_go_back_url')) }}">
                     @if(old('lead_id', request('lead_id')))
                         <input type="hidden" name="lead_id" value="{{ old('lead_id', request('lead_id')) }}">
+                        <input type="hidden" name="lead_confirmation_payment" value="{{ old('lead_confirmation_payment', request('lead_confirmation_payment')) }}">
                         <input type="hidden" name="in_modal" value="{{ old('in_modal', request('in_modal', 1)) }}">
                     @endif
                     @if(!empty($reopenNewBookingDraft['source_booking_id']))
@@ -121,7 +122,7 @@
                                     <div class="col-md-10">
                                         <div class="mb-3">
                                             <label class="form-label">{{ translate('Customer') }}</label>
-                                            <select name="customer_id" class="form-control" id="customer-select"
+                                            <select name="customer_id" class="form-control js-select" id="customer-select"
                                                     data-placeholder="{{ translate('Search_by_customer_name_or_phone') }}"
                                                     required>
                                                 <option value="">{{ translate('Select_Customer') }}</option>
@@ -154,7 +155,7 @@
                                     <div class="col-md-{{ $bookingCanEditCustomerAddress ? 8 : 10 }}">
                                         <div class="mb-3">
                                             <label class="form-label">{{ translate('Service_Address') }}</label>
-                                            <select name="service_address_id" id="customer-address-select" class="form-control" disabled>
+                                            <select name="service_address_id" id="customer-address-select" class="form-control js-select" disabled>
                                                 <option value="">{{ translate('Select_Address') }}</option>
                                             </select>
                                             @error('service_address_id')
@@ -198,7 +199,7 @@
                                 <h4 class="mb-3">{{ translate('Source_and_Assignee') }}</h4>
                                 <div class="mb-3">
                                     <label class="form-label">{{ translate('Booking_Source') }}</label>
-                                    <select name="booking_source" class="form-control" required>
+                                    <select name="booking_source" class="form-control js-select" required>
                                         <option value="">{{ translate('Select_Booking_Source') }}</option>
                                         @php
                                             $currentCreateSource = (string) old('booking_source', request('booking_source'));
@@ -281,7 +282,7 @@
                             <div class="col-md-6">
                                 <div class="mb-3">
                                     <label class="form-label">{{ translate('Area') }}</label>
-                                    <select name="area_id" id="booking-area-select" class="form-control" data-placeholder="{{ translate('Select_or_type_to_add_area') }}">
+                                    <select name="area_id" id="booking-area-select" class="form-control js-select" data-placeholder="{{ translate('Select_or_type_to_add_area') }}">
                                         <option value="">{{ translate('Select_or_type_to_add_area') }}</option>
                                         @foreach($customerLeadAreas as $area)
                                             <option value="{{ $area->id }}" {{ (string) old('area_id', request('area_id')) === (string) $area->id ? 'selected' : '' }}>{{ $area->name }}</option>
@@ -639,6 +640,28 @@
                         <p class="text-muted mb-0 small {{ $advanceCollectedByProvider ? '' : 'd-none' }}" id="advance-payment-help-provider">
                             {{ translate('Advance_collected_by_provider_help') }}
                         </p>
+                        @php
+                            $leadConfirmationPayment = (string) old('lead_confirmation_payment', request('lead_confirmation_payment', ''));
+                        @endphp
+                        @if(old('lead_id', request('lead_id')) && $leadConfirmationPayment !== '')
+                            <p class="text-muted mb-0 small mt-2" id="lead-confirmation-payment-help">
+                                @if($leadConfirmationPayment === 'paid_link')
+                                    {{ translate('Booking confirmation amount already received on this lead. It will be applied to this booking.') }}
+                                @elseif($leadConfirmationPayment === 'paid')
+                                    {{ translate('Booking confirmation amount is marked paid on this lead and has been filled in as the advance.') }}
+                                @elseif($leadConfirmationPayment === 'waived')
+                                    {{ translate('Booking confirmation amount was waived on this lead.') }}
+                                @elseif($leadConfirmationPayment === 'requested')
+                                    {{ translate('Booking confirmation payment link is sent. Record the payment on the lead after the customer pays.') }}
+                                @elseif($leadConfirmationPayment === 'refused')
+                                    {{ translate('Customer refused the booking confirmation amount on this lead.') }}
+                                @elseif($leadConfirmationPayment === 'waiver_requested')
+                                    {{ translate('Booking confirmation waiver is waiting for a manager.') }}
+                                @else
+                                    {{ translate('Booking confirmation amount has not been collected on this lead yet.') }}
+                                @endif
+                            </p>
+                        @endif
                     </div>
 
                     {{-- Payment summary (totals) --}}
@@ -1112,6 +1135,12 @@
                             const text = (addr.address_label ? addr.address_label + ' - ' : '') + addr.address;
                             $addressSelect.append(new Option(text, addr.id, false, false));
                         });
+                        var wantAddress = oldValues.service_address_id;
+                        if (wantAddress && $addressSelect.find('option[value="' + wantAddress + '"]').length) {
+                            $addressSelect.val(String(wantAddress));
+                        } else if (addresses.length === 1) {
+                            $addressSelect.val(String(addresses[0].id));
+                        }
                         $addressSelect.trigger('change');
                     }).fail(function() {
                         // If no addresses found, still enable the controls
@@ -1307,6 +1336,7 @@
                 service_id: @json(old('service_id', request('service_id'))) || getUrlParameter('service_id'),
                 variant_key: @json(old('variant_key', request('variant_key'))) || getUrlParameter('variant_key'),
                 provider_id: @json(old('provider_id', request('provider_id'))) || getUrlParameter('provider_id'),
+                quoted_price: @json(old('quoted_price', request('quoted_price'))) || getUrlParameter('quoted_price'),
                 service_address_id: @json(old('service_address_id', request('service_address_id'))) || getUrlParameter('service_address_id'),
                 service_location: @json(old('service_location', request('service_location'))) || getUrlParameter('service_location') || 'customer',
                 service_schedule: @json(old('service_schedule', request('service_schedule'))) || getUrlParameter('service_schedule'),
@@ -1704,6 +1734,11 @@
                 }
             }
 
+            function leadQuotedUnitPrice() {
+                var quoted = parseFloat(oldValues.quoted_price);
+                return !isNaN(quoted) && quoted > 0 ? quoted : null;
+            }
+
             function persistBookingCreateCart() {
                 $('#booking-create-cart-json').val(JSON.stringify(bookingCreateCart.lines));
                 $('#booking-create-extra-services-json').val(
@@ -1741,7 +1776,7 @@
                         variant_label: vn,
                         category_id: $categorySelect.val() || null,
                         sub_category_id: $subCategorySelect.val() || null,
-                        unit_price: null,
+                        unit_price: leadQuotedUnitPrice(),
                         line_discount: 0,
                         catalog_unit_price: catNew > 0 ? catNew : null,
                         line_discount_cost_bearer: 'none'
@@ -2963,6 +2998,9 @@
                 } else {
                     params.category_id = categoryId;
                 }
+                if (oldValues.provider_id) {
+                    params.include_provider_id = oldValues.provider_id;
+                }
                 $.get(route, params, function (response) {
                     if (categoryRequestGen !== ajaxBookingCategoryGen) {
                         return;
@@ -3403,7 +3441,7 @@
                     tr.append($('<td style="min-width:5rem"/>').append($qtyIn));
                     var $discIn = $('<input type="number" class="form-control form-control-sm create-modal-line-discount" min="0" step="0.01"/>').val(disc > 0 ? String(disc) : '');
                     tr.append($('<td style="min-width:6rem"/>').append($discIn));
-                    var $bearSel = $('<select class="form-control form-control-sm create-modal-line-discount-bearer"/>');
+                    var $bearSel = $('<select class="form-control form-control-sm create-modal-line-discount-bearer js-select"/>');
                     [
                         { v: 'none', t: "{{ translate('Discount_bearer_label_no_one') }}" },
                         { v: 'admin', t: "{{ translate('Discount_bearer_admin') }}" },
@@ -3471,6 +3509,10 @@
                     (res.content || []).forEach(function (s) {
                         $mSub.append(new Option(s.name, s.id, false, false));
                     });
+                    var wantSub = oldValues.sub_category_id || $subCategorySelect.val();
+                    if (wantSub && $mSub.find('option[value="' + wantSub + '"]').length) {
+                        $mSub.val(String(wantSub)).trigger('change');
+                    }
                     updateCreateModalAddLineEnabled();
                 });
             });

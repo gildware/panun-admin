@@ -22,7 +22,7 @@
                         <p class="fs-12 text-muted mb-2">{{ translate('highlight') }} {{ $index + 1 }}</p>
                         <div class="mb-2">
                             <label class="form-label fs-12 mb-1">{{ translate('select_icon') }}</label>
-                            <select class="form-select form-select-sm" name="service_card_top_icons[{{ $index }}][icon]">
+                            <select class="form-select form-select-sm js-select" name="service_card_top_icons[{{ $index }}][icon]">
                                 <option value="">{{ translate('select_icon') }}</option>
                                 @foreach($overviewIconOptions ?? [] as $opt)
                                     <option value="{{ $opt['key'] }}" {{ ($slot['icon'] ?? '') === $opt['key'] ? 'selected' : '' }}>
@@ -33,7 +33,7 @@
                         </div>
                         <div class="mb-2">
                             <label class="form-label fs-12 mb-1">{{ translate('color') }}</label>
-                            <select class="form-select form-select-sm" name="service_card_top_icons[{{ $index }}][color]">
+                            <select class="form-select form-select-sm js-select" name="service_card_top_icons[{{ $index }}][color]">
                                 @foreach(['green', 'blue', 'purple', 'orange'] as $color)
                                     <option value="{{ $color }}" {{ ($slot['color'] ?? 'blue') === $color ? 'selected' : '' }}>
                                         {{ ucfirst($color) }}

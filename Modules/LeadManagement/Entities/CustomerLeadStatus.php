@@ -8,6 +8,20 @@ class CustomerLeadStatus extends Model
 {
     public const BASE_TYPE_PENDING = 'pending';
 
+    public const BASE_TYPE_BOOKED = 'booked';
+
+    public const BASE_TYPE_COMPLETED = 'completed';
+
+    public static function isBookedBaseType(?string $baseType): bool
+    {
+        return in_array(strtolower(trim((string) $baseType)), [self::BASE_TYPE_BOOKED, self::BASE_TYPE_COMPLETED], true);
+    }
+
+    public static function isHoldName(?string $name): bool
+    {
+        return $name !== null && $name !== '' && str_contains(strtolower($name), 'hold');
+    }
+
     protected $fillable = [
         'name',
         'description',

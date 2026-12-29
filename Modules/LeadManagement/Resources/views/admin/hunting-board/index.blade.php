@@ -569,7 +569,7 @@
                             </div>
                             <div class="hb-filters__field">
                                 <label class="form-label small mb-1" for="hb-bids">{{ translate('Interest') }}</label>
-                                <select name="bids" id="hb-bids" class="form-select form-select-sm">
+                                <select name="bids" id="hb-bids" class="form-select form-select-sm js-select">
                                     <option value="all" {{ $bidFilter === 'all' ? 'selected' : '' }}>{{ translate('Any_bids') }}</option>
                                     <option value="has" {{ $bidFilter === 'has' ? 'selected' : '' }}>{{ translate('Has_interest') }}</option>
                                     <option value="none" {{ $bidFilter === 'none' ? 'selected' : '' }}>{{ translate('No_interest_yet') }}</option>

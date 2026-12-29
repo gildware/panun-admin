@@ -145,7 +145,7 @@
                     <p class="small text-muted mt-2 mb-3">{{ translate('Bfs_closing_shares_tier_hint') }}</p>
                     <div id="bfs-cancel-reason-wrap" class="d-none">
                         <label class="form-label" for="bfs-cancel-reason">{{ translate('Cancellation_Reason') }} <span class="text-danger">*</span></label>
-                        <select class="form-select bfs-preview-trigger" id="bfs-cancel-reason">
+                        <select class="form-select bfs-preview-trigger js-select" id="bfs-cancel-reason">
                             <option value="">{{ translate('Select') }}</option>
                             @foreach(($bookingCancellationReasons ?? collect()) as $reason)
                                 <option value="{{ $reason->id }}">{{ $reason->name }}</option>

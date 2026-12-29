@@ -15,6 +15,7 @@
     <link rel="stylesheet" href="{{ asset('assets/admin-module/css/dev-tahir.css') }}"/>
     <link rel="stylesheet" href="{{ asset('assets/common/css/common.css') }}"/>
     <link rel="stylesheet" href="{{ asset('assets/admin-module/css/ai-improvise.css') }}?v={{ @filemtime(public_path('assets/admin-module/css/ai-improvise.css')) ?: time() }}"/>
+    @include('adminmodule::layouts.partials._admin-ui-controls-assets')
     <style>
         html, body {
             background: var(--bs-white, #fff);
@@ -54,9 +55,12 @@
         localStorage.theme && document.body.setAttribute('data-bs-theme', localStorage.theme);
     </script>
     @yield('content')
+    @include('adminmodule::layouts.partials._admin-ui-dialog')
     <script src="{{ asset('assets/admin-module/js/jquery-3.6.0.min.js') }}"></script>
     <script src="{{ asset('assets/admin-module/js/bootstrap.bundle.min.js') }}"></script>
     <script src="{{ asset('assets/admin-module/plugins/select2/select2.min.js') }}"></script>
+    <script src="{{ asset('assets/admin-module/js/custom.js') }}"></script>
+    @include('adminmodule::layouts.partials._admin-ui-controls-scripts')
     <script src="{{ asset('assets/admin-module/js/toastr.js') }}"></script>
     <script src="{{ asset('assets/admin-module/js/sweet_alert.js') }}"></script>
     <script src="{{ asset('assets/common/js/common.js') }}"></script>
@@ -84,12 +88,16 @@
             }
 
             $(function () {
-                $('#lead-add-form select.js-select').not('.js-select-manual').each(function () {
-                    var $el = $(this);
-                    if (!$el.hasClass('select2-hidden-accessible')) {
-                        $el.select2({ width: '100%' });
-                    }
-                });
+                if (typeof window.initAdminPageSelect2 === 'function') {
+                    window.initAdminPageSelect2(document.getElementById('lead-add-form') || document, { includeRemaining: true });
+                } else {
+                    $('#lead-add-form select.js-select').not('.js-select-manual').each(function () {
+                        var $el = $(this);
+                        if (!$el.hasClass('select2-hidden-accessible')) {
+                            $el.select2({ width: '100%', minimumResultsForSearch: 0 });
+                        }
+                    });
+                }
             });
 
             function closeEmbed() {

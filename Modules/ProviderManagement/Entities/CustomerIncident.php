@@ -16,6 +16,7 @@ class CustomerIncident extends Model
         'booking_id',
         'action_type',
         'incident_type',
+        'source',
         'tags',
         'score_delta',
         'notes',
@@ -41,6 +42,16 @@ class CustomerIncident extends Model
     public function createdBy(): BelongsTo
     {
         return $this->belongsTo(User::class, 'created_by');
+    }
+
+    public function revisions()
+    {
+        return $this->hasMany(CustomerIncidentRevision::class, 'customer_incident_id');
+    }
+
+    public function isStaffFeedback(): bool
+    {
+        return ($this->source ?? 'staff') === 'staff';
     }
 }
 

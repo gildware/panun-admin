@@ -273,6 +273,7 @@
         count = Number(count || 0);
         badge.textContent = count > 99 ? '99+' : String(count);
         badge.classList.toggle('is-on', count > 0);
+        if (window.pkUpdateMyIssuesBadge) window.pkUpdateMyIssuesBadge(count);
     }
 
     async function getJson(url) {
@@ -784,8 +785,10 @@
         });
         container.querySelectorAll('[data-ai-dismiss]').forEach(function (button) {
             button.addEventListener('click', async function () {
-                var reason = window.prompt('Why dismiss this issue?');
-                if (reason === null || String(reason).trim().length < 3) return;
+                var reason = window.aiManagerAskDismissReason
+                    ? await window.aiManagerAskDismissReason()
+                    : null;
+                if (!reason || String(reason).trim().length < 3) return;
                 var data = await postJson(findingUrl(routes.dismiss, button.dataset.aiDismiss), { reason: String(reason).trim() });
                 if (data.ok) {
                     if (window.aiAssistSetCount) window.aiAssistSetCount(data.count);

@@ -155,7 +155,7 @@ class EmployeeSearchAccessFilter
                 'gates' => [],
             ],
             [
-                'patterns' => ['admin/lead/reports*'],
+                'patterns' => ['admin/lead/reports*', 'admin/lead/progress/report*'],
                 'gates' => ['lead_report_view'],
             ],
             [
@@ -325,6 +325,10 @@ class EmployeeSearchAccessFilter
             [
                 'patterns' => ['admin/analytics/*'],
                 'gates' => ['analytics_view'],
+            ],
+            [
+                'patterns' => ['admin/payment-links', 'admin/payment-links/*', 'admin/payments', 'admin/payments/*'],
+                'gates' => ['payment_link_manage'],
             ],
             [
                 'patterns' => ['admin/transaction/*', 'admin/ledger/*'],

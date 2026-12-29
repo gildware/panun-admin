@@ -26,9 +26,24 @@
                 && ! request()->is('admin/lead/outbound-enquiry*')
                 && ! request()->is('admin/lead/todays-followups*')
                 && ! request()->is('admin/lead/hunting-board*')
-                && ! request()->is('admin/lead/deleted*'),
+                && ! request()->is('admin/lead/deleted*')
+                && ! request()->is('admin/lead/progress*'),
             'count' => $unassigned_leads_menu_count ?? 0,
         ])
+        @if(\Modules\LeadManagement\Services\LeadProgressService::ready())
+        @include('adminmodule::layouts.partials.top-nav._link', [
+            'href' => route('admin.lead.progress.board'),
+            'label' => 'Lead progress',
+            'active' => request()->routeIs('admin.lead.progress.board'),
+        ])
+        @if(\Modules\LeadManagement\Services\LeadProgressService::isManager())
+        @include('adminmodule::layouts.partials.top-nav._link', [
+            'href' => route('admin.lead.progress.reviews'),
+            'label' => 'Manager review',
+            'active' => request()->routeIs('admin.lead.progress.reviews'),
+        ])
+        @endif
+        @endif
         @include('adminmodule::layouts.partials.top-nav._link', [
             'href' => route('admin.lead.deleted'),
             'label' => translate('Deleted_leads'),

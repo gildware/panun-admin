@@ -27,7 +27,7 @@
                         </div>
                         <div>
                             <label class="form-label" for="course-difficulty">Difficulty</label>
-                            <select id="course-difficulty" class="form-select @error('difficulty') is-invalid @enderror" name="difficulty" required>
+                            <select id="course-difficulty" class="form-select @error('difficulty') is-invalid @enderror js-select" name="difficulty" required>
                                 <option value="" @selected(old('difficulty') === null) disabled>Choose difficulty</option>
                                 @foreach(\Modules\AdminModule\Entities\TrainingProgram::DIFFICULTIES as $key => $label)
                                     <option value="{{ $key }}" @selected(old('difficulty') === $key)>{{ $label }}</option>
@@ -71,7 +71,7 @@
                             <a class="btn btn--primary btn-sm" href="{{ route('admin.training.manage.curriculum', $program) }}">Curriculum</a>
                             <a class="btn btn-outline-secondary btn-sm" href="{{ route('admin.training.manage.edit', $program) }}">Edit</a>
                             @if(! $program->isPublished())
-                                <form method="POST" action="{{ route('admin.training.manage.publish', $program) }}" onsubmit="return confirm('Publish this course? It can then be assigned to the team.')">
+                                <form method="POST" action="{{ route('admin.training.manage.publish', $program) }}" data-confirm-message="Publish this course? It can then be assigned to the team.">
                                     @csrf
                                     <button class="btn btn-outline-secondary btn-sm" type="submit">Publish</button>
                                 </form>

@@ -44,7 +44,7 @@
                 '<td><input type="number" class="form-control form-control-sm js-tier-from-input" name="ac_tiers' + suf + '[' + idx + '][from]" min="0" step="any" value="0"></td>' +
                 '<td><input type="number" class="form-control form-control-sm js-tier-to-input" name="ac_tiers' + suf + '[' + idx + '][to]" min="0" step="any" value="" disabled></td>' +
                 '<td><label class="form-check mb-0"><input type="checkbox" class="form-check-input js-tier-to-infinite" value="1" checked><span class="form-check-label fz-12">{{ translate('Infinite') }}</span></label></td>' +
-                '<td><select class="form-select form-select-sm" name="ac_tiers' + suf + '[' + idx + '][amount_type]"><option value="percentage">{{ translate('Percentage') }}</option><option value="fixed">{{ translate('Fixed_amount') }}</option></select></td>' +
+                '<td><select class="form-select form-select-sm js-select" name="ac_tiers' + suf + '[' + idx + '][amount_type]"><option value="percentage">{{ translate('Percentage') }}</option><option value="fixed">{{ translate('Fixed_amount') }}</option></select></td>' +
                 '<td><input type="number" class="form-control form-control-sm js-tier-amount-input" name="ac_tiers' + suf + '[' + idx + '][amount]" min="0" step="any" value="0"></td>' +
                 '<td><button type="button" class="btn btn-sm btn-outline-danger js-ac-remove-tier">&times;</button></td></tr>';
             $tbody.append(row);

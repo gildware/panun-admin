@@ -2,117 +2,223 @@
 
 @section('title', 'AI Manager dashboard')
 
-@push('css_or_js')
-<style>
-    .aim-dash { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; margin-bottom: 16px; }
-    .aim-stat { background: #fff; border: 1px solid #e5e7eb; border-radius: 10px; padding: 12px; }
-    .aim-stat b { display: block; font-size: 22px; }
-    .aim-stat span { color: #64748b; font-size: 12px; }
-    .aim-panel { background: #fff; border: 1px solid #e5e7eb; border-radius: 10px; padding: 14px; margin-bottom: 12px; }
-    .aim-panel h2 { font-size: 15px; margin: 0 0 8px; }
-    .aim-bars { display: flex; align-items: flex-end; gap: 4px; height: 90px; }
-    .aim-bar { flex: 1; background: #c7d2fe; border-radius: 3px 3px 0 0; min-height: 2px; }
-    .aim-table { width: 100%; font-size: 13px; }
-    .aim-table td, .aim-table th { padding: 4px 6px; border-bottom: 1px solid #f1f5f9; text-align: left; }
-</style>
-@endpush
-
 @section('content')
-<div class="container-fluid">
-    <div class="d-flex justify-content-between align-items-center mb-3">
-        <div>
-            <h2 class="mb-0">AI Manager dashboard</h2>
-            <p class="text-muted mb-0" style="font-size:12px;">Open findings, resolution time, and dismiss reasons for tuning.</p>
+@php
+    $ruleConfig = collect(config('ai_manager.rules', []));
+    $ruleTitles = $ruleConfig
+        ->mapWithKeys(fn (array $rule, string $key) => [$key => (string) ($rule['title'] ?? '')])
+        ->all();
+    $ruleSeverities = $ruleConfig
+        ->mapWithKeys(fn (array $rule, string $key) => [$key => (string) ($rule['severity'] ?? 'low')])
+        ->all();
+    $ruleSeverity = function ($key) use ($ruleSeverities) {
+        $severity = strtolower((string) ($ruleSeverities[(string) $key] ?? 'low'));
+
+        return in_array($severity, ['critical', 'high', 'medium', 'low'], true) ? $severity : 'low';
+    };
+    $issuesUrl = function (array $query = []) {
+        return route('admin.ai-manager.my-issues', array_filter($query, fn ($value) => $value !== null && $value !== ''));
+    };
+    $ruleTitle = function ($key) use ($ruleTitles) {
+        $key = (string) $key;
+        $title = $ruleTitles[$key] ?? '';
+        if ($title !== '') {
+            return $title;
+        }
+
+        return $key === '' ? 'Unknown rule' : ucfirst(str_replace(['.', '_'], [' ', ' '], $key));
+    };
+    $severityLabels = [
+        'critical' => 'Critical',
+        'high' => 'High',
+        'medium' => 'Medium',
+        'low' => 'Low',
+    ];
+    $bySeverity = [];
+    foreach (array_keys($severityLabels) as $severity) {
+        $total = (int) data_get($dash['by_severity'], $severity, 0);
+        if ($total > 0) {
+            $bySeverity[$severity] = $total;
+        }
+    }
+    $trend = collect($dash['trend'] ?? []);
+    $trendMax = max(1, (int) $trend->max(fn ($row) => max((int) $row['opened'], (int) $row['closed'])));
+@endphp
+<div class="content container-fluid ai-issues-page ai-issues-board ai-dash-page">
+    <div class="ai-issues-head">
+        <div class="ai-issues-head__copy">
+            <div class="ai-issues-kicker">
+                <span class="material-icons" aria-hidden="true">auto_awesome</span>
+                AI Manager
+            </div>
+            <h2>Dashboard</h2>
+            <p class="ai-issues-lead">Open issues, how fast they close, and which rules keep coming back.</p>
         </div>
-        <div class="d-flex gap-2">
-            <a href="{{ route('admin.ai-manager.my-issues') }}" class="btn btn-outline-secondary">My Issues</a>
+        <div class="ai-issues-toolbar">
+            <a href="{{ route('admin.ai-manager.my-issues') }}" class="ai-btn ai-btn--ghost">
+                <span class="material-icons" aria-hidden="true">report</span>
+                My Issues
+            </a>
             @if(auth()->user()?->user_type === 'super-admin')
-                <a href="{{ route('admin.ai-manager.settings') }}" class="btn btn-primary">Settings</a>
+                <a href="{{ route('admin.ai-manager.settings') }}" class="ai-btn ai-btn--primary">
+                    <span class="material-icons" aria-hidden="true">tune</span>
+                    Settings
+                </a>
             @endif
         </div>
     </div>
 
-    <div class="aim-dash">
-        <div class="aim-stat"><b>{{ $dash['open'] }}</b><span>Open findings</span></div>
-        <div class="aim-stat"><b>{{ $dash['mean_hours'] }}h</b><span>Mean time to resolve</span></div>
-        <div class="aim-stat"><b>{{ $dash['auto_resolved'] }}</b><span>Auto-resolved</span></div>
-        <div class="aim-stat"><b>{{ $dash['dismissed'] }}</b><span>Dismissed</span></div>
-        <div class="aim-stat"><b>{{ $dash['tokens_today'] }}</b><span>Tokens today / {{ $dash['token_budget'] }}</span></div>
+    <div class="ai-dash-stats">
+        <a class="ai-dash-stat ai-dash-stat--open" href="{{ $issuesUrl() }}">
+            <b>{{ number_format((int) $dash['open']) }}</b>
+            <span>Open issues</span>
+        </a>
+        <div class="ai-dash-stat ai-dash-stat--time">
+            <b>{{ $dash['mean_hours'] }}h</b>
+            <span>Average time to close</span>
+        </div>
+        <div class="ai-dash-stat ai-dash-stat--closed">
+            <b>{{ number_format((int) $dash['auto_resolved']) }}</b>
+            <span>Closed by the next check</span>
+        </div>
+        <div class="ai-dash-stat ai-dash-stat--dismissed">
+            <b>{{ number_format((int) $dash['dismissed']) }}</b>
+            <span>Dismissed</span>
+        </div>
+        <div class="ai-dash-stat ai-dash-stat--tokens">
+            <b>{{ number_format((int) $dash['tokens_today']) }}</b>
+            <span>AI tokens today of {{ number_format((int) $dash['token_budget']) }}</span>
+        </div>
     </div>
 
-    <div class="aim-panel">
-        <h2>Last 14 days</h2>
-        @php $max = max(1, collect($dash['trend'])->max(fn ($row) => max($row['opened'], $row['closed']))); @endphp
-        <div class="aim-bars">
-            @foreach($dash['trend'] as $row)
-                <div class="aim-bar" title="{{ $row['day'] }} opened {{ $row['opened'] }}, closed {{ $row['closed'] }}" style="height: {{ (int) round(($row['opened'] / $max) * 100) }}%"></div>
+    <section class="ai-dash-panel">
+        <div class="ai-dash-panel__head">
+            <h3>Last 14 days</h3>
+            <div class="ai-dash-legend">
+                <span><i class="ai-dash-legend__opened"></i> Opened</span>
+                <span><i class="ai-dash-legend__closed"></i> Closed</span>
+            </div>
+        </div>
+        <div class="ai-dash-trend">
+            @foreach($trend as $row)
+                @php
+                    $opened = (int) $row['opened'];
+                    $closed = (int) $row['closed'];
+                    $dayLabel = \Illuminate\Support\Carbon::parse($row['day'])->format('d M');
+                @endphp
+                <div class="ai-dash-trend__col" title="{{ $dayLabel }}: {{ $opened }} opened, {{ $closed }} closed">
+                    <div class="ai-dash-trend__bars">
+                        <span class="ai-dash-trend__bar ai-dash-trend__bar--opened" style="height: {{ (int) round(($opened / $trendMax) * 100) }}%"></span>
+                        <span class="ai-dash-trend__bar ai-dash-trend__bar--closed" style="height: {{ (int) round(($closed / $trendMax) * 100) }}%"></span>
+                    </div>
+                    <small>{{ $dayLabel }}</small>
+                </div>
             @endforeach
         </div>
+    </section>
+
+    <div class="ai-dash-grid">
+        <section class="ai-dash-panel">
+            <h3>Open by rule</h3>
+            @forelse($dash['by_rule'] as $row)
+                @php $severity = $ruleSeverity($row->rule_key); @endphp
+                <div class="ai-dash-row ai-dash-row--rule ai-dash-row--{{ $severity }}">
+                    <span class="ai-dash-rule">
+                        <i class="ai-dash-dot ai-dash-dot--{{ $severity }}" aria-hidden="true"></i>
+                        {{ $ruleTitle($row->rule_key) }}
+                    </span>
+                    <strong>{{ number_format((int) $row->total) }}</strong>
+                    <a class="ai-dash-view" href="{{ $issuesUrl(['rule' => $row->rule_key, 'status' => 'open']) }}" title="View all {{ $ruleTitle($row->rule_key) }} issues" aria-label="View all {{ $ruleTitle($row->rule_key) }} issues">
+                        <span class="material-icons" aria-hidden="true">visibility</span>
+                    </a>
+                </div>
+            @empty
+                <p class="ai-dash-empty">No open issues.</p>
+            @endforelse
+        </section>
+
+        <section class="ai-dash-panel">
+            <h3>Open by severity</h3>
+            @forelse($bySeverity as $severity => $total)
+                <div class="ai-dash-row ai-dash-row--{{ $severity }}">
+                    <span class="ai-sev ai-sev--{{ $severity }}">{{ $severityLabels[$severity] }}</span>
+                    <strong>{{ number_format($total) }}</strong>
+                    <a class="ai-dash-view" href="{{ $issuesUrl(['severity' => $severity, 'status' => 'open']) }}" title="View all {{ $severityLabels[$severity] }} issues" aria-label="View all {{ $severityLabels[$severity] }} issues">
+                        <span class="material-icons" aria-hidden="true">visibility</span>
+                    </a>
+                </div>
+            @empty
+                <p class="ai-dash-empty">No open issues.</p>
+            @endforelse
+        </section>
+
+        <section class="ai-dash-panel">
+            <h3>Open by employee</h3>
+            @forelse($dash['by_employee'] as $row)
+                @php
+                    $ownerQuery = !empty($row['owner_user_id']) ? ['owner' => $row['owner_user_id']] : ['owner' => 'unassigned'];
+                @endphp
+                <div class="ai-dash-row {{ empty($row['owner_user_id']) ? 'ai-dash-row--medium' : '' }}">
+                    <span>{{ $row['name'] }}</span>
+                    <strong>{{ number_format((int) $row['total']) }}</strong>
+                    <a class="ai-dash-view" href="{{ $issuesUrl($ownerQuery + ['status' => 'open']) }}" title="View all {{ $row['name'] }} issues" aria-label="View all {{ $row['name'] }} issues">
+                        <span class="material-icons" aria-hidden="true">visibility</span>
+                    </a>
+                </div>
+            @empty
+                <p class="ai-dash-empty">No open issues.</p>
+            @endforelse
+        </section>
+
+        <section class="ai-dash-panel">
+            <h3>Top recurring gaps, 30 days</h3>
+            @forelse($dash['gaps'] as $row)
+                @php $severity = $ruleSeverity($row->rule_key); @endphp
+                <div class="ai-dash-row ai-dash-row--{{ $severity }}">
+                    <span class="ai-dash-rule">
+                        <i class="ai-dash-dot ai-dash-dot--{{ $severity }}" aria-hidden="true"></i>
+                        {{ $ruleTitle($row->rule_key) }}
+                    </span>
+                    <strong>{{ number_format((int) $row->total) }}</strong>
+                    <a class="ai-dash-view" href="{{ $issuesUrl(['rule' => $row->rule_key, 'status' => 'all']) }}" title="View all {{ $ruleTitle($row->rule_key) }} issues" aria-label="View all {{ $ruleTitle($row->rule_key) }} issues">
+                        <span class="material-icons" aria-hidden="true">visibility</span>
+                    </a>
+                </div>
+            @empty
+                <p class="ai-dash-empty">No issues in the last 30 days.</p>
+            @endforelse
+        </section>
     </div>
 
-    <div class="row">
-        <div class="col-md-6">
-            <div class="aim-panel">
-                <h2>Open by rule</h2>
-                <table class="aim-table">
-                    @foreach($dash['by_rule'] as $row)
-                        <tr><td>{{ $row->rule_key }}</td><td>{{ $row->total }}</td></tr>
-                    @endforeach
-                </table>
+    <section class="ai-dash-panel">
+        <h3>Recent audit runs</h3>
+        @forelse($dash['runs'] as $run)
+            @php
+                $ok = empty($run->error);
+            @endphp
+            <div class="ai-dash-run">
+                <span class="ai-dash-run__rule">{{ $ruleTitle($run->rule_key) }}</span>
+                <span>{{ number_format((int) $run->found) }} found</span>
+                <span>{{ number_format((int) $run->duration_ms) }} ms</span>
+                <span class="ai-dash-run__status {{ $ok ? 'is-ok' : 'is-error' }}">{{ $ok ? 'OK' : $run->error }}</span>
             </div>
-            <div class="aim-panel">
-                <h2>Open by employee</h2>
-                <table class="aim-table">
-                    @foreach($dash['by_employee'] as $row)
-                        <tr><td>{{ $row['name'] }}</td><td>{{ $row['total'] }}</td></tr>
-                    @endforeach
-                </table>
+        @empty
+            <p class="ai-dash-empty">No runs yet.</p>
+        @endforelse
+    </section>
+
+    <section class="ai-dash-panel">
+        <h3>Dismiss-reason tuning</h3>
+        @forelse($dash['tuning'] as $row)
+            <div class="ai-dash-run ai-dash-run--tuning">
+                <span class="ai-dash-run__rule">{{ $ruleTitle($row->rule_key) }}</span>
+                <span>{{ $row->dismiss_reason }}</span>
+                <strong>{{ number_format((int) $row->total) }}</strong>
             </div>
-        </div>
-        <div class="col-md-6">
-            <div class="aim-panel">
-                <h2>Open by severity</h2>
-                <table class="aim-table">
-                    @foreach($dash['by_severity'] as $severity => $total)
-                        <tr><td>{{ $severity }}</td><td>{{ $total }}</td></tr>
-                    @endforeach
-                </table>
-            </div>
-            <div class="aim-panel">
-                <h2>Top recurring gaps, 30 days</h2>
-                <table class="aim-table">
-                    @foreach($dash['gaps'] as $row)
-                        <tr><td>{{ $row->rule_key }}</td><td>{{ $row->total }}</td></tr>
-                    @endforeach
-                </table>
-            </div>
-            <div class="aim-panel">
-                <h2>Recent audit runs</h2>
-                <table class="aim-table">
-                    @forelse($dash['runs'] as $run)
-                        <tr>
-                            <td>{{ $run->rule_key }}</td>
-                            <td>{{ $run->found }} found</td>
-                            <td>{{ $run->duration_ms }} ms</td>
-                            <td>{{ $run->error ?: 'ok' }}</td>
-                        </tr>
-                    @empty
-                        <tr><td colspan="4">No runs yet.</td></tr>
-                    @endforelse
-                </table>
-            </div>
-            <div class="aim-panel">
-                <h2>Dismiss-reason tuning</h2>
-                <table class="aim-table">
-                    @forelse($dash['tuning'] as $row)
-                        <tr><td>{{ $row->rule_key }}</td><td>{{ $row->dismiss_reason }}</td><td>{{ $row->total }}</td></tr>
-                    @empty
-                        <tr><td colspan="3">No dismiss reasons yet.</td></tr>
-                    @endforelse
-                </table>
-                <p class="text-muted mb-0" style="font-size:12px;">If the same reason keeps coming back, raise the time limit or turn the rule off in settings.</p>
-            </div>
-        </div>
-    </div>
+        @empty
+            <p class="ai-dash-empty">No dismiss reasons yet.</p>
+        @endforelse
+        <p class="ai-dash-note">If the same reason keeps coming back, raise the time limit or turn the rule off in settings.</p>
+    </section>
 </div>
 @endsection

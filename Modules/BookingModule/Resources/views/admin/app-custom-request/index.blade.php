@@ -53,7 +53,7 @@
                                                placeholder="{{ translate('Search_by_name_phone_category_or_reference') }}">
                                     </div>
                                     <div class="col-md-3">
-                                        <select name="status" class="form-control form-control-sm">
+                                        <select name="status" class="form-control form-control-sm js-select">
                                             <option value="">{{ translate('All_Status') }}</option>
                                             @foreach(\Modules\BookingModule\Entities\AppCustomRequest::statusOptions() as $value => $label)
                                                 <option value="{{ $value }}" @selected(($status ?? '') === $value)>{{ $label }}</option>

@@ -121,7 +121,7 @@
                 <h2><mark>Timesheet</mark></h2>
                 <label class="ts-month">
                     <span class="ts-sr">Month</span>
-                    <select id="ts-month" aria-label="Month">
+                    <select class="js-select" id="ts-month" aria-label="Month">
                         @foreach($board['months'] as $option)
                             <option value="{{ $option['value'] }}" @selected($option['value'] === $board['month'])>{{ $option['label'] }}</option>
                         @endforeach

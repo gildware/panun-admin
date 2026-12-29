@@ -1,5 +1,5 @@
 <div class="wa-tp-shell" id="wa-tp-shell" data-template-context-url="{{ route('admin.whatsapp.conversations.chat.template-context', ['channel' => request()->route('channel') ?? 'whatsapp']) }}">
-    <select id="wa-waba-template-select" class="d-none" aria-hidden="true" tabindex="-1">
+    <select id="wa-waba-template-select" class="d-none js-select" aria-hidden="true" tabindex="-1">
         <option value="">{{ translate('whatsapp_session_window_select_template') }}</option>
     </select>
 

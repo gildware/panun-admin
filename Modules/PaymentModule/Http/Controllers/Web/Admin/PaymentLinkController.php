@@ -1,0 +1,600 @@
+<?php
+
+namespace Modules\PaymentModule\Http\Controllers\Web\Admin;
+
+use Illuminate\Contracts\Support\Renderable;
+use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Routing\Controller;
+use Modules\BookingModule\Entities\Booking;
+use Modules\LeadManagement\Entities\Lead;
+use Modules\PaymentModule\Entities\PaymentLink;
+use Modules\PaymentModule\Services\PaymentLinkService;
+use Modules\PaymentModule\Services\PaymentLinkSettlementService;
+use Modules\PaymentModule\Services\PaymentLinkWhatsAppService;
+use Modules\PaymentModule\Services\RazorpayReceivedPaymentService;
+use Modules\PaymentModule\Services\RazorpayRefundService;
+use Modules\ProviderManagement\Entities\Provider;
+use Modules\UserManagement\Entities\User;
+
+class PaymentLinkController extends Controller
+{
+    use AuthorizesRequests;
+
+    public function __construct(
+        private readonly PaymentLinkService $paymentLinks,
+        private readonly PaymentLinkSettlementService $settlement,
+        private readonly PaymentLinkWhatsAppService $whatsapp,
+        private readonly RazorpayReceivedPaymentService $receivedPayments,
+        private readonly RazorpayRefundService $refunds
+    ) {}
+
+    public function index(Request $request): Renderable
+    {
+        $this->authorize('payment_link_manage');
+
+        $tab = $request->get('tab') === 'status' ? 'status' : 'generate';
+        $razorpayBalance = $tab === 'status' ? $this->receivedPayments->currentBalance() : null;
+        $canIssueRefund = (bool) auth()->user()?->can('razorpay_refund');
+
+        if ($tab === 'status') {
+            $request->validate([
+                'search' => 'nullable|string|max:191',
+                'pay_status' => 'nullable|string|in:received,all,failed,refunded,authorized',
+                'source' => 'nullable|string|in:all,payment_link,app',
+                'method' => 'nullable|string|in:all,upi,card,netbanking,wallet',
+                'period' => 'nullable|string|in:all,this_month,last_month,last_90,custom',
+                'date_from' => 'nullable|date_format:Y-m-d',
+                'date_to' => 'nullable|date_format:Y-m-d',
+            ]);
+
+            $result = $this->receivedPayments->list([
+                'search' => trim((string) $request->get('search', '')),
+                'status' => trim((string) $request->get('pay_status', 'received')),
+                'source' => trim((string) $request->get('source', 'all')),
+                'method' => trim((string) $request->get('method', 'all')),
+                'period' => trim((string) $request->get('period', 'all')),
+                'date_from' => trim((string) $request->get('date_from', '')),
+                'date_to' => trim((string) $request->get('date_to', '')),
+                'page' => (int) $request->get('page', 1),
+            ]);
+
+            if (! $canIssueRefund) {
+                $result['payments']->setCollection(
+                    $result['payments']->getCollection()->map(function (array $row) {
+                        $row['can_refund'] = false;
+
+                        return $row;
+                    })
+                );
+            }
+
+            return view('paymentmodule::admin.payment-links.index', [
+                'tab' => 'status',
+                'razorpayBalance' => $razorpayBalance,
+                'canIssueRefund' => $canIssueRefund,
+                'links' => collect(),
+                'status' => 'all',
+                'purpose' => 'all',
+                'search' => trim((string) $request->get('search', '')),
+                'payStatus' => trim((string) $request->get('pay_status', 'received')) ?: 'received',
+                'source' => trim((string) $request->get('source', 'all')) ?: 'all',
+                'method' => trim((string) $request->get('method', 'all')) ?: 'all',
+                'period' => $result['range']['period'] ?? 'all',
+                'dateFrom' => $result['range']['date_from'] ?? '',
+                'dateTo' => $result['range']['date_to'] ?? '',
+                'razorpayPayments' => $result['payments'],
+                'razorpaySummary' => $result['summary'],
+                'razorpayFetchError' => $result['fetch_error'],
+                'razorpayFetchedFrom' => $result['fetched_from'],
+                'razorpayRange' => $result['range'],
+                'prefill' => [
+                    'purpose' => PaymentLink::PURPOSE_BOOKING,
+                    'booking_id' => '',
+                    'lead_id' => '',
+                    'provider_id' => '',
+                    'payer_id' => '',
+                ],
+                'confirmationAmount' => $this->settlement->confirmationAmount(),
+                'whatsappTemplateStatuses' => [],
+                'openGenerateModal' => false,
+                'summary' => [
+                    'total' => 0,
+                    'pending' => 0,
+                    'paid' => 0,
+                    'expired' => 0,
+                    'paid_amount' => 0,
+                ],
+            ]);
+        }
+
+        $request->validate([
+            'status' => 'nullable|string|in:all,pending,paid,expired,cancelled,refunded',
+            'purpose' => 'nullable|string|in:all,booking,lead_confirmation,provider_collect',
+            'search' => 'nullable|string|max:191',
+        ]);
+
+        $this->expirePendingLinks();
+
+        $status = trim((string) $request->get('status', 'all'));
+        $purpose = trim((string) $request->get('purpose', 'all'));
+        $search = trim((string) $request->get('search', ''));
+
+        $allowedPurposes = [
+            PaymentLink::PURPOSE_BOOKING,
+            PaymentLink::PURPOSE_LEAD,
+            PaymentLink::PURPOSE_PROVIDER,
+        ];
+
+        $query = PaymentLink::query()->with('creator')->whereIn('purpose', $allowedPurposes)->latest();
+
+        if ($status !== '' && $status !== 'all') {
+            $query->where('status', $status);
+        }
+
+        if ($purpose !== '' && $purpose !== 'all') {
+            $query->where('purpose', $purpose);
+        }
+
+        if ($search !== '') {
+            $query->where(function ($builder) use ($search) {
+                $like = '%'.$search.'%';
+                $builder->where('payer_name', 'like', $like)
+                    ->orWhere('payer_phone', 'like', $like)
+                    ->orWhere('payer_email', 'like', $like)
+                    ->orWhere('note', 'like', $like)
+                    ->orWhere('razorpay_payment_id', 'like', $like)
+                    ->orWhere('razorpay_order_id', 'like', $like)
+                    ->orWhere('share_token', 'like', $like)
+                    ->orWhere('context_id', 'like', $like);
+            });
+        }
+
+        $links = $query->paginate(25)->withQueryString();
+        $this->hydrateContextLabels($links->getCollection());
+
+        $prefillPurpose = (string) $request->query('generate', $request->query('purpose_prefill', PaymentLink::PURPOSE_BOOKING));
+        if (! in_array($prefillPurpose, $allowedPurposes, true)) {
+            $prefillPurpose = PaymentLink::PURPOSE_BOOKING;
+        }
+
+        return view('paymentmodule::admin.payment-links.index', [
+            'tab' => 'generate',
+            'razorpayBalance' => $razorpayBalance,
+            'canIssueRefund' => $canIssueRefund,
+            'links' => $links,
+            'status' => $status === '' ? 'all' : $status,
+            'purpose' => $purpose === '' ? 'all' : $purpose,
+            'search' => $search,
+            'prefill' => [
+                'purpose' => $prefillPurpose,
+                'booking_id' => (string) $request->query('booking_id', ''),
+                'lead_id' => (string) $request->query('lead_id', ''),
+                'provider_id' => (string) $request->query('provider_id', ''),
+                'payer_id' => (string) $request->query('payer_id', ''),
+            ],
+            'confirmationAmount' => $this->settlement->confirmationAmount(),
+            'whatsappTemplateStatuses' => $this->whatsapp->templateStatuses(),
+            'openGenerateModal' => $request->filled('generate')
+                || $request->filled('booking_id')
+                || $request->filled('lead_id')
+                || $request->filled('provider_id')
+                || old('purpose') !== null,
+            'summary' => [
+                'total' => PaymentLink::query()->whereIn('purpose', $allowedPurposes)->count(),
+                'pending' => PaymentLink::query()->whereIn('purpose', $allowedPurposes)->where('status', PaymentLink::STATUS_PENDING)->count(),
+                'paid' => PaymentLink::query()->whereIn('purpose', $allowedPurposes)->where('status', PaymentLink::STATUS_PAID)->count(),
+                'expired' => PaymentLink::query()->whereIn('purpose', $allowedPurposes)->where('status', PaymentLink::STATUS_EXPIRED)->count(),
+                'cancelled' => PaymentLink::query()->whereIn('purpose', $allowedPurposes)->where('status', PaymentLink::STATUS_CANCELLED)->count(),
+                'paid_amount' => (float) PaymentLink::query()->whereIn('purpose', $allowedPurposes)->where('status', PaymentLink::STATUS_PAID)->sum('amount'),
+                'pending_amount' => (float) PaymentLink::query()->whereIn('purpose', $allowedPurposes)->where('status', PaymentLink::STATUS_PENDING)->sum('amount'),
+            ],
+        ]);
+    }
+
+    public function store(Request $request): RedirectResponse
+    {
+        $this->authorize('payment_link_manage');
+
+        $validated = $request->validate([
+            'purpose' => 'required|in:booking,lead_confirmation,provider_collect',
+            'payer_id' => 'nullable|uuid|required_if:purpose,provider_collect',
+            'booking_id' => 'nullable|uuid|required_if:purpose,booking',
+            'lead_id' => 'nullable|integer|required_if:purpose,lead_confirmation',
+            'amount' => 'required|numeric|min:1|max:500000',
+            'note' => 'nullable|string|max:500',
+            'return_lead_id' => 'nullable|integer',
+            'in_modal' => 'nullable|boolean',
+        ]);
+
+        $link = $this->paymentLinks->create($validated, (string) auth()->id());
+
+        $returnLeadId = (int) ($validated['return_lead_id'] ?? 0);
+        if ($returnLeadId > 0
+            && ($validated['purpose'] ?? '') === PaymentLink::PURPOSE_LEAD
+            && (int) ($validated['lead_id'] ?? 0) === $returnLeadId
+        ) {
+            $leadUrl = route('admin.lead.show', $returnLeadId);
+            if ($request->boolean('in_modal')) {
+                $leadUrl .= '?in_modal=1';
+            }
+
+            return redirect()
+                ->to($leadUrl)
+                ->with('success', translate('Payment_link_generated'))
+                ->with('payment_link_share_url', $link->shareUrl());
+        }
+
+        return redirect()
+            ->route('admin.payment-links.show', $link->id)
+            ->with('success', translate('Payment_link_generated'));
+    }
+
+    public function show(string $id): Renderable
+    {
+        $this->authorize('payment_link_manage');
+
+        $link = PaymentLink::query()->with('creator')->findOrFail($id);
+        $link = $this->paymentLinks->refreshStatus($link);
+        $this->hydrateContextLabels(collect([$link]));
+
+        return view('paymentmodule::admin.payment-links.show', [
+            'link' => $link,
+        ]);
+    }
+
+    public function cancel(string $id): RedirectResponse
+    {
+        $this->authorize('payment_link_manage');
+
+        $link = PaymentLink::query()->findOrFail($id);
+        $this->paymentLinks->cancel($link, (string) auth()->id());
+
+        return redirect()
+            ->route('admin.payment-links.show', $link->id)
+            ->with('success', translate('Payment_link_cancelled'));
+    }
+
+    public function refund(Request $request): RedirectResponse
+    {
+        $this->authorize('razorpay_refund');
+
+        $validated = $request->validate([
+            'payment_id' => 'required|string|max:64',
+            'amount' => 'required|numeric|min:0.01',
+            'note' => 'nullable|string|max:500',
+            'speed' => 'nullable|in:normal,optimum',
+            'return_to' => 'nullable|string|max:500',
+        ]);
+
+        try {
+            $result = $this->refunds->issue(
+                (string) $validated['payment_id'],
+                (float) $validated['amount'],
+                trim((string) ($validated['note'] ?? '')),
+                (string) ($validated['speed'] ?? 'normal'),
+                (string) auth()->id()
+            );
+        } catch (\Illuminate\Validation\ValidationException $e) {
+            return back()->withErrors($e->errors())->withInput();
+        }
+
+        $refund = $result['refund'];
+        $message = translate('Razorpay_refund_issued').' '.with_currency_symbol($refund->amount);
+        if ($refund->razorpay_refund_id) {
+            $message .= ' · '.$refund->razorpay_refund_id;
+        }
+
+        $returnTo = trim((string) ($validated['return_to'] ?? ''));
+        if ($returnTo !== '' && str_starts_with($returnTo, url('/admin'))) {
+            return redirect()->to($returnTo)->with('success', $message);
+        }
+
+        return redirect()
+            ->route('admin.payments.index', [
+                'tab' => 'status',
+                'search' => $validated['payment_id'],
+                'pay_status' => 'all',
+            ])
+            ->with('success', $message);
+    }
+
+    public function sendWhatsApp(string $id): RedirectResponse
+    {
+        $this->authorize('payment_link_manage');
+
+        $link = PaymentLink::query()->findOrFail($id);
+        $this->hydrateContextLabels(collect([$link]));
+        $this->whatsapp->send($link);
+
+        return redirect()
+            ->route('admin.payments.index', ['tab' => 'generate'])
+            ->with('success', translate('Payment_link_whatsapp_sent'));
+    }
+
+    public function searchCustomers(Request $request): JsonResponse
+    {
+        $this->authorize('payment_link_manage');
+
+        return response()->json($this->customerResults($request));
+    }
+
+    public function searchProviders(Request $request): JsonResponse
+    {
+        $this->authorize('payment_link_manage');
+
+        return response()->json($this->providerResults($request));
+    }
+
+    public function searchBookings(Request $request): JsonResponse
+    {
+        $this->authorize('payment_link_manage');
+
+        $q = trim((string) $request->query('q', $request->query('term', '')));
+        $selected = trim((string) $request->query('selected', ''));
+
+        $query = Booking::query()->with(['customer', 'booking_partial_payments']);
+        if ($selected !== '') {
+            $booking = $query->where('id', $selected)->first();
+
+            return response()->json(['results' => $booking ? [$this->bookingOption($booking)] : []]);
+        }
+
+        if ($q !== '') {
+            $like = '%'.$q.'%';
+            $query->where(function ($builder) use ($like) {
+                $builder->where('readable_id', 'like', $like)
+                    ->orWhere('id', 'like', $like)
+                    ->orWhereHas('customer', function ($customer) use ($like) {
+                        $customer->where('first_name', 'like', $like)
+                            ->orWhere('last_name', 'like', $like)
+                            ->orWhere('phone', 'like', $like);
+                    });
+            });
+        }
+
+        $results = $query->latest()->limit(40)->get()
+            ->filter(fn (Booking $booking) => $this->settlement->bookingCanReceivePayment($booking) && $this->settlement->bookingRemainingDue($booking) >= 1)
+            ->take(20)
+            ->map(fn (Booking $booking) => $this->bookingOption($booking))
+            ->values()
+            ->all();
+
+        return response()->json(['results' => $results]);
+    }
+
+    public function searchLeads(Request $request): JsonResponse
+    {
+        $this->authorize('payment_link_manage');
+
+        $q = trim((string) $request->query('q', $request->query('term', '')));
+        $selected = trim((string) $request->query('selected', ''));
+
+        $query = Lead::query()->where('lead_type', Lead::TYPE_CUSTOMER);
+        if ($selected !== '') {
+            $lead = $query->where('id', $selected)->first();
+
+            return response()->json(['results' => $lead ? [$this->leadOption($lead)] : []]);
+        }
+
+        if ($q !== '') {
+            $like = '%'.$q.'%';
+            $query->where(function ($builder) use ($like, $q) {
+                $builder->where('name', 'like', $like)->orWhere('phone_number', 'like', $like);
+                if (ctype_digit($q)) {
+                    $builder->orWhere('id', $q);
+                }
+            });
+        }
+
+        $results = $query->latest('id')->limit(20)->get()->map(fn (Lead $lead) => $this->leadOption($lead))->values()->all();
+
+        return response()->json(['results' => $results]);
+    }
+
+    public function lookup(Request $request): JsonResponse
+    {
+        $this->authorize('payment_link_manage');
+
+        $purpose = (string) $request->query('purpose', '');
+        if ($purpose === PaymentLink::PURPOSE_BOOKING) {
+            $booking = Booking::query()->with('booking_partial_payments')->find($request->query('id'));
+            if (! $booking) {
+                return response()->json(['ok' => false], 404);
+            }
+
+            return response()->json([
+                'ok' => true,
+                'amount' => $this->settlement->bookingRemainingDue($booking),
+                'hint' => translate('Due_amount').': '.with_currency_symbol($this->settlement->bookingRemainingDue($booking)),
+            ]);
+        }
+
+        if ($purpose === PaymentLink::PURPOSE_LEAD) {
+            return response()->json([
+                'ok' => true,
+                'amount' => $this->settlement->confirmationAmount(),
+                'hint' => translate('Booking_confirmation_amount').': '.with_currency_symbol($this->settlement->confirmationAmount()),
+            ]);
+        }
+
+        if ($purpose === PaymentLink::PURPOSE_PROVIDER) {
+            $payable = $this->settlement->providerPayable((string) $request->query('id'));
+
+            return response()->json([
+                'ok' => true,
+                'amount' => $payable >= 1 ? $payable : null,
+                'hint' => translate('Provider_ledger_payable_current').': '.with_currency_symbol($payable),
+            ]);
+        }
+
+        return response()->json(['ok' => true, 'amount' => null, 'hint' => '']);
+    }
+
+    /**
+     * @return array{results: list<array{id: string, text: string}>}
+     */
+    private function customerResults(Request $request): array
+    {
+        $q = trim((string) $request->query('q', $request->query('term', '')));
+        $selected = $request->query('selected');
+
+        if ($selected) {
+            $customer = User::query()->inCustomerDirectory()->where('id', $selected)->first();
+
+            return ['results' => $customer ? [$this->customerOption($customer)] : []];
+        }
+
+        $query = User::query()->inCustomerDirectory()->select('id', 'first_name', 'last_name', 'phone', 'email');
+        if ($q !== '') {
+            $terms = preg_split('/\s+/', $q, -1, PREG_SPLIT_NO_EMPTY) ?: [];
+            foreach ($terms as $term) {
+                $like = '%'.$term.'%';
+                $query->where(function ($builder) use ($like) {
+                    $builder->where('first_name', 'like', $like)
+                        ->orWhere('last_name', 'like', $like)
+                        ->orWhere('phone', 'like', $like)
+                        ->orWhere('email', 'like', $like);
+                });
+            }
+        }
+
+        return [
+            'results' => $query->orderBy('first_name')->limit(30)->get()->map(fn (User $customer) => $this->customerOption($customer))->values()->all(),
+        ];
+    }
+
+    /**
+     * @return array{results: list<array{id: string, text: string}>}
+     */
+    private function providerResults(Request $request): array
+    {
+        $q = trim((string) $request->query('q', $request->query('term', '')));
+        $selected = $request->query('selected');
+
+        if ($selected) {
+            $provider = Provider::query()->where('id', $selected)->first();
+
+            return ['results' => $provider ? [$this->providerOption($provider)] : []];
+        }
+
+        $query = Provider::query();
+        if ($q !== '') {
+            $terms = preg_split('/\s+/', $q, -1, PREG_SPLIT_NO_EMPTY) ?: [];
+            foreach ($terms as $term) {
+                $like = '%'.$term.'%';
+                $query->where(function ($builder) use ($like) {
+                    $builder->where('company_name', 'like', $like)
+                        ->orWhere('contact_person_name', 'like', $like)
+                        ->orWhere('contact_person_phone', 'like', $like)
+                        ->orWhere('company_phone', 'like', $like);
+                });
+            }
+        }
+
+        return [
+            'results' => $query->orderBy('company_name')->limit(30)->get()->map(fn (Provider $provider) => $this->providerOption($provider))->values()->all(),
+        ];
+    }
+
+    /**
+     * @return array{id: string, text: string}
+     */
+    private function customerOption(User $customer): array
+    {
+        $name = trim(($customer->first_name ?? '').' '.($customer->last_name ?? '')) ?: translate('Customer');
+
+        return [
+            'id' => (string) $customer->id,
+            'text' => $name.' - '.($customer->phone ?? ''),
+        ];
+    }
+
+    /**
+     * @return array{id: string, text: string}
+     */
+    private function providerOption(Provider $provider): array
+    {
+        $name = trim((string) ($provider->company_name ?? '')) ?: trim((string) ($provider->contact_person_name ?? '')) ?: translate('Provider');
+        $phone = trim((string) ($provider->contact_person_phone ?? $provider->company_phone ?? ''));
+
+        return [
+            'id' => (string) $provider->id,
+            'text' => $phone !== '' ? $name.' - '.$phone : $name,
+        ];
+    }
+
+    /**
+     * @return array{id: string, text: string, amount: float}
+     */
+    private function bookingOption(Booking $booking): array
+    {
+        $customer = trim(($booking->customer->first_name ?? '').' '.($booking->customer->last_name ?? ''));
+        $due = $this->settlement->bookingRemainingDue($booking);
+
+        return [
+            'id' => (string) $booking->id,
+            'text' => ($booking->readable_id ?: $booking->id).' · '.($customer !== '' ? $customer : translate('Customer')).' · '.with_currency_symbol($due),
+            'amount' => $due,
+        ];
+    }
+
+    /**
+     * @return array{id: string, text: string}
+     */
+    private function leadOption(Lead $lead): array
+    {
+        return [
+            'id' => (string) $lead->id,
+            'text' => '#'.$lead->id.' · '.($lead->name ?: translate('Customer')).' · '.($lead->phone_number ?? ''),
+        ];
+    }
+
+    private function expirePendingLinks(): void
+    {
+        PaymentLink::query()
+            ->where('status', PaymentLink::STATUS_PENDING)
+            ->where('expires_at', '<', now())
+            ->update(['status' => PaymentLink::STATUS_EXPIRED]);
+    }
+
+    /**
+     * @param  \Illuminate\Support\Collection<int, PaymentLink>  $links
+     */
+    private function hydrateContextLabels($links): void
+    {
+        $bookingIds = $links->filter(fn (PaymentLink $link) => $link->purpose === PaymentLink::PURPOSE_BOOKING || $link->applied_booking_id)
+            ->flatMap(fn (PaymentLink $link) => array_filter([(string) $link->context_id, (string) $link->applied_booking_id]))
+            ->unique()
+            ->values();
+        $leadIds = $links->filter(fn (PaymentLink $link) => $link->purpose === PaymentLink::PURPOSE_LEAD)->pluck('context_id')->filter()->unique();
+
+        $bookings = $bookingIds->isEmpty() ? collect() : Booking::query()->whereIn('id', $bookingIds)->get(['id', 'readable_id'])->keyBy('id');
+        $leads = $leadIds->isEmpty() ? collect() : Lead::query()->whereIn('id', $leadIds)->get(['id', 'name'])->keyBy('id');
+
+        foreach ($links as $link) {
+            $link->context_label = null;
+            $link->context_url = null;
+            if ($link->purpose === PaymentLink::PURPOSE_BOOKING && $link->context_id && $bookings->has($link->context_id)) {
+                $booking = $bookings->get($link->context_id);
+                $link->context_label = $booking->readable_id ?: $booking->id;
+                $link->context_url = route('admin.booking.details', [$booking->id]);
+            } elseif ($link->purpose === PaymentLink::PURPOSE_LEAD && $link->context_id && $leads->has((int) $link->context_id)) {
+                $lead = $leads->get((int) $link->context_id);
+                $link->context_label = '#'.$lead->id.' '.($lead->name ?: '');
+                $link->context_url = route('admin.lead.show', $lead->id);
+            } elseif ($link->purpose === PaymentLink::PURPOSE_PROVIDER && $link->payer_id) {
+                $link->context_label = $link->payer_name;
+                $link->context_url = route('admin.provider.details', [$link->payer_id, 'web_page' => 'payment']);
+            }
+
+            if ($link->applied_booking_id && $bookings->has($link->applied_booking_id) && $link->purpose === PaymentLink::PURPOSE_LEAD) {
+                $booking = $bookings->get($link->applied_booking_id);
+                $link->applied_booking_label = $booking->readable_id ?: $booking->id;
+                $link->applied_booking_url = route('admin.booking.details', [$booking->id]);
+            }
+        }
+    }
+}

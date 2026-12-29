@@ -400,7 +400,10 @@
                         showToast('warning', 'Choose a file first.');
                         return;
                     }
-                    if (!confirm(confirmMsg)) return;
+                    const confirmed = typeof window.adminConfirm === 'function'
+                        ? await window.adminConfirm(confirmMsg)
+                        : false;
+                    if (!confirmed) return;
 
                     btn.disabled = true;
                     const data = await postFile(domain, importUrl, file);

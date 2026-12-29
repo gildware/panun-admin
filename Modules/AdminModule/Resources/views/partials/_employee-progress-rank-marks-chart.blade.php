@@ -26,7 +26,7 @@
     @if($isAdminChart || $months !== [])
         <div class="rank-marks-trend-filters">
             @if($isAdminChart)
-                <select class="form-select form-select-sm js-rank-marks-employee" aria-label="{{ translate('Select_employee') ?? 'Employee' }}">
+                <select class="form-select form-select-sm js-rank-marks-employee js-select" aria-label="{{ translate('Select_employee') ?? 'Employee' }}">
                     <option value="__all__" @selected($employeeScope === '' || $employeeScope === '__all__')>{{ translate('All') }}</option>
                     @foreach($chartEmployees as $employee)
                         <option value="{{ $employee['id'] ?? '' }}" @selected(($employee['id'] ?? '') === $employeeScope)>
@@ -36,7 +36,7 @@
                 </select>
             @endif
             @if($months !== [])
-                <select class="form-select form-select-sm js-rank-marks-month" aria-label="{{ translate('Progress_rank_marks_month') ?? 'Month' }}">
+                <select class="form-select form-select-sm js-rank-marks-month js-select" aria-label="{{ translate('Progress_rank_marks_month') ?? 'Month' }}">
                     @foreach($months as $monthOption)
                         <option value="{{ $monthOption['value'] ?? '' }}" @selected(($monthOption['value'] ?? '') === $currentMonth)>
                             {{ $monthOption['label'] ?? '' }}

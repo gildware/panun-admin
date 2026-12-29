@@ -4,6 +4,7 @@ namespace App\Lib;
 
 use Illuminate\Http\Request;
 use Modules\PaymentModule\Entities\PaymentRequest;
+use Modules\PaymentModule\Services\PaymentLinkService;
 use Modules\ProviderManagement\Entities\Provider;
 
 class PaymentRequestGuard
@@ -40,6 +41,10 @@ class PaymentRequestGuard
 
     public static function assertCanAccessPaymentRequest(Request $request, PaymentRequest $paymentRequest): bool
     {
+        if ((string) $paymentRequest->attribute === 'payment_link') {
+            return app(PaymentLinkService::class)->requestCanAccess($request, $paymentRequest);
+        }
+
         $payerId = (string) $paymentRequest->payer_id;
         $requestToken = self::requestAccessToken($request);
 

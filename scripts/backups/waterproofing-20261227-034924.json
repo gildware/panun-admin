@@ -1,0 +1,69 @@
+{
+    "created_at": "2026-12-27T03:49:24+13:00",
+    "database": "pk_mar_ts_l",
+    "categories": [
+        {
+            "id": "a5090a80-7406-439e-858b-bbf30234506c",
+            "slug": "waterproofing",
+            "created": true
+        },
+        {
+            "id": "e9125fa1-9a79-4216-b320-92c1b16ce8f4",
+            "slug": "terrace-exterior-waterproofing",
+            "created": true
+        },
+        {
+            "id": "4c33e586-da95-4eb9-8ac6-bfa2b5d23840",
+            "slug": "bathroom-wet-area-waterproofing",
+            "created": true
+        },
+        {
+            "id": "2fd7a04b-b6d2-45d0-b4a5-d923f7d87d6a",
+            "slug": "water-tank-waterproofing",
+            "created": true
+        },
+        {
+            "id": "f65376c1-c2c5-4286-9db7-1cddde5c526e",
+            "slug": "damp-seepage-treatment",
+            "created": true
+        }
+    ],
+    "services": [
+        {
+            "id": "22875dcf-aed2-4ab9-869a-f1717d31d19d",
+            "slug": "terrace-waterproofing",
+            "created": true
+        },
+        {
+            "id": "dbefe87e-fd96-4a07-af54-9567500c5ecf",
+            "slug": "balcony-waterproofing",
+            "created": true
+        },
+        {
+            "id": "0d8ce8d9-c605-49c9-800e-70106523bcef",
+            "slug": "bathroom-waterproofing",
+            "created": true
+        },
+        {
+            "id": "5e207c6a-e200-4b53-91d8-b4ea2578ebda",
+            "slug": "water-tank-waterproofing-service",
+            "created": true
+        },
+        {
+            "id": "c85a4330-9180-4d02-9c71-36697d5e8f9a",
+            "slug": "waterproofing-inspection",
+            "created": true
+        },
+        {
+            "id": "9f131517-ad65-4a05-9311-17567ff59c7b",
+            "slug": "wall-seepage-treatment",
+            "created": true
+        },
+        {
+            "id": "c4d78fd9-5f4d-4d4c-934f-79812da34ba3",
+            "slug": "waterproofing-repair",
+            "created": true
+        }
+    ],
+    "providers_subscribed": false
+}

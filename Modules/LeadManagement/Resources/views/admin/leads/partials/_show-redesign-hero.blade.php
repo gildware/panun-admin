@@ -101,26 +101,6 @@
                           style="background-color: {{ $typeHistoryDisplay['header_status_color'] ?? '#0d6efd' }};">
                         {{ $typeHistoryDisplay['header_status'] }}
                     </span>
-                    <button type="button"
-                            id="provider-header-status-edit-btn"
-                            class="lead-status-edit-btn"
-                            title="{{ translate('Change_Status') }}">
-                        <span class="material-icons" aria-hidden="true">edit</span>
-                    </button>
-                </div>
-                <div id="provider-header-status-edit" class="lead-badges__status-control lead-badges__status-control--edit d-none">
-                    <select id="provider-header-status-select" class="form-select form-select-sm lead-status-select">
-                        <option value="">{{ translate('Select_Status') }}</option>
-                        @foreach($providerLeadStatuses as $status)
-                            <option value="{{ $status->id }}"
-                                    data-base-type="{{ $status->base_type ?? 'pending' }}"
-                                    {{ ($currentProviderStatusId ?? '') == $status->id ? 'selected' : '' }}>
-                                {{ $status->name }}
-                            </option>
-                        @endforeach
-                    </select>
-                    <button type="button" id="provider-header-status-update-btn" class="ld-btn ld-btn-primary ld-btn-sm d-none">{{ translate('Update') }}</button>
-                    <button type="button" id="provider-header-status-cancel-btn" class="ld-btn ld-btn-outline ld-btn-sm">{{ translate('Cancel') }}</button>
                 </div>
             @elseif($lead->lead_type === \Modules\LeadManagement\Entities\Lead::TYPE_CUSTOMER && !empty($typeHistoryDisplay['header_status']))
                 <div id="customer-header-status-view" class="lead-badges__status-control">
@@ -129,26 +109,6 @@
                           style="background-color: {{ $typeHistoryDisplay['header_status_color'] ?? '#0d6efd' }};">
                         {{ $typeHistoryDisplay['header_status'] }}
                     </span>
-                    <button type="button"
-                            id="customer-header-status-edit-btn"
-                            class="lead-status-edit-btn"
-                            title="{{ translate('Change_Status') }}">
-                        <span class="material-icons" aria-hidden="true">edit</span>
-                    </button>
-                </div>
-                <div id="customer-header-status-edit" class="lead-badges__status-control lead-badges__status-control--edit d-none">
-                    <select id="customer-header-status-select" class="form-select form-select-sm lead-status-select">
-                        <option value="">{{ translate('Select_Status') }}</option>
-                        @foreach($customerLeadStatuses as $status)
-                            <option value="{{ $status->id }}"
-                                    data-base-type="{{ $status->base_type ?? 'pending' }}"
-                                    {{ ($currentCustomerStatusId ?? '') == $status->id ? 'selected' : '' }}>
-                                {{ $status->name }}
-                            </option>
-                        @endforeach
-                    </select>
-                    <button type="button" id="customer-header-status-update-btn" class="ld-btn ld-btn-primary ld-btn-sm d-none">{{ translate('Update') }}</button>
-                    <button type="button" id="customer-header-status-cancel-btn" class="ld-btn ld-btn-outline ld-btn-sm">{{ translate('Cancel') }}</button>
                 </div>
             @endif
             @if($lead->lead_type === \Modules\LeadManagement\Entities\Lead::TYPE_FUTURE_CUSTOMER)
@@ -162,19 +122,47 @@
         </div>
     </div>
 
+    @if($lead->lead_type === \Modules\LeadManagement\Entities\Lead::TYPE_UNKNOWN && $lead->isNonResponsive())
+        <div class="alert alert-secondary py-2 px-3 mt-2 mb-0">
+            <strong>{{ translate('Non_Responsive') }}</strong>
+            — {{ translate('Unknown_lead_closed_as_non_responsive') }}
+            @if($lead->non_responsive_at)
+                <span class="d-block small mt-1">{{ translate('Closed_on') }} {{ $lead->non_responsive_at->format('d M Y, h:i A') }}</span>
+            @endif
+            @if(trim((string) $lead->non_responsive_remarks) !== '')
+                <span class="d-block small">{{ $lead->non_responsive_remarks }}</span>
+            @endif
+        </div>
+    @elseif($lead->lead_type === \Modules\LeadManagement\Entities\Lead::TYPE_CUSTOMER && $lead->isNonResponsive())
+        <div class="alert alert-secondary py-2 px-3 mt-2 mb-0">
+            <strong>{{ translate('Non_Responsive') }}</strong>
+            — {{ translate('Customer_lead_closed_as_non_responsive') }}
+            @if($lead->non_responsive_at)
+                <span class="d-block small mt-1">{{ translate('Closed_on') }} {{ $lead->non_responsive_at->format('d M Y, h:i A') }}</span>
+            @endif
+            @if(trim((string) $lead->non_responsive_remarks) !== '')
+                <span class="d-block small">{{ $lead->non_responsive_remarks }}</span>
+            @endif
+        </div>
+    @elseif($lead->lead_type === \Modules\LeadManagement\Entities\Lead::TYPE_PROVIDER && $lead->isNonResponsive())
+        <div class="alert alert-secondary py-2 px-3 mt-2 mb-0">
+            <strong>{{ translate('Non_Responsive') }}</strong>
+            — {{ translate('Provider_lead_closed_as_non_responsive') }}
+            @if($lead->non_responsive_at)
+                <span class="d-block small mt-1">{{ translate('Closed_on') }} {{ $lead->non_responsive_at->format('d M Y, h:i A') }}</span>
+            @endif
+            @if(trim((string) $lead->non_responsive_remarks) !== '')
+                <span class="d-block small">{{ $lead->non_responsive_remarks }}</span>
+            @endif
+        </div>
+    @endif
+
+    <div class="lead-hero__actions">
+    @can('lead_update')
+        @include('leadmanagement::admin.leads.partials._lead-header-status-pills')
+    @endcan
+
     @if($lead->lead_type === \Modules\LeadManagement\Entities\Lead::TYPE_UNKNOWN)
-        @if($lead->isNonResponsive())
-            <div class="alert alert-secondary py-2 px-3 mt-2 mb-0">
-                <strong>{{ translate('Non_Responsive') }}</strong>
-                — {{ translate('Unknown_lead_closed_as_non_responsive') }}
-                @if($lead->non_responsive_at)
-                    <span class="d-block small mt-1">{{ translate('Closed_on') }} {{ $lead->non_responsive_at->format('d M Y, h:i A') }}</span>
-                @endif
-                @if(trim((string) $lead->non_responsive_remarks) !== '')
-                    <span class="d-block small">{{ $lead->non_responsive_remarks }}</span>
-                @endif
-            </div>
-        @endif
         <div class="d-flex flex-wrap gap-1 mt-2 pt-2 border-top lead-hero__type-actions">
             @can('lead_update')
                 @if($lead->isNonResponsive())
@@ -197,18 +185,6 @@
             <button type="button" class="ld-btn ld-btn-outline text-primary border-primary btn-lead-type-provider" data-bs-toggle="modal" data-bs-target="#leadProviderModal">{{ translate('Mark_as_Provider_Lead') }}</button>
         </div>
     @elseif($lead->lead_type === \Modules\LeadManagement\Entities\Lead::TYPE_CUSTOMER && ($lead->isNonResponsive() || !empty($leadOpenStatus)))
-        @if($lead->isNonResponsive())
-            <div class="alert alert-secondary py-2 px-3 mt-2 mb-0">
-                <strong>{{ translate('Non_Responsive') }}</strong>
-                — {{ translate('Customer_lead_closed_as_non_responsive') }}
-                @if($lead->non_responsive_at)
-                    <span class="d-block small mt-1">{{ translate('Closed_on') }} {{ $lead->non_responsive_at->format('d M Y, h:i A') }}</span>
-                @endif
-                @if(trim((string) $lead->non_responsive_remarks) !== '')
-                    <span class="d-block small">{{ $lead->non_responsive_remarks }}</span>
-                @endif
-            </div>
-        @endif
         <div class="d-flex flex-wrap gap-1 mt-2 pt-2 border-top lead-hero__type-actions">
             @can('lead_update')
                 @if($lead->isNonResponsive())
@@ -227,18 +203,6 @@
             @include('leadmanagement::admin.leads.partials._revert-to-unknown-button', ['lead' => $lead, 'inModal' => $inModal ?? false])
         </div>
     @elseif($lead->lead_type === \Modules\LeadManagement\Entities\Lead::TYPE_PROVIDER && ($lead->isNonResponsive() || !empty($leadOpenStatus)))
-        @if($lead->isNonResponsive())
-            <div class="alert alert-secondary py-2 px-3 mt-2 mb-0">
-                <strong>{{ translate('Non_Responsive') }}</strong>
-                — {{ translate('Provider_lead_closed_as_non_responsive') }}
-                @if($lead->non_responsive_at)
-                    <span class="d-block small mt-1">{{ translate('Closed_on') }} {{ $lead->non_responsive_at->format('d M Y, h:i A') }}</span>
-                @endif
-                @if(trim((string) $lead->non_responsive_remarks) !== '')
-                    <span class="d-block small">{{ $lead->non_responsive_remarks }}</span>
-                @endif
-            </div>
-        @endif
         <div class="d-flex flex-wrap gap-1 mt-2 pt-2 border-top lead-hero__type-actions">
             @can('lead_update')
                 @if($lead->isNonResponsive())
@@ -264,6 +228,7 @@
             @include('leadmanagement::admin.leads.partials._revert-to-unknown-button', ['lead' => $lead, 'inModal' => $inModal ?? false])
         </div>
     @endif
+    </div>
 </section>
 
 @if($lead->lead_type === \Modules\LeadManagement\Entities\Lead::TYPE_CUSTOMER && ! $lead->isNonResponsive())

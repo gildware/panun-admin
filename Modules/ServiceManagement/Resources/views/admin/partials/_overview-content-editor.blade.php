@@ -583,7 +583,7 @@
         }
 
         function iconSelectHtml(selected) {
-            let html = '<select class="form-select form-select-sm overview-item-icon">';
+            let html = '<select class="form-select form-select-sm overview-item-icon js-select">';
             html += '<option value="">' + selectIconLabel + '</option>';
             iconOptions.forEach(function (opt) {
                 html += '<option value="' + opt.key + '"' + (selected === opt.key ? ' selected' : '') + '>' + opt.label + '</option>';
@@ -592,7 +592,7 @@
         }
 
         function colorSelectHtml(selected) {
-            let html = '<select class="form-select form-select-sm overview-item-color">';
+            let html = '<select class="form-select form-select-sm overview-item-color js-select">';
             colorOptions.forEach(function (color) {
                 html += '<option value="' + color + '"' + (selected === color ? ' selected' : '') + '>' + color + '</option>';
             });

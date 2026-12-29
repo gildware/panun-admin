@@ -75,7 +75,7 @@ class WorkflowGateTestCommand extends Command
             'unknown_type_change_auto_via_followup' => fn () => $this->testUnknownTypeChangeAutoViaFollowup(),
             'unknown_type_change_auto_via_remarks' => fn () => $this->testUnknownTypeChangeAutoViaRemarks(),
             'unknown_type_change_bypass_with_confirmed' => fn () => $this->testUnknownTypeChangeBypassWithConfirmed(),
-            'unknown_panel_updated_soft_gates' => fn () => $this->testUnknownPanelUpdatedSoftGates(),
+            'unknown_panel_updated_does_not_prompt' => fn () => $this->testUnknownPanelUpdatedDoesNotPrompt(),
             'customer_path_a_scenario_resolves' => fn () => $this->testCustomerPathAScenarioResolves(),
             'customer_create_booking_blocked_without_hard_steps' => fn () => $this->testCustomerCreateBookingBlockedWithoutHardSteps(),
             'customer_create_booking_allowed_after_hard_steps' => fn () => $this->testCustomerCreateBookingAllowedAfterHardSteps(),
@@ -86,7 +86,7 @@ class WorkflowGateTestCommand extends Command
             'provider_onboarding_scenario_resolves' => fn () => $this->testProviderOnboardingScenarioResolves(),
             'customer_booked_scenario_resolves' => fn () => $this->testCustomerBookedScenarioResolves(),
             'booking_completed_blocked_without_due_zero' => fn () => $this->testBookingCompletedBlockedWithoutDueZero(),
-            'booking_completed_soft_gates_confirmable' => fn () => $this->testBookingCompletedSoftGatesConfirmable(),
+            'booking_completed_allowed_when_due_zero' => fn () => $this->testBookingCompletedAllowedWhenDueZero(),
         ];
 
         $this->info("Workflow gate test [{$this->tag}]");
@@ -313,24 +313,18 @@ class WorkflowGateTestCommand extends Command
         return "lead #{$lead->id} converted via controller bypass";
     }
 
-    private function testUnknownPanelUpdatedSoftGates(): string
+    private function testUnknownPanelUpdatedDoesNotPrompt(): string
     {
         $lead = $this->createCustomerLead(['remarks' => 'Converted from unknown']);
 
         $gate = $this->gate->checkLeadAction($lead, WorkflowStepDefinitions::ACTION_LEAD_PANEL_UPDATED);
-        $this->assertBlocked($gate, 'panel updated without confirming soft steps');
+        $this->assertAllowed($gate, 'panel updated should not prompt WhatsApp/follow-up confirmation');
 
-        $pendingKeys = array_column($gate['pending'] ?? [], 'key');
-        foreach (['lead.unknown.panel_whatsapp', 'lead.unknown.log_followup'] as $expected) {
-            if (! in_array($expected, $pendingKeys, true)) {
-                throw new \RuntimeException("Expected soft pending {$expected}.");
-            }
+        if (($gate['pending'] ?? []) !== []) {
+            throw new \RuntimeException('Panel update must not return pending confirmation steps.');
         }
 
-        $confirmed = $this->gate->checkLeadAction($lead, WorkflowStepDefinitions::ACTION_LEAD_PANEL_UPDATED, [], true);
-        $this->assertAllowed($confirmed, 'panel updated with confirmed=true');
-
-        return "lead #{$lead->id}, soft=".count($pendingKeys);
+        return "lead #{$lead->id}, no post-update prompt";
     }
 
     private function testCustomerPathAScenarioResolves(): string
@@ -383,15 +377,12 @@ class WorkflowGateTestCommand extends Command
         $lead = $lead->fresh(['followups']);
         $gate = $this->gate->checkLeadAction($lead, WorkflowStepDefinitions::ACTION_LEAD_CREATE_BOOKING);
 
-        $this->assertBlocked($gate, 'create booking still has soft steps');
-        if (! empty($gate['hard_pending'])) {
-            throw new \RuntimeException('Hard steps should be satisfied after qualification data.');
+        $this->assertAllowed($gate, 'create booking after qualification data');
+        if (! empty($gate['pending'])) {
+            throw new \RuntimeException('Create booking must not ask to confirm WhatsApp, provider group, or ₹100.');
         }
 
-        $confirmed = $this->gate->checkLeadAction($lead, WorkflowStepDefinitions::ACTION_LEAD_CREATE_BOOKING, [], true);
-        $this->assertAllowed($confirmed, 'create booking with confirmed=true after hard steps');
-
-        return "lead #{$lead->id}, soft=".count($gate['pending'] ?? []);
+        return "lead #{$lead->id}, allowed without confirmation";
     }
 
     private function testCustomerPathBIncludesDiscussionStep(): string
@@ -419,13 +410,14 @@ class WorkflowGateTestCommand extends Command
 
         $lead = $lead->fresh(['followups']);
         $gate = $this->gate->checkLeadAction($lead, WorkflowStepDefinitions::ACTION_LEAD_CREATE_BOOKING);
+        $this->assertAllowed($gate, 'Path B create booking after qualification');
         $pendingKeys = array_column($gate['pending'] ?? [], 'key');
 
-        if (! in_array('lead.customer.path_b_discussion', $pendingKeys, true)) {
-            throw new \RuntimeException('Create booking gate should include path_b_discussion for Path B.');
+        if (in_array('lead.customer.path_b_discussion', $pendingKeys, true)) {
+            throw new \RuntimeException('Create booking must not ask to confirm Path B discussion.');
         }
 
-        return "lead #{$lead->id}, path_b_discussion in gate";
+        return "lead #{$lead->id}, path_b stays on Next Step only";
     }
 
     private function testCustomerStatusBookedBlockedWithoutBooking(): string
@@ -455,13 +447,10 @@ class WorkflowGateTestCommand extends Command
         $lead = $lead->fresh(['followups']);
         $gate = $this->gate->checkLeadAction($lead, WorkflowStepDefinitions::ACTION_LEAD_STATUS_BOOKED);
 
-        $this->assertBlocked($gate, 'status booked may still have soft provider_group');
-        if (! empty($gate['hard_pending'])) {
-            throw new \RuntimeException('Hard steps should pass when booking_id is set.');
+        $this->assertAllowed($gate, 'status booked after booking_id is set');
+        if (! empty($gate['pending'])) {
+            throw new \RuntimeException('Status booked must not ask to confirm provider group.');
         }
-
-        $confirmed = $this->gate->checkLeadAction($lead, WorkflowStepDefinitions::ACTION_LEAD_STATUS_BOOKED, [], true);
-        $this->assertAllowed($confirmed, 'status booked with confirmed after booking linked');
 
         return "lead #{$lead->id}, booking_id set";
     }
@@ -566,13 +555,16 @@ class WorkflowGateTestCommand extends Command
         return "booking {$booking->readable_id}";
     }
 
-    private function testBookingCompletedSoftGatesConfirmable(): string
+    private function testBookingCompletedAllowedWhenDueZero(): string
     {
         $booking = $this->findOrSkipBooking();
 
         if (function_exists('booking_remaining_due') && (float) booking_remaining_due($booking) <= 0.01) {
             $gate = $this->gate->checkBookingAction($booking, WorkflowStepDefinitions::ACTION_BOOKING_COMPLETED);
             $this->assertAllowed($gate, 'booking with zero due should allow complete');
+            if (! empty($gate['pending'])) {
+                throw new \RuntimeException('Completing a booking must not ask for bill confirmation checkboxes.');
+            }
 
             return "booking {$booking->readable_id} due already zero";
         }
@@ -584,10 +576,9 @@ class WorkflowGateTestCommand extends Command
             throw new \RuntimeException('due_zero marked done but still hard blocked.');
         }
 
-        $confirmed = $this->gate->checkBookingAction($booking, WorkflowStepDefinitions::ACTION_BOOKING_COMPLETED, true);
-        $this->assertAllowed($confirmed, 'booking completed with confirmed=true');
+        $this->assertAllowed($gate, 'booking completed after due_zero without confirmation');
 
-        return "booking {$booking->readable_id}, soft confirmable";
+        return "booking {$booking->readable_id}, allowed without confirmation";
     }
 
     private function findOrSkipBooking(): Booking

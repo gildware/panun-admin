@@ -139,7 +139,7 @@
                         </div>
                         <div class="field">
                             <label for="employment_status">Status</label>
-                            <select id="employment_status" name="employment_status">
+                            <select class="js-select" id="employment_status" name="employment_status">
                                 @foreach(['active' => 'Active', 'notice' => 'On notice', 'exited' => 'Exited'] as $value => $label)
                                     <option value="{{ $value }}" @selected($statusValue === $value)>{{ $label }}</option>
                                 @endforeach
@@ -282,7 +282,7 @@
                         </div>
                         <div class="field">
                             <label for="department">Department</label>
-                            <select id="department" name="department">
+                            <select class="js-select" id="department" name="department">
                                 <option value="">Not set</option>
                                 @foreach($departments as $department)
                                     <option value="{{ $department->name }}" @selected($departmentValue === $department->name)>{{ $department->name }}</option>
@@ -295,7 +295,7 @@
                         </div>
                         <div class="field">
                             <label for="manager_id">Manager</label>
-                            <select id="manager_id" name="manager_id">
+                            <select class="js-select" id="manager_id" name="manager_id">
                                 <option value="">Not set</option>
                                 @foreach($staff as $candidate)
                                     @if($candidate->id !== $user->id)
@@ -308,7 +308,7 @@
                         <div class="field">
                             <label for="work_location">Work location</label>
                             @php $locationValue = (string) old('work_location', $profile->work_location); @endphp
-                            <select id="work_location" name="work_location">
+                            <select class="js-select" id="work_location" name="work_location">
                                 <option value="">Not set</option>
                                 @foreach(\Modules\AdminModule\Entities\PeopleProfile::WORK_LOCATIONS as $value => $label)
                                     <option value="{{ $value }}" @selected($locationValue === $value)>{{ $label }}</option>
@@ -321,7 +321,7 @@
                         </div>
                         <div class="field">
                             <label for="employment_stage">Employee type</label>
-                            <select id="employment_stage" name="employment_stage" required>
+                            <select class="js-select" id="employment_stage" name="employment_stage" required>
                                 <option value="permanent" @selected(old('employment_stage', $profile->employment_stage ?: 'permanent') === 'permanent')>Permanent</option>
                                 <option value="probation" @selected(old('employment_stage', $profile->employment_stage ?: 'permanent') === 'probation')>Probation</option>
                             </select>
@@ -329,7 +329,7 @@
                         </div>
                         <div class="field">
                             <label for="work_schedule">Full time or part time</label>
-                            <select id="work_schedule" name="work_schedule" required>
+                            <select class="js-select" id="work_schedule" name="work_schedule" required>
                                 <option value="full_time" @selected($scheduleValue === 'full_time')>Full time</option>
                                 <option value="part_time" @selected($scheduleValue === 'part_time')>Part time</option>
                             </select>
@@ -337,7 +337,7 @@
                         </div>
                         <div class="field">
                             <label for="billing_type">Billing</label>
-                            <select id="billing_type" name="billing_type" required>
+                            <select class="js-select" id="billing_type" name="billing_type" required>
                                 @foreach(\Modules\AdminModule\Entities\PeopleProfile::BILLING_TYPES as $value => $label)
                                     <option value="{{ $value }}" @selected(old('billing_type', $profile->billing_type ?: 'billable') === $value)>{{ $label }}</option>
                                 @endforeach
@@ -346,7 +346,7 @@
                         </div>
                         <div class="field">
                             <label for="requires_timesheet">Timesheet</label>
-                            <select id="requires_timesheet" name="requires_timesheet" required>
+                            <select class="js-select" id="requires_timesheet" name="requires_timesheet" required>
                                 <option value="1" @selected((string) old('requires_timesheet', $profile->requiresTimesheet() ? '1' : '0') === '1')>Required</option>
                                 <option value="0" @selected((string) old('requires_timesheet', $profile->requiresTimesheet() ? '1' : '0') === '0')>Can skip</option>
                             </select>
@@ -1006,7 +1006,7 @@
                                 @endif
                                 <div class="field">
                                     <label for="leave_adjust_type">Leave type</label>
-                                    <select id="leave_adjust_type" name="leave_type" required>
+                                    <select class="js-select" id="leave_adjust_type" name="leave_type" required>
                                         @foreach($trackedLeaveTypes as $type)
                                             <option value="{{ $type->code }}" @selected(old('leave_type') === $type->code)>{{ $type->name }}</option>
                                         @endforeach
@@ -1014,7 +1014,7 @@
                                 </div>
                                 <div class="field">
                                     <label for="leave_adjust_direction">Change</label>
-                                    <select id="leave_adjust_direction" name="direction" required>
+                                    <select class="js-select" id="leave_adjust_direction" name="direction" required>
                                         <option value="add" @selected(old('direction', 'add') === 'add')>Add</option>
                                         <option value="remove" @selected(old('direction') === 'remove')>Remove</option>
                                     </select>

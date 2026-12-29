@@ -81,7 +81,7 @@
                             <div class="col-md-6">
                                 <h4 class="mb-20">{{translate('Business_Information')}}</h4>
 
-                                <select class="select-identity theme-input-style mb-30" name="identity_type" required>
+                                <select class="select-identity theme-input-style mb-30 js-select" name="identity_type" required>
                                     <option disabled selected>{{translate('Select_Identity_Type')}}</option>
                                     <option value="passport">{{translate('Passport')}}</option>
                                     <option value="driving_license">{{translate('Driving_License')}}</option>

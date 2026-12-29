@@ -383,7 +383,7 @@
                                                                     <div class="col-lg-4 col-md-6">
                                                                         <div class="m-0 form-error-wrap" id="sub-category-selector">
                                                                             <div class="m-0 form-error-wrap">
-                                                                                <select class="subcategory-select theme-input-style w-100"
+                                                                                <select class="subcategory-select theme-input-style w-100 js-select"
                                                                                         name="sub_category_id" id="sub-category-id">
                                                                                 </select>
                                                                             </div>

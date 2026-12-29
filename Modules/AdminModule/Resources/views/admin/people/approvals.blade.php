@@ -183,7 +183,7 @@
                         @endif
                         <div class="people-ts-period-field">
                             <label for="approval_period">Time period</label>
-                            <select id="approval_period" name="period" onchange="this.form.submit()">
+                            <select class="js-select" id="approval_period" name="period" onchange="this.form.submit()">
                                 @foreach($periodRanges as $key => $start)
                                     <option value="{{ $key }}" @selected($timesheetPeriod === $key)>{{ $start->format('jS F Y') }} – {{ $start->copy()->endOfMonth()->format('jS F Y') }}</option>
                                 @endforeach
@@ -191,7 +191,7 @@
                         </div>
                         <div>
                             <label for="approval_employee">Employee</label>
-                            <select id="approval_employee" name="employee" onchange="var view=this.form.querySelector('[name=view]'); if(view){ view.value=this.value; } this.form.submit();">
+                            <select class="js-select" id="approval_employee" name="employee" onchange="var view=this.form.querySelector('[name=view]'); if(view){ view.value=this.value; } this.form.submit();">
                                 @if($tab !== 'timesheet')
                                     <option value="">All employees</option>
                                 @elseif($viewEmployee === '')

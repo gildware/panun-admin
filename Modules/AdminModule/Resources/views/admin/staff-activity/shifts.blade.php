@@ -251,7 +251,7 @@
                                     </div>
                                 </div>
                             </div>
-                            <select name="employee" class="sa-input" style="padding:4px 8px" onchange="this.form.submit()" aria-label="Filter employee">
+                            <select name="employee" class="sa-input js-select" style="padding:4px 8px" onchange="this.form.submit()" aria-label="Filter employee">
                                 <option value="">All Staff ({{ $allStaff->count() }})</option>
                                 @if($actorId)
                                     <option value="{{ $actorId }}" @selected($filterEmployee === $actorId)>My Shifts Only</option>
@@ -468,7 +468,7 @@
                                 </span>
                                 <button type="button" class="sa-btn-outline js-qf-apply">Apply to Working Days</button>
                                 @if($templates->isNotEmpty())
-                                    <select class="sa-input js-qf-tpl" style="padding:3px 8px;font-size:12px;margin-left:auto">
+                                    <select class="sa-input js-qf-tpl js-select" style="padding:3px 8px;font-size:12px;margin-left:auto">
                                         <option value="">Load Template...</option>
                                         @foreach($templates as $tpl)
                                             <option value='@json($tpl->resolvedSlots())'>{{ $tpl->name }} ({{ $tpl->windowLabel() }})</option>
@@ -615,7 +615,7 @@
                                                         data-break="{{ $tpl->max_break_minutes }}">
                                                     Edit
                                                 </button>
-                                                <form method="POST" action="{{ route('admin.staff-activity.templates.destroy', $tpl->id) }}" class="d-inline" onsubmit="return confirm('Delete this shift template?')">
+                                                <form method="POST" action="{{ route('admin.staff-activity.templates.destroy', $tpl->id) }}" class="d-inline" data-confirm-message="Delete this shift template?">
                                                     @csrf
                                                     @method('DELETE')
                                                     <button type="submit" class="sa-btn-xs bad">Remove</button>
@@ -669,7 +669,7 @@
                         <div class="d-flex align-items-center gap-2">
                             <button type="button" class="sa-btn-outline" id="sr-ov-copy-weekly">Use Weekly Default</button>
                             @if($templates->isNotEmpty())
-                                <select id="sr-ov-tpl-select" class="sa-input" style="padding:4px 8px;font-size:12px">
+                                <select id="sr-ov-tpl-select" class="sa-input js-select" style="padding:4px 8px;font-size:12px">
                                     <option value="">Template...</option>
                                     @foreach($templates as $tpl)
                                         <option value='@json($tpl->resolvedSlots())'>{{ $tpl->name }}</option>
@@ -1121,7 +1121,7 @@
                 },
                 error: function (xhr) {
                     var msg = (xhr.responseJSON && xhr.responseJSON.message) ? xhr.responseJSON.message : 'Could not save weekly schedule.';
-                    if (window.toastr) toastr.error(msg); else alert(msg);
+                    if (window.toastr) toastr.error(msg); else if (typeof window.adminAlert === 'function') window.adminAlert(msg);
                 },
                 complete: function () {
                     if (btn) { btn.disabled = false; btn.textContent = origText; }

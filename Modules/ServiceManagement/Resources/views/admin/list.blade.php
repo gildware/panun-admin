@@ -150,7 +150,7 @@
 
                                 <div class="category-page-toolbar__filter">
                                     <label class="visually-hidden" for="service_list_category_select">{{ translate('category') }}</label>
-                                    <select class="theme-input-style w-100 category-page-toolbar__filter-select"
+                                    <select class="theme-input-style w-100 category-page-toolbar__filter-select js-select"
                                             name="category_id"
                                             id="service_list_category_select">
                                         <option value="">{{ translate('all') }}</option>
@@ -166,7 +166,7 @@
                                 <div class="category-page-toolbar__filter category-page-toolbar__filter--sub {{ empty($category_id) ? 'is-disabled' : '' }}"
                                      id="service_list_sub_category_wrap">
                                     <label class="visually-hidden" for="service_list_sub_category_select">{{ translate('sub_category') }}</label>
-                                    <select class="subcategory-select theme-input-style w-100 category-page-toolbar__filter-select"
+                                    <select class="subcategory-select theme-input-style w-100 category-page-toolbar__filter-select js-select"
                                             name="sub_category_id"
                                             id="service_list_sub_category_select"
                                             @disabled(empty($category_id))>
@@ -249,7 +249,7 @@
         function buildServiceListSubCategorySelectHtml(disabled) {
             return (
                 '<label class="visually-hidden" for="service_list_sub_category_select">' + serviceListSubCategoryLabel + '</label>' +
-                '<select class="subcategory-select theme-input-style w-100 category-page-toolbar__filter-select" name="sub_category_id" id="service_list_sub_category_select"' +
+                '<select class="subcategory-select theme-input-style w-100 category-page-toolbar__filter-select js-select" name="sub_category_id" id="service_list_sub_category_select"' +
                 (disabled ? ' disabled' : '') + '>' +
                 '<option value="" selected>' + serviceListAllLabel + '</option>' +
                 '</select>'

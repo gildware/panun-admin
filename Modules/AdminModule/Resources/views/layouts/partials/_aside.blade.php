@@ -10,6 +10,9 @@ $cancelled_by_customer_menu_count = $menuCounts['cancelled_by_customer'];
 $pending_providers = $menuCounts['pending_providers'];
 $pending_showcase_items = $menuCounts['pending_showcase_items'];
 $pending_profile_changes = $menuCounts['pending_profile_changes'];
+$ai_manager_open_count = auth()->check()
+    ? app(\Modules\AdminModule\Services\AiManager\AiManagerFindingService::class)->openCount(auth()->user())
+    : 0;
 $logo = getBusinessSettingsImageFullPath(key: 'business_logo', settingType: 'business_information', path: 'business/', defaultPath: 'assets/placeholder.png');
 ?>
 
@@ -105,10 +108,18 @@ $logo = getBusinessSettingsImageFullPath(key: 'business_logo', settingType: 'bus
                     @can('lead_view')
                         <li>
                             <a href="{{ route('admin.lead.index') }}"
-                               class="{{ (request()->is('admin/lead') || request()->is('admin/lead/*')) && !request()->is('admin/lead/create*') && !request()->is('admin/lead/configuration*') && !request()->is('admin/lead/reports*') && !request()->is('admin/lead/outbound-enquiry*') && !request()->is('admin/lead/hunting-board*') && !request()->is('admin/lead/deleted*') ? 'active-menu' : '' }}">
+                               class="{{ (request()->is('admin/lead') || request()->is('admin/lead/*')) && !request()->is('admin/lead/create*') && !request()->is('admin/lead/configuration*') && !request()->is('admin/lead/reports*') && !request()->is('admin/lead/outbound-enquiry*') && !request()->is('admin/lead/hunting-board*') && !request()->is('admin/lead/deleted*') && !request()->is('admin/lead/progress*') ? 'active-menu' : '' }}">
                                 <span class="link-title">{{ translate('Leads') }}</span>
                             </a>
                         </li>
+                        @if(\Modules\LeadManagement\Services\LeadProgressService::ready())
+                        <li>
+                            <a href="{{ route('admin.lead.progress.board') }}"
+                               class="{{ request()->is('admin/lead/progress*') ? 'active-menu' : '' }}">
+                                <span class="link-title">Lead progress</span>
+                            </a>
+                        </li>
+                        @endif
                         @if(is_super_admin())
                         <li>
                             <a href="{{ route('admin.lead.deleted') }}"
@@ -399,6 +410,16 @@ $logo = getBusinessSettingsImageFullPath(key: 'business_logo', settingType: 'bus
                 </li>
             @endcanany
 
+            @can('payment_link_manage')
+                <li>
+                    <a href="{{ route('admin.payments.index', ['tab' => 'generate']) }}"
+                       class="{{ request()->is('admin/payments*') || request()->is('admin/payment-links*') ? 'active-menu' : '' }}">
+                        <span class="material-icons" title="{{ translate('Razorpay_payment') }}">payments</span>
+                        <span class="link-title">{{ translate('Razorpay_payment') }}</span>
+                    </a>
+                </li>
+            @endcan
+
             @canany(['report_view', 'analytics_view', 'lead_report_view'])
                 <li class="nav-category" title="{{ translate('Reports & Analytics') }}">
                     {{ translate('Reports & Analytics') }}
@@ -489,7 +510,13 @@ $logo = getBusinessSettingsImageFullPath(key: 'business_logo', settingType: 'bus
                     <a href="{{ route('admin.ai-manager.my-issues') }}"
                        class="{{ request()->is('admin/ai-manager*') ? 'active-menu' : '' }}">
                         <span class="material-icons" title="My Issues">rule</span>
-                        <span class="link-title">My Issues</span>
+                        <span class="link-title">My Issues
+                            @if(($ai_manager_open_count ?? 0) > 0)
+                                <span class="count" id="my-issues-menu-count-aside">{{ $ai_manager_open_count > 99 ? '99+' : $ai_manager_open_count }}</span>
+                            @else
+                                <span class="count" id="my-issues-menu-count-aside" style="display:none"></span>
+                            @endif
+                        </span>
                     </a>
                 </li>
                 <li>
@@ -523,12 +550,21 @@ $logo = getBusinessSettingsImageFullPath(key: 'business_logo', settingType: 'bus
                 </li>
             @endcan
 
-            @canany(['transaction_view', 'ledger_view', 'report_view'])
+            @canany(['payment_link_manage', 'transaction_view', 'ledger_view', 'report_view'])
                 <li class="nav-category" title="{{ translate('transaction_management') }}">
                     {{ translate('transaction_management') }}
                 </li>
             @endcanany
-            @canany(['transaction_view', 'ledger_view'])
+            @canany(['payment_link_manage', 'transaction_view', 'ledger_view'])
+                @can('payment_link_manage')
+                    <li>
+                        <a href="{{ route('admin.payments.index', ['tab' => 'generate']) }}"
+                           class="{{ request()->is('admin/payments*') || request()->is('admin/payment-links*') ? 'active-menu' : '' }}">
+                            <span class="material-icons" title="{{ translate('Razorpay_payment') }}">link</span>
+                            <span class="link-title">{{ translate('Razorpay_payment') }}</span>
+                        </a>
+                    </li>
+                @endcan
                 @can('transaction_view')
                     <li>
                         <a href="{{ route('admin.transaction.list', ['trx_type' => 'all']) }}"

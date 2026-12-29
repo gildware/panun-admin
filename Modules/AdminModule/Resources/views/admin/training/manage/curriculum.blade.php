@@ -32,7 +32,7 @@
                         @if($missingLessons->isNotEmpty())
                             <button class="btn btn--primary btn-sm" type="button" disabled title="{{ $missingLessons->pluck('title')->implode(', ') }} still need content">Publish</button>
                         @else
-                            <form method="POST" action="{{ route('admin.training.manage.publish', $program) }}" onsubmit="return confirm('Publish this course? It can then be assigned to the team.')">
+                            <form method="POST" action="{{ route('admin.training.manage.publish', $program) }}" data-confirm-message="Publish this course? It can then be assigned to the team.">
                                 @csrf
                                 <button class="btn btn--primary btn-sm" type="submit">Publish</button>
                             </form>
@@ -63,7 +63,7 @@
                                 <a class="lms-iconbtn" href="{{ $curriculumUrl }}?rename={{ $section->id }}" title="Rename section"><span class="material-icons">edit</span></a>
                                 <button class="lms-iconbtn" type="submit" form="up-section-{{ $section->id }}" title="Move section up" @disabled($loop->first)><span class="material-icons">expand_less</span></button>
                                 <button class="lms-iconbtn" type="submit" form="down-section-{{ $section->id }}" title="Move section down" @disabled($loop->last)><span class="material-icons">expand_more</span></button>
-                                <button class="lms-iconbtn is-danger" type="submit" form="del-section-{{ $section->id }}" title="Remove section" onclick="return confirm('Remove this section and its lessons?')"><span class="material-icons">delete</span></button>
+                                <button class="lms-iconbtn is-danger" type="submit" form="del-section-{{ $section->id }}" title="Remove section" data-confirm-click data-confirm-message="Remove this section and its lessons?"><span class="material-icons">delete</span></button>
                             </div>
                         @endif
                     </header>
@@ -89,7 +89,7 @@
                                 <a class="lms-iconbtn" href="{{ $curriculumUrl }}?lesson={{ $lesson->id }}" title="Edit lesson"><span class="material-icons">edit</span></a>
                                 <button class="lms-iconbtn" type="submit" form="up-{{ $lesson->id }}" title="Move lesson up" @disabled($loop->first)><span class="material-icons">expand_less</span></button>
                                 <button class="lms-iconbtn" type="submit" form="down-{{ $lesson->id }}" title="Move lesson down" @disabled($loop->last)><span class="material-icons">expand_more</span></button>
-                                <button class="lms-iconbtn is-danger" type="submit" form="del-lesson-{{ $lesson->id }}" title="Remove lesson" onclick="return confirm('Remove this lesson?')"><span class="material-icons">delete</span></button>
+                                <button class="lms-iconbtn is-danger" type="submit" form="del-lesson-{{ $lesson->id }}" title="Remove lesson" data-confirm-click data-confirm-message="Remove this lesson?"><span class="material-icons">delete</span></button>
                             </div>
                         </div>
 
@@ -100,7 +100,7 @@
                                 <label class="form-label" for="lesson-title-{{ $lesson->id }}">Lesson title</label>
                                 <input id="lesson-title-{{ $lesson->id }}" class="form-control mb-2" name="title" value="{{ $lesson->title }}" required>
                                 <label class="form-label" for="lesson-type-{{ $lesson->id }}">Lesson type</label>
-                                <select id="lesson-type-{{ $lesson->id }}" class="form-select mb-2" name="type" style="max-width: 220px">
+                                <select class="js-select" id="lesson-type-{{ $lesson->id }}" class="form-select mb-2" name="type" style="max-width: 220px">
                                     @foreach(\Modules\AdminModule\Entities\TrainingLesson::TYPES as $key => $label)
                                         <option value="{{ $key }}" @selected($lesson->type === $key)>{{ $label }}</option>
                                     @endforeach
@@ -143,7 +143,7 @@
                                         <div class="lms-point mb-1">
                                             <input class="form-control" name="points[{{ $point->id }}][label]" value="{{ $point->label }}" placeholder="Point" required>
                                             <input class="form-control" name="points[{{ $point->id }}][keywords]" value="{{ $point->keywords }}" placeholder="phrase, phrase | other phrase" required>
-                                            <button class="lms-iconbtn is-danger" type="submit" form="del-point-{{ $point->id }}" title="Remove point" onclick="return confirm('Remove this point?')"><span class="material-icons">delete</span></button>
+                                            <button class="lms-iconbtn is-danger" type="submit" form="del-point-{{ $point->id }}" title="Remove point" data-confirm-click data-confirm-message="Remove this point?"><span class="material-icons">delete</span></button>
                                         </div>
                                     @endforeach
                                     <div class="lms-point">
@@ -166,7 +166,7 @@
                         <form class="lms-add" method="POST" action="{{ route('admin.training.manage.lessons.store', [$program, $section]) }}">
                             @csrf
                             <input class="form-control" name="title" placeholder="Lesson title" required>
-                            <select class="form-select" name="type" required aria-label="Lesson type">
+                            <select class="form-select js-select" name="type" required aria-label="Lesson type">
                                 @foreach(\Modules\AdminModule\Entities\TrainingLesson::TYPES as $key => $label)
                                     @continue($key === 'quiz')
                                     <option value="{{ $key }}">{{ $label }}</option>

@@ -500,6 +500,67 @@ class QuickPhoneLookupServiceTest extends TestCase
         $this->assertContains('WhatsApp · AI', $badges);
     }
 
+    public function test_lookup_reads_whatsapp_thread_status_without_status_color_column(): void
+    {
+        Schema::create('whatsapp_chat_statuses', function (Blueprint $table) {
+            $table->id();
+            $table->string('channel')->default('whatsapp');
+            $table->string('name');
+            $table->string('bucket', 16)->default('open');
+            $table->unsignedInteger('sort_order')->default(0);
+            $table->timestamps();
+        });
+
+        Schema::create('whatsapp_chat_thread_meta', function (Blueprint $table) {
+            $table->string('phone', 50)->primary();
+            $table->string('channel')->default('whatsapp');
+            $table->unsignedBigInteger('whatsapp_chat_status_id')->nullable();
+            $table->timestamps();
+        });
+
+        DB::table('whatsapp_chat_statuses')->insert([
+            'id' => 2,
+            'channel' => 'whatsapp',
+            'name' => 'Closed',
+            'bucket' => 'closed',
+            'sort_order' => 0,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        DB::table('whatsapp_users')->insert([
+            'channel' => 'whatsapp',
+            'phone' => '919797115111',
+            'name' => 'Status Contact',
+            'handled_by' => 'Staff',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        DB::table('whatsapp_messages')->insert([
+            'channel' => 'whatsapp',
+            'phone' => '919797115111',
+            'message_text' => 'Need an electrician',
+            'direction' => 'IN',
+            'message_type' => 'text',
+            'created_at' => now(),
+        ]);
+
+        DB::table('whatsapp_chat_thread_meta')->insert([
+            'phone' => '919797115111',
+            'channel' => 'whatsapp',
+            'whatsapp_chat_status_id' => 2,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        $result = app(QuickPhoneLookupService::class)->lookup('9797115111', $this->superAdmin);
+
+        $this->assertTrue($result['found']);
+        $this->assertNotNull($result['whatsapp']);
+        $this->assertSame('Closed', $result['whatsapp']['thread_status']);
+    }
+
     public function test_resolves_customer_open_lead_followups_and_alternate_phone(): void
     {
         $customerId = '66666666-6666-6666-6666-666666666666';

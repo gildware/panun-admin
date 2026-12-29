@@ -22,7 +22,7 @@
                             <div id="liveAlertPlaceholder">
                                 <div></div>
                             </div>
-                            <select class="form-control" name="">
+                            <select class="form-control js-select" name="">
                                 <option value="1">Items 01</option>
                                 <option value="2">Items 02</option>
                                 <option value="3">Items 03</option>
@@ -41,7 +41,7 @@
                                 <div class="component-snippets-code-container">
                                     <pre>
                                         <code class="">
-                                            <select class="form-control" name="">
+                                            <select class="form-control js-select" name="">
     <option value="1">Items 01</option>
     <option value="2">Items 02</option>
     <option value="3">Items 03</option>
@@ -66,7 +66,7 @@
                             <div id="liveAlertPlaceholder">
                                 <div></div>
                             </div>
-                            <select class="form-select" name="" aria-label="Default select example">
+                            <select class="form-select js-select" name="" aria-label="Default select example">
                                 <option value="1">Items 01</option>
                                 <option value="2">Items 02</option>
                                 <option value="3">Items 03</option>
@@ -85,7 +85,7 @@
                                 <div class="component-snippets-code-container">
                                     <pre>
                                         <code class="">
-                                            <select class="form-select" name="" aria-label="Default select example">
+                                            <select class="form-select js-select" name="" aria-label="Default select example">
         <option value="1">Items 01</option>
         <option value="2">Items 02</option>
         <option value="3">Items 03</option>
@@ -885,7 +885,7 @@
                                     <div class="flex-grow-1">
                                         <input class="form-control w-100 border-0" placeholder="Ex: 4" min="1" type="number" value="" name="" required>                                                                                                                                                                                                              
                                     </div>
-                                    <select class="form-select min-w-92px w-auto bg-light border-0" name="">                                                                    
+                                    <select class="form-select min-w-92px w-auto bg-light border-0 js-select" name="">                                                                    
                                         <option value="0" selected disabled>{{translate('Select')}}</option>
                                         <option value="hour">{{translate('Hour')}}</option>
                                         <option value="day">{{translate('Days')}}</option>
@@ -895,7 +895,7 @@
                                     <div class="flex-grow-1">
                                         <input class="form-control w-100 border-0" placeholder="Ex: 4" min="1" type="number" value="" name="" required>                                                                                                                                                                                                              
                                     </div>
-                                    <select class="form-select min-w-92px w-auto bg-light border-0" name="">                                                                    
+                                    <select class="form-select min-w-92px w-auto bg-light border-0 js-select" name="">                                                                    
                                         <option value="0" selected disabled>{{translate('Select')}}</option>
                                         <option value="hour">{{translate('Hour')}}</option>
                                         <option value="day">{{translate('Days')}}</option>
@@ -905,7 +905,7 @@
                                     <div class="flex-grow-1">
                                         <input class="form-control w-100 border-0" placeholder="Ex: 4" min="1" type="number" value="" name="" required>                                                                                                                                                                                                              
                                     </div>
-                                    <select class="form-select min-w-92px w-auto bg-light border-0" name="">                                                                    
+                                    <select class="form-select min-w-92px w-auto bg-light border-0 js-select" name="">                                                                    
                                         <option value="0" selected disabled>{{translate('Select')}}</option>
                                         <option value="hour">{{translate('Hour')}}</option>
                                         <option value="day">{{translate('Days')}}</option>
@@ -915,7 +915,7 @@
                                     <div class="flex-grow-1">
                                         <input class="form-control w-100 border-0" placeholder="Ex: 4" min="1" type="number" value="" name="" required>                                                                                                                                                                                                              
                                     </div>
-                                    <select class="form-select min-w-92px w-auto bg-light border-0" name="">                                                                    
+                                    <select class="form-select min-w-92px w-auto bg-light border-0 js-select" name="">                                                                    
                                         <option value="0" selected disabled>{{translate('Select')}}</option>
                                         <option value="hour">{{translate('Hour')}}</option>
                                         <option value="day">{{translate('Days')}}</option>
@@ -937,7 +937,7 @@
     <div class="flex-grow-1">
         <input class="form-control w-100 border-0" placeholder="Ex: 4" min="1" type="number" value="" name="" required>                                                                                                                                                                                                              
     </div>
-    <select class="form-select min-w-92px w-auto bg-light border-0" name="">                                                                    
+    <select class="form-select min-w-92px w-auto bg-light border-0 js-select" name="">                                                                    
         <option value="0" selected disabled>{{translate('Select')}}</option>
         <option value="hour">{{translate('Hour')}}</option>
         <option value="day">{{translate('Days')}}</option>
@@ -947,7 +947,7 @@
     <div class="flex-grow-1">
         <input class="form-control w-100 border-0" placeholder="Ex: 4" min="1" type="number" value="" name="" required>                                                                                                                                                                                                              
     </div>
-    <select class="form-select min-w-92px w-auto bg-light border-0" name="">                                                                    
+    <select class="form-select min-w-92px w-auto bg-light border-0 js-select" name="">                                                                    
         <option value="0" selected disabled>{{translate('Select')}}</option>
         <option value="hour">{{translate('Hour')}}</option>
         <option value="day">{{translate('Days')}}</option>
@@ -957,7 +957,7 @@
     <div class="flex-grow-1">
         <input class="form-control w-100 border-0" placeholder="Ex: 4" min="1" type="number" value="" name="" required>                                                                                                                                                                                                              
     </div>
-    <select class="form-select min-w-92px w-auto bg-light border-0" name="">                                                                    
+    <select class="form-select min-w-92px w-auto bg-light border-0 js-select" name="">                                                                    
         <option value="0" selected disabled>{{translate('Select')}}</option>
         <option value="hour">{{translate('Hour')}}</option>
         <option value="day">{{translate('Days')}}</option>
@@ -967,7 +967,7 @@
     <div class="flex-grow-1">
         <input class="form-control w-100 border-0" placeholder="Ex: 4" min="1" type="number" value="" name="" required>                                                                                                                                                                                                              
     </div>
-    <select class="form-select min-w-92px w-auto bg-light border-0" name="">                                                                    
+    <select class="form-select min-w-92px w-auto bg-light border-0 js-select" name="">                                                                    
         <option value="0" selected disabled>{{translate('Select')}}</option>
         <option value="hour">{{translate('Hour')}}</option>
         <option value="day">{{translate('Days')}}</option>

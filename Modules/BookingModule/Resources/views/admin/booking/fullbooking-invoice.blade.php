@@ -218,6 +218,7 @@
                         @php($business_address = business_config('business_address','business_information'))
                         <div class="mt-2">{{$business_address->live_values}}</div>
                         <div>{{$business_phone->live_values}}</div>
+                        <div>Official call / WhatsApp: {{ config('leadmanagement.progress.official_phone', '+91-8899881555') }}</div>
                         <div>{{$business_email->live_values}}</div>
                     </td>
                 </tr>

@@ -96,7 +96,7 @@
                 </div>
                 <div class="mb-3">
                     <label class="form-label" for="db_greeting_buttons">{{ __('whatsapp_ai.greeting_buttons') }}</label>
-                    <select id="db_greeting_buttons" name="db_greeting_buttons" class="form-select wa-ai-msg-watch" data-wa-preview="greeting">
+                    <select id="db_greeting_buttons" name="db_greeting_buttons" class="form-select wa-ai-msg-watch js-select" data-wa-preview="greeting">
                         <option value="" @selected($vg === '' || $vg === null)>{{ __('whatsapp_ai.inherit_env') }}</option>
                         <option value="1" @selected((string) $vg === '1')>{{ __('whatsapp_ai.yes') }}</option>
                         <option value="0" @selected((string) $vg === '0')>{{ __('whatsapp_ai.no') }}</option>

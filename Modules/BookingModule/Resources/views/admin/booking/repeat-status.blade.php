@@ -1,4 +1,4 @@
-@extends('adminmodule::layouts.master')
+@extends((request()->boolean('in_modal') || request()->boolean('inModal')) ? 'bookingmodule::admin.booking.layout-modal' : 'adminmodule::layouts.master')
 
 @section('title', translate('Booking_Status'))
 
@@ -280,7 +280,7 @@
                             @can('booking_can_manage_status')
                                 <div class="mt-3">
                                     @if ($booking->booking_status != 'pending')
-                                        <select class="js-select without-search" id="booking_status">
+                                        <select class="js-select" id="booking_status">
                                             @if($booking['booking_status'] != 'canceled')
                                                 <option value="0" disabled
                                                     {{ $booking['booking_status'] == 'accepted' ? 'selected' : '' }}>
@@ -628,6 +628,7 @@
     </div>
 
     @include('providermanagement::admin.partials.provider-performance-feedback-modal')
+    @include('providermanagement::admin.partials.customer-performance-feedback-modal')
 
     <div class="modal fade" id="serviceUpdateModal--{{ $booking['id'] }}" tabindex="-1"
          aria-labelledby="serviceUpdateModalLabel" aria-hidden="true">
@@ -915,6 +916,7 @@
 
         const bookingContextId = @json($booking->id);
         const bookingCurrentProviderId = @json($booking->provider_id);
+        @include('bookingmodule::admin.booking.partials._customer-feedback-page-script')
 
         function openProviderPerformanceFeedbackModal(evaluatedProviderId, actionType = 'completed') {
             $('#providerPerformanceContextBookingId').val(bookingContextId);
@@ -1119,7 +1121,12 @@
                                 if (componentId === 'booking_status' && (updatedValue === 'completed' || updatedValue === 'canceled' || updatedValue === 'cancelled')) {
                                     if (bookingCurrentProviderId) {
                                         pendingPostFeedbackAction = 'reload';
+                                        window.bookingNeedCustomerAdminFb = !!window.bookingCustomerId;
                                         openProviderPerformanceFeedbackModal(bookingCurrentProviderId, updatedValue);
+                                        return;
+                                    }
+                                    if (window.bookingCustomerId && typeof window.openCustomerPerformanceFeedbackModal === 'function') {
+                                        window.openCustomerPerformanceFeedbackModal(window.bookingCustomerId, updatedValue);
                                         return;
                                     }
                                 }
@@ -1538,11 +1545,5 @@
             });
         });
     </script>
-    <script>
-        $(document).ready(function() {
-            $('.without-search').select2({
-                minimumResultsForSearch: Infinity
-            });
-        });
-    </script>
+
 @endpush

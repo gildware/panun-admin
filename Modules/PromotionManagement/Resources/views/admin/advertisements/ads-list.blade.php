@@ -1080,7 +1080,7 @@
                             @csrf
                             <div class="mb-30">
                                 <label for="priority" class="form-label">{{ translate('Priority') }}</label>
-                                <select class="form-select" name="priority" id="priority" aria-label="priority setup">
+                                <select class="form-select js-select" name="priority" id="priority" aria-label="priority setup">
                                     @for($i=1; $i<=\Modules\PromotionManagement\Entities\Advertisement::where('priority', '!=', null)->count()+1; $i++)
                                         <option value="{{$i}}">{{$i}}</option>
                                     @endfor

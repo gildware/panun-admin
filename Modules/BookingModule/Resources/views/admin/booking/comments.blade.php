@@ -1,4 +1,4 @@
-@extends('adminmodule::layouts.master')
+@extends((request()->boolean('in_modal') || request()->boolean('inModal')) ? 'bookingmodule::admin.booking.layout-modal' : 'adminmodule::layouts.master')
 
 @section('title', translate('Booking_Comments'))
 

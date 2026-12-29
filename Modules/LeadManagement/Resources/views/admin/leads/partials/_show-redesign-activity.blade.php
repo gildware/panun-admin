@@ -1,9 +1,17 @@
 <section class="activity-panel" id="lead-activity">
     @php
         $activityTab = request('activity');
-        if (! in_array($activityTab, ['comment', 'followup', 'change', 'call'], true)) {
+        if (! in_array($activityTab, ['comment', 'followup', 'change', 'call', 'proof'], true)) {
             $activityTab = 'comment';
         }
+        $C = \Modules\LeadManagement\Support\LeadProgressCatalog::class;
+        $proofs = ! empty($leadProgress['proofs'])
+            ? $leadProgress['proofs']
+            : \Modules\LeadManagement\Entities\LeadContactProof::query()->where('lead_id', $lead->id)->orderByDesc('id')->get();
+        $proofCount = $proofs->count();
+        $progressClosed = ! empty($leadProgress['progress']) && $leadProgress['progress']->step === $C::CLOSED;
+        $canEditProof = ! $lead->trashed() && ! $progressClosed && auth()->user()?->can('lead_update');
+        $howSources = collect($C::PROOF_CHANNELS)->except(['sim_call']);
     @endphp
     <div class="activity-toolbar">
         <div class="filter-pills" role="tablist" aria-label="{{ translate('Activity') }}">
@@ -18,6 +26,9 @@
             </button>
             <button type="button" class="filter-pill {{ $activityTab === 'call' ? 'is-active' : '' }}" data-activity-filter="call">
                 {{ translate('Call_Logs') }} <span class="count">{{ $activityCallCount }}</span>
+            </button>
+            <button type="button" class="filter-pill {{ $activityTab === 'proof' ? 'is-active' : '' }}" data-activity-filter="proof">
+                Other contact <span class="count">{{ $proofCount }}</span>
             </button>
         </div>
     </div>
@@ -651,6 +662,73 @@
             </div>
         @endif
         </div>
+    </div>
+
+    <div class="proof-view {{ $activityTab === 'proof' ? 'is-visible' : '' }}" id="lead-activity-proof">
+        <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
+            <p class="table-section-label mb-0">Other contact</p>
+        </div>
+        <p class="text-muted small mb-2">Add who we contacted, how, a note, and proof when it was not a recorded call.</p>
+        @if(!empty($whatsappChatUrl) && !empty($whatsappWindowClosed))
+            <a href="{{ $whatsappChatUrl }}" class="ld-btn ld-btn-outline mb-2" target="_blank" rel="noopener noreferrer">Re-open chat via Template</a>
+        @endif
+        @if($canEditProof)
+            <form class="lead-proof-form" id="lead-proof-form" action="{{ route('admin.lead.progress.proof.store', $lead->id) }}" enctype="multipart/form-data">
+                @csrf
+                <div class="row g-2">
+                    <div class="col-md-3">
+                        <label class="form-label small mb-1" for="lead-proof-who">Who</label>
+                        <input name="contacted_who" id="lead-proof-who" class="form-control form-control-sm" maxlength="150" required placeholder="Who we contacted">
+                    </div>
+                    <div class="col-md-3">
+                        <label class="form-label small mb-1" for="lead-proof-channel">How</label>
+                        <select name="channel" id="lead-proof-channel" class="form-select form-select-sm js-select">
+                            @foreach($howSources as $k => $v)<option value="{{ $k }}">{{ $v }}</option>@endforeach
+                        </select>
+                    </div>
+                    <div class="col-md-3">
+                        <label class="form-label small mb-1" for="lead-proof-note">Note</label>
+                        <input name="note" id="lead-proof-note" class="form-control form-control-sm" maxlength="500" placeholder="What happened?">
+                    </div>
+                    <div class="col-md-3">
+                        <label class="form-label small mb-1" for="lead-proof-file">Proof</label>
+                        <input type="file" name="file" id="lead-proof-file" class="form-control form-control-sm" required accept=".jpg,.jpeg,.png,.webp,.pdf,.txt,.mp3,.m4a,.wav,.ogg,.aac,.webm,.mp4">
+                    </div>
+                </div>
+                <div class="d-flex justify-content-end mt-2">
+                    <button type="submit" class="ld-btn ld-btn-primary">Save other contact</button>
+                </div>
+                <div class="small mt-2 d-none" id="lead-proof-notice" role="status"></div>
+            </form>
+        @endif
+        @if($proofs->isEmpty())
+            <p class="text-muted small mb-0 mt-2">No other contact yet.</p>
+        @else
+            <div class="table-responsive mt-3">
+                <table class="data-table mb-0">
+                    <thead>
+                        <tr>
+                            <th>Who</th>
+                            <th>How</th>
+                            <th>Note</th>
+                            <th>Proof</th>
+                            <th>Saved</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                    @foreach($proofs as $proof)
+                        <tr>
+                            <td>{{ $proof->whoLabel() }}</td>
+                            <td>{{ $C::label($C::PROOF_CHANNELS, $proof->channel) }}</td>
+                            <td>{{ $proof->note ?: '—' }}</td>
+                            <td><a href="{{ route('admin.lead.progress.proof.show', $proof->id) }}" target="_blank" rel="noopener">{{ $proof->original_name ?: 'Open file' }}</a></td>
+                            <td class="text-nowrap">{{ $proof->created_at?->format('d M Y, h:i A') ?? '—' }}</td>
+                        </tr>
+                    @endforeach
+                    </tbody>
+                </table>
+            </div>
+        @endif
     </div>
 
     {{-- Comments panel (shown via filter) --}}

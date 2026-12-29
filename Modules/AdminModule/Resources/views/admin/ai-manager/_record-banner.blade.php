@@ -2,6 +2,9 @@
     $aiBanner = $aiBanner ?? app(\Modules\AdminModule\Services\AiManager\AiManagerFindingService::class)->bannerForRequest();
     $aiBannerFindings = $aiBanner['findings'] ?? collect();
     $aiBannerCount = $aiBannerFindings->count();
+    $aiBannerDetails = $aiBannerCount > 0
+        ? app(\Modules\AdminModule\Services\AiManager\AiManagerIssuePresenter::class)->forFindings($aiBannerFindings)
+        : [];
     $aiRecordLabel = match ($aiBanner['entity_type'] ?? '') {
         'lead' => 'lead',
         'booking' => 'booking',
@@ -10,7 +13,7 @@
         default => 'record',
     };
 @endphp
-@if($aiBanner && $aiBannerCount > 0)
+@if($aiBanner && $aiBannerCount > 0 && ! request()->filled('ai_issue'))
     <div class="ai-record-banner" id="ai-manager-record-banner">
         <div class="ai-record-banner__head">
             <div class="ai-record-banner__brand">
@@ -26,7 +29,8 @@
             @foreach($aiBannerFindings as $finding)
                 @php
                     $findingService = app(\Modules\AdminModule\Services\AiManager\AiManagerFindingService::class);
-                    $fixUrl = $findingService->fixUrl($finding);
+                    $detail = $aiBannerDetails[$finding->id] ?? [];
+                    $fixUrl = $detail['open_url'] ?? $findingService->fixUrl($finding);
                     $focus = $findingService->focusKey($finding);
                     $canAct = auth()->user() && $findingService->canAct(auth()->user(), $finding);
                 @endphp
@@ -35,13 +39,20 @@
                         <span class="ai-record-banner__sev ai-record-banner__sev--{{ $finding->severity }}">{{ ucfirst($finding->severity) }}</span>
                         <div class="ai-record-banner__text">
                             <b>{{ $finding->title }}</b>
-                            <small>{{ $finding->problem }}</small>
+                            <small>{{ $detail['summary'] ?? $detail['what'] ?? $finding->problem }}</small>
+                            @if(!empty($detail['steps']))
+                                <ol class="ai-record-banner__steps">
+                                    @foreach($detail['steps'] as $step)
+                                        <li>{{ $step }}</li>
+                                    @endforeach
+                                </ol>
+                            @endif
                         </div>
                     </div>
                     <div class="ai-record-banner__actions">
                         <a href="{{ $fixUrl }}" class="ai-banner-btn ai-banner-btn--fix ai-fix-link" data-ai-fix="{{ $focus }}">
                             <span class="material-icons">build</span>
-                            <span>Fix</span>
+                            <span>{{ $detail['open_label'] ?? 'Fix' }}</span>
                         </a>
                         @if($canAct)
                             <form method="POST" action="{{ route('admin.ai-manager.findings.snooze', $finding) }}" class="ai-inline-form">

@@ -39,6 +39,7 @@
     <link rel="stylesheet" href="{{ asset('assets/admin-module') }}/css/dev.css?v={{ $adminAssetVersion }}"/>
     <link rel="stylesheet" href="{{ asset('assets/admin-module/css/admin-ai-manager.css') }}?v={{ @filemtime(public_path('assets/admin-module/css/admin-ai-manager.css')) ?: time() }}"/>
     <link rel="stylesheet" href="{{ asset('assets/admin-module/css/ai-improvise.css') }}?v={{ @filemtime(public_path('assets/admin-module/css/ai-improvise.css')) ?: time() }}"/>
+    @include('adminmodule::layouts.partials._admin-ui-controls-assets')
     <link rel="stylesheet" href="{{ asset('assets/common') }}/css/common.css"/>
     <link rel="stylesheet" href="{{ asset('assets/common') }}/plugins/cropperjs/cropper.min.css"/>
     <link rel="stylesheet" href="{{ asset('assets/common') }}/css/image-crop-upload.css?v={{ @filemtime(public_path('assets/common/css/image-crop-upload.css')) ?: time() }}"/>
@@ -79,12 +80,15 @@
 <div class="preloader"></div>
 
 <main class="main-area wa-si-fs-main">
+    @include('adminmodule::admin.ai-manager._fix-guide')
     @yield('content')
 
     @include('adminmodule::layouts.partials._status-modal')
 
     @include('adminmodule::layouts.partials._notification-detail-modal')
 </main>
+
+@include('adminmodule::layouts.partials._admin-ui-dialog')
 
 <script src="{{ asset('assets/admin-module') }}/js/jquery-3.6.0.min.js"></script>
 <script src="{{ asset('assets/admin-module') }}/js/bootstrap.bundle.min.js"></script>
@@ -93,6 +97,7 @@
 <script src="{{ asset('assets/admin-module') }}/plugins/perfect-scrollbar/perfect-scrollbar.min.js"></script>
 <script src="{{ asset('assets/admin-module') }}/js/main.js"></script>
 <script src="{{ asset('assets/admin-module') }}/js/custom.js?v={{ $adminAssetVersion }}"></script>
+@include('adminmodule::layouts.partials._admin-ui-controls-scripts')
 <script src="{{ asset('assets/admin-module') }}/js/admin-image-fallback.js?v={{ $adminAssetVersion }}"></script>
 <script src="{{ asset('assets/admin-module') }}/js/helper.js"></script>
 <script src="{{ asset('assets/common') }}/js/common.js"></script>
@@ -123,7 +128,11 @@
 <script>
     "use strict";
     $(document).ready(function () {
-        $('.js-select').select2();
+        if (typeof window.initAdminPageSelect2 === 'function') {
+            window.initAdminPageSelect2(document, { includeRemaining: true });
+        } else {
+            $('.js-select').select2({ width: '100%', minimumResultsForSearch: 0 });
+        }
     });
 
     @if ($errors->any())
@@ -188,8 +197,13 @@
         if (!data) {
             return;
         }
-        if (window.aiAssistSetCount && typeof data.ai_manager_open_count !== 'undefined') {
-            window.aiAssistSetCount(data.ai_manager_open_count);
+        if (typeof data.ai_manager_open_count !== 'undefined') {
+            if (window.aiAssistSetCount) {
+                window.aiAssistSetCount(data.ai_manager_open_count);
+            }
+            if (window.pkUpdateMyIssuesBadge) {
+                window.pkUpdateMyIssuesBadge(data.ai_manager_open_count);
+            }
         }
         var msgEl = document.getElementById("message_count");
         if (msgEl) {

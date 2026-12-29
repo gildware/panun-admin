@@ -13,8 +13,10 @@ use Modules\PaymentModule\Http\Controllers\StripePaymentController;
 use Modules\PaymentModule\Http\Controllers\SubscriptionPaymentController;
 use Modules\PaymentModule\Http\Controllers\Web\Admin\BonusController;
 use Modules\PaymentModule\Http\Controllers\SslCommerzPaymentController;
+use Modules\PaymentModule\Http\Controllers\PaymentLinkPayController;
 use Modules\PaymentModule\Http\Controllers\Web\Admin\PaymentConfigController;
 use Modules\PaymentModule\Http\Controllers\Web\Admin\OfflinePaymentController;
+use Modules\PaymentModule\Http\Controllers\Web\Admin\PaymentLinkController;
 
 
 $isPublished = 0;
@@ -93,6 +95,11 @@ if (!$isPublished) {
 Route::get('payment-success', [PaymentController::class, 'success'])->name('payment-success');
 Route::get('payment-fail', [PaymentController::class, 'fail'])->name('payment-fail');
 
+Route::get('pay/{token}', [PaymentLinkPayController::class, 'show'])->name('payment-link.pay');
+Route::get('pay/{token}/done', [PaymentLinkPayController::class, 'done'])->name('payment-link.done');
+Route::post('pay/{token}/create-order', [PaymentLinkPayController::class, 'createOrder'])->name('payment-link.create-order');
+Route::get('pay/{token}/verify', [PaymentLinkPayController::class, 'verify'])->name('payment-link.verify');
+
 /** Admin */
 Route::group(['prefix' => 'admin', 'as' => 'admin.', 'namespace' => 'Web\Admin', 'middleware' => ['admin']], function () {
     Route::group(['prefix' => 'configuration', 'as' => 'configuration.'], function () {
@@ -119,5 +126,25 @@ Route::group(['prefix' => 'admin', 'as' => 'admin.', 'namespace' => 'Web\Admin',
         Route::delete('delete/{id}', [BonusController::class, 'destroy'])->name('delete');
         Route::any('status-update/{id}', [BonusController::class, 'statusUpdate'])->name('status-update');
         Route::any('download', [BonusController::class, 'download'])->name('download');
+    });
+
+    Route::get('payments', [PaymentLinkController::class, 'index'])->name('payments.index');
+    Route::post('payments/refund', [PaymentLinkController::class, 'refund'])->name('payments.refund');
+
+    Route::group(['prefix' => 'payment-links', 'as' => 'payment-links.'], function () {
+        Route::get('/', function () {
+            return redirect()->route('admin.payments.index', array_merge(request()->query(), [
+                'tab' => request('tab', 'generate'),
+            ]));
+        })->name('index');
+        Route::post('/', [PaymentLinkController::class, 'store'])->name('store');
+        Route::get('search-customers', [PaymentLinkController::class, 'searchCustomers'])->name('search-customers');
+        Route::get('search-providers', [PaymentLinkController::class, 'searchProviders'])->name('search-providers');
+        Route::get('search-bookings', [PaymentLinkController::class, 'searchBookings'])->name('search-bookings');
+        Route::get('search-leads', [PaymentLinkController::class, 'searchLeads'])->name('search-leads');
+        Route::get('lookup', [PaymentLinkController::class, 'lookup'])->name('lookup');
+        Route::get('{id}', [PaymentLinkController::class, 'show'])->name('show');
+        Route::post('{id}/cancel', [PaymentLinkController::class, 'cancel'])->name('cancel');
+        Route::post('{id}/whatsapp', [PaymentLinkController::class, 'sendWhatsApp'])->name('whatsapp');
     });
 });

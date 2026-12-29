@@ -107,7 +107,7 @@
     </div>
     <div class="col-md-6 outbound-enquiry-lead-link-wrap d-none">
         <label class="form-label">{{ translate('Link_Lead') }} *</label>
-        <select class="form-control outbound-enquiry-lead-select"
+        <select class="form-control outbound-enquiry-lead-select js-select"
                 name="related_lead_id"
                 id="{{ $formPrefix }}-related-lead-id"
                 data-selected="{{ $defaultRelatedLeadId }}"
@@ -122,7 +122,7 @@
     </div>
     <div class="col-md-6 outbound-enquiry-booking-link-wrap d-none">
         <label class="form-label">{{ translate('Booking_ID') }} *</label>
-        <select class="form-control outbound-enquiry-booking-select"
+        <select class="form-control outbound-enquiry-booking-select js-select"
                 name="booking_id"
                 id="{{ $formPrefix }}-booking-id"
                 data-selected="{{ $defaultBookingId }}"

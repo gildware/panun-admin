@@ -210,7 +210,7 @@
                                             $maxBookingAmountSl = business_config('max_booking_amount', 'booking_setup')->live_values ?? 0;
                                             $__slStatusCashBlock = $booking['payment_method'] == 'cash_after_service' && $booking->is_verified == '2' && $booking->total_booking_amount >= $maxBookingAmountSl;
                                         @endphp
-                                        <select class="js-select without-search" id="booking_status" data-current="{{ $booking->booking_status }}" data-can-complete="{{ booking_can_be_completed($booking) ? '1' : '0' }}">
+                                        <select class="js-select" id="booking_status" data-current="{{ $booking->booking_status }}" data-can-complete="{{ booking_can_be_completed($booking) ? '1' : '0' }}">
                                             <option value="0" disabled selected>{{ translate('Booking_Status') }}: {{ ucwords(str_replace('_', ' ', $booking->booking_status)) }}</option>
                                             @foreach ($__slStatusNext as $__selSt)
                                                 @php
@@ -447,6 +447,7 @@
     </div>
 
     @include('providermanagement::admin.partials.provider-performance-feedback-modal')
+    @include('providermanagement::admin.partials.customer-performance-feedback-modal')
     @if(!is_null($booking->nextService))
         <div class="modal fade" id="serviceUpdateModal--{{ $booking['id'] }}" tabindex="-1"
              aria-labelledby="serviceUpdateModalLabel" aria-hidden="true">
@@ -588,6 +589,7 @@
 
         const bookingContextId = @json($booking->id);
         const bookingCurrentProviderId = @json($booking->provider_id);
+        @include('bookingmodule::admin.booking.partials._customer-feedback-page-script')
 
         function openProviderPerformanceFeedbackModal(evaluatedProviderId, actionType = 'completed') {
             $('#providerPerformanceContextBookingId').val(bookingContextId);
@@ -824,7 +826,12 @@
                                 if (componentId === 'booking_status' && (updatedValue === 'completed' || updatedValue === 'canceled' || updatedValue === 'cancelled')) {
                                     if (bookingCurrentProviderId) {
                                         pendingPostFeedbackAction = 'reload';
+                                        window.bookingNeedCustomerAdminFb = !!window.bookingCustomerId;
                                         openProviderPerformanceFeedbackModal(bookingCurrentProviderId, updatedValue);
+                                        return;
+                                    }
+                                    if (window.bookingCustomerId && typeof window.openCustomerPerformanceFeedbackModal === 'function') {
+                                        window.openCustomerPerformanceFeedbackModal(window.bookingCustomerId, updatedValue);
                                         return;
                                     }
                                 }
@@ -1285,12 +1292,6 @@
             });
         });
     </script>
-    <script>
-        $(document).ready(function() {
-            $('.without-search').select2({
-                minimumResultsForSearch: Infinity
-            });
-        });
-    </script>
+
     @include('bookingmodule::admin.booking.partials._repeat-visit-status-script')
 @endpush

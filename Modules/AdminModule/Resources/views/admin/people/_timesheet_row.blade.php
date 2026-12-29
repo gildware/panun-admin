@@ -65,7 +65,7 @@
                 @if($locked && ($hoursOpen ?? false))
                     <input type="hidden" name="rows[{{ $index }}][ticket_id]" value="{{ $ticketId }}">
                 @endif
-                <select class="ts-task-select" name="rows[{{ $index }}][ticket_id]" data-task data-placeholder="{{ $placeholder }}" @disabled($locked)>
+                <select class="ts-task-select js-select" name="rows[{{ $index }}][ticket_id]" data-task data-placeholder="{{ $placeholder }}" @disabled($locked)>
                     @unless($kind === 'overtime')
                         <option value="">{{ $placeholder }}</option>
                     @endunless

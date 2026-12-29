@@ -17,6 +17,8 @@
     <link rel="stylesheet" href="{{asset('assets/installation/assets/css/style.css')}}">
     <link rel="stylesheet" href="{{asset('assets/installation/assets/css/custom.css')}}">
     <link rel="stylesheet" href="{{asset('assets/admin-module/css/toastr.css')}}">
+    <link rel="stylesheet" href="{{asset('assets/admin-module/plugins/select2/select2.min.css')}}"/>
+    @include('adminmodule::layouts.partials._admin-ui-controls-assets')
 
 
     <style>
@@ -59,7 +61,15 @@
 
 <script src="{{asset('assets/installation/assets/js/bootstrap.bundle.min.js')}}"></script>
 <script src="{{asset('assets/admin-module/js/jquery-3.6.0.min.js')}}"></script>
+<script src="{{asset('assets/admin-module/plugins/select2/select2.min.js')}}"></script>
 <script src="{{asset('assets/installation/assets/js/script.js')}}"></script>
+@include('adminmodule::layouts.partials._admin-ui-dialog')
+@include('adminmodule::layouts.partials._admin-ui-controls-scripts')
+<script>
+    $(function () {
+        $('.js-select').select2({ width: '100%', minimumResultsForSearch: 0 });
+    });
+</script>
 <script src="{{asset('assets/admin-module/js/toastr.js')}}"></script>
 
 {!! Toastr::message() !!}

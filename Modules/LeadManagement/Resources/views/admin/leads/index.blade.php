@@ -586,7 +586,7 @@
                                     <div class="d-flex flex-column gap-3">
                                         <div>
                                             <label class="form-label">{{ translate('Source') }}</label>
-                                            <select name="source_id[]" class="form-select js-select-multi" multiple>
+                                            <select name="source_id[]" class="form-select js-select-multi js-select" multiple>
                                                 @foreach($filterSources as $source)
                                                     <option value="{{ $source->id }}" {{ in_array((string)$source->id, array_map('strval', $sourceIds)) ? 'selected' : '' }}>{{ $source->name }}</option>
                                                 @endforeach
@@ -594,7 +594,7 @@
                                         </div>
                                         <div>
                                             <label class="form-label">{{ translate('Ad_Source') }}</label>
-                                            <select name="ad_source_id[]" class="form-select js-select-multi" multiple>
+                                            <select name="ad_source_id[]" class="form-select js-select-multi js-select" multiple>
                                                 @foreach($filterAdSources as $adSource)
                                                     <option value="{{ $adSource->id }}" {{ in_array((string)$adSource->id, array_map('strval', $adSourceIds)) ? 'selected' : '' }}>{{ $adSource->name }}</option>
                                                 @endforeach
@@ -602,7 +602,7 @@
                                         </div>
                                         <div>
                                             <label class="form-label">{{ translate('Handled_By') }}</label>
-                                            <select name="handled_by[]" class="form-select js-select-multi" multiple>
+                                            <select name="handled_by[]" class="form-select js-select-multi js-select" multiple>
                                                 <option value="{{ \Modules\LeadManagement\Entities\Lead::FILTER_UNASSIGNED_VALUE }}" {{ $filterUnassignedSelected ? 'selected' : '' }}>{{ translate('AI_handled_or_Unassigned') }}</option>
                                                 @foreach($filterEmployees as $employee)
                                                     @php $fullName = trim(($employee->first_name ?? '') . ' ' . ($employee->last_name ?? '')); $label = $fullName ?: $employee->email; @endphp
@@ -612,7 +612,7 @@
                                         </div>
                                         <div>
                                             <label class="form-label">{{ translate('Lead_Status') }}</label>
-                                            <select name="lead_status" class="form-select">
+                                            <select name="lead_status" class="form-select js-select">
                                                 <option value="all" {{ $leadStatusFilter === 'all' ? 'selected' : '' }}>{{ translate('All') }}</option>
                                                 <option value="open" {{ $leadStatusFilter === 'open' ? 'selected' : '' }}>{{ translate('Open') }}</option>
                                                 <option value="closed" {{ $leadStatusFilter === 'closed' ? 'selected' : '' }}>{{ translate('Closed') }}</option>
@@ -645,7 +645,7 @@
                                     <div class="d-flex flex-column gap-3">
                                         <div>
                                             <label class="form-label">{{ translate('Lead_Temperature') }}</label>
-                                            <select name="lead_temperature[]" class="form-select js-select-multi" multiple>
+                                            <select name="lead_temperature[]" class="form-select js-select-multi js-select" multiple>
                                                 @foreach(\Modules\LeadManagement\Entities\Lead::leadTemperatures() as $value => $label)
                                                     <option value="{{ $value }}" {{ in_array($value, $leadTemperatures ?? [], true) ? 'selected' : '' }}>{{ translate($label) }}</option>
                                                 @endforeach
@@ -653,7 +653,7 @@
                                         </div>
                                         <div>
                                             <label class="form-label">{{ translate('Status') }}</label>
-                                            <select name="status_ids[]" class="form-select js-select-multi" multiple>
+                                            <select name="status_ids[]" class="form-select js-select-multi js-select" multiple>
                                                 @foreach($filterProviderStatuses as $status)
                                                     <option value="{{ $status->id }}" {{ in_array((string)$status->id, array_map('strval', $filterStatusIds)) ? 'selected' : '' }}>{{ $status->name }}</option>
                                                 @endforeach
@@ -661,7 +661,7 @@
                                         </div>
                                         <div>
                                             <label class="form-label">{{ translate('District') }}</label>
-                                            <select name="district_ids[]" class="form-select js-select-multi" multiple>
+                                            <select name="district_ids[]" class="form-select js-select-multi js-select" multiple>
                                                 @foreach($filterDistricts as $district)
                                                     <option value="{{ $district->id }}" {{ in_array((string)$district->id, array_map('strval', $filterDistrictIds)) ? 'selected' : '' }}>{{ $district->name }}</option>
                                                 @endforeach
@@ -669,7 +669,7 @@
                                         </div>
                                         <div>
                                             <label class="form-label">{{ translate('Zone') }}</label>
-                                            <select name="zone_ids[]" class="form-select js-select-multi" multiple>
+                                            <select name="zone_ids[]" class="form-select js-select-multi js-select" multiple>
                                                 @foreach($filterZones as $zone)
                                                     <option value="{{ $zone->id }}" {{ in_array((string)$zone->id, array_map('strval', $filterZoneIds)) ? 'selected' : '' }}>{{ $zone->name }}</option>
                                                 @endforeach
@@ -677,7 +677,7 @@
                                         </div>
                                         <div>
                                             <label class="form-label">{{ translate('Service_Category') }}</label>
-                                            <select name="category_ids[]" class="form-select js-select-multi" multiple>
+                                            <select name="category_ids[]" class="form-select js-select-multi js-select" multiple>
                                                 @foreach($filterCategories as $cat)
                                                     <option value="{{ $cat->id }}" {{ in_array((string)$cat->id, array_map('strval', $filterCategoryIds)) ? 'selected' : '' }}>{{ $cat->name }}</option>
                                                 @endforeach
@@ -693,7 +693,7 @@
                                     <div class="d-flex flex-column gap-3">
                                         <div>
                                             <label class="form-label">{{ translate('Lead_Temperature') }}</label>
-                                            <select name="lead_temperature[]" class="form-select js-select-multi" multiple>
+                                            <select name="lead_temperature[]" class="form-select js-select-multi js-select" multiple>
                                                 @foreach(\Modules\LeadManagement\Entities\Lead::leadTemperatures() as $value => $label)
                                                     <option value="{{ $value }}" {{ in_array($value, $leadTemperatures ?? [], true) ? 'selected' : '' }}>{{ translate($label) }}</option>
                                                 @endforeach
@@ -701,7 +701,7 @@
                                         </div>
                                         <div>
                                             <label class="form-label">{{ translate('Status') }}</label>
-                                            <select name="customer_status_ids[]" class="form-select js-select-multi" multiple>
+                                            <select name="customer_status_ids[]" class="form-select js-select-multi js-select" multiple>
                                                 @foreach($filterCustomerStatuses as $status)
                                                     <option value="{{ $status->id }}" {{ in_array((string)$status->id, array_map('strval', $filterCustomerStatusIds)) ? 'selected' : '' }}>{{ $status->name }}</option>
                                                 @endforeach
@@ -709,7 +709,7 @@
                                         </div>
                                         <div>
                                             <label class="form-label">{{ translate('Zone') }}</label>
-                                            <select name="customer_zone_ids[]" class="form-select js-select-multi" multiple>
+                                            <select name="customer_zone_ids[]" class="form-select js-select-multi js-select" multiple>
                                                 @foreach($filterZones as $zone)
                                                     <option value="{{ $zone->id }}" {{ in_array((string)$zone->id, array_map('strval', $filterCustomerZoneIds)) ? 'selected' : '' }}>{{ $zone->name }}</option>
                                                 @endforeach
@@ -717,7 +717,7 @@
                                         </div>
                                         <div>
                                             <label class="form-label">{{ translate('Category') }}</label>
-                                            <select name="customer_category_ids[]" class="form-select js-select-multi" multiple>
+                                            <select name="customer_category_ids[]" class="form-select js-select-multi js-select" multiple>
                                                 @foreach($filterCategories as $cat)
                                                     <option value="{{ $cat->id }}" {{ in_array((string)$cat->id, array_map('strval', $filterCustomerCategoryIds)) ? 'selected' : '' }}>{{ $cat->name }}</option>
                                                 @endforeach
@@ -725,7 +725,7 @@
                                         </div>
                                         <div>
                                             <label class="form-label">{{ translate('Sub_Category') }}</label>
-                                            <select name="customer_sub_category_ids[]" class="form-select js-select-multi" multiple>
+                                            <select name="customer_sub_category_ids[]" class="form-select js-select-multi js-select" multiple>
                                                 @foreach($filterSubCategories as $subCat)
                                                     <option value="{{ $subCat->id }}" {{ in_array((string)$subCat->id, array_map('strval', $filterCustomerSubCategoryIds)) ? 'selected' : '' }}>{{ $subCat->name }}</option>
                                                 @endforeach
@@ -741,7 +741,7 @@
                                         </div>
                                         <div>
                                             <label class="form-label">{{ translate('Booking_ID') }}</label>
-                                            <select name="customer_has_booking" class="form-select">
+                                            <select name="customer_has_booking" class="form-select js-select">
                                                 <option value="all" {{ ($customerHasBooking ?? 'all') === 'all' ? 'selected' : '' }}>{{ translate('All') }}</option>
                                                 <option value="yes" {{ ($customerHasBooking ?? 'all') === 'yes' ? 'selected' : '' }}>{{ translate('Customer_lead_has_booking') }}</option>
                                                 <option value="no" {{ ($customerHasBooking ?? 'all') === 'no' ? 'selected' : '' }}>{{ translate('Customer_lead_without_booking') }}</option>
@@ -757,7 +757,7 @@
                                     <div class="d-flex flex-column gap-3">
                                         <div>
                                             <label class="form-label">{{ translate('Outbound_Enquiries') }}</label>
-                                            <select name="outbound_enquiry_filter" id="outbound-enquiry-filter" class="form-select">
+                                            <select name="outbound_enquiry_filter" id="outbound-enquiry-filter" class="form-select js-select">
                                                 <option value="all" {{ $outboundEnquiryFilter === 'all' ? 'selected' : '' }}>{{ translate('All') }}</option>
                                                 <option value="none" {{ $outboundEnquiryFilter === 'none' ? 'selected' : '' }}>{{ translate('No_enquiries') }}</option>
                                                 <option value="exact" {{ $outboundEnquiryFilter === 'exact' ? 'selected' : '' }}>{{ translate('Exact_number') }}</option>
@@ -825,7 +825,7 @@
                     <!-- Lead Create Modal -->
                     @include('leadmanagement::admin.leads.partials._create-compact-styles')
                     <div class="modal fade lead-create-modal" id="leadCreateModal" tabindex="-1" aria-labelledby="leadCreateModalLabel" aria-hidden="true">
-                        <div class="modal-dialog modal-lg modal-dialog-centered">
+                        <div class="modal-dialog modal-xl modal-dialog-centered modal-dialog-scrollable">
                             <div class="modal-content">
                                 <div class="modal-header">
                                     <h5 class="modal-title" id="leadCreateModalLabel">{{ translate('Add_New_Lead') }}</h5>
@@ -912,6 +912,15 @@
                                                     <div class="text-muted small mt-1">{{ translate('Auto_scheduled_next_day_at_10_am') }}</div>
                                                 </div>
 
+                                            <div class="col-12 mb-30" id="lead-modal-create-general-remarks-wrap">
+                                                <label class="form-label">{{ translate('Remarks') }}</label>
+                                                <textarea class="form-control" name="remarks" id="lead-modal-create-remarks" rows="2" placeholder="What the customer needs, where, and when"></textarea>
+                                            </div>
+
+                                            <div class="col-12">
+                                                @include('leadmanagement::admin.leads.partials._create-customer-details')
+                                            </div>
+
                                             <div class="col-12 lcc-stack">
                                                 <div class="lcc-reasons d-none" id="lead-modal-create-invalid-fields">
                                                     @include('leadmanagement::admin.leads.partials._future-customer-reason-fields', [
@@ -954,11 +963,6 @@
                                                         <label class="form-label">{{ translate('Remarks') }}</label>
                                                         <textarea name="future_customer_remarks" class="form-control" rows="2" placeholder="{{ translate('Remarks') }}"></textarea>
                                                     </div>
-                                                </div>
-
-                                                <div class="mb-30" id="lead-modal-create-general-remarks-wrap">
-                                                    <label class="form-label">{{ translate('Remarks') }}</label>
-                                                    <textarea class="form-control" name="remarks" id="lead-modal-create-remarks" rows="2" placeholder="{{ translate('Remarks') }}"></textarea>
                                                 </div>
 
                                                 <div class="mb-30 d-none" data-lead-open-duplicates-alert></div>
@@ -1511,4 +1515,6 @@
         })(jQuery);
     </script>
     @include('leadmanagement::admin.leads.partials._lead_open_phone_check_script')
+    @include('zonemanagement::admin.partials._zone-select2-assets')
+    @include('leadmanagement::admin.leads.partials._create-customer-details-script')
 @endpush

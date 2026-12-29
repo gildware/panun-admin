@@ -1,0 +1,911 @@
+@extends('adminmodule::layouts.new-master')
+
+@section('title', translate('Razorpay_payment'))
+
+@php
+    $tab = ($tab ?? 'generate') === 'status' ? 'status' : 'generate';
+    $openGenerateModal = (bool) ($openGenerateModal ?? false);
+    $startPurpose = old('purpose', $prefill['purpose'] ?? 'booking');
+    if (! in_array($startPurpose, ['booking', 'lead_confirmation', 'provider_collect'], true)) {
+        $startPurpose = 'booking';
+    }
+@endphp
+
+@section('content')
+    <div class="main-content">
+        <div class="container-fluid pl-page">
+            @php
+                $balanceAmount = is_array($razorpayBalance ?? null) ? ($razorpayBalance['amount'] ?? null) : null;
+            @endphp
+            <div class="pl-head">
+                <div class="pl-head-copy">
+                    <h2 class="page-title mb-0">{{ translate('Razorpay_payment') }}</h2>
+                </div>
+                @if($tab === 'generate')
+                    <div class="pl-head-actions">
+                        <button type="button" class="btn btn--primary pl-generate-btn" data-bs-toggle="modal" data-bs-target="#generatePaymentLinkModal">
+                            <span class="material-icons">add</span>
+                            {{ translate('Generate_payment_link') }}
+                        </button>
+                    </div>
+                @endif
+            </div>
+
+            <div class="pl-tabs" role="tablist">
+                <a href="{{ route('admin.payments.index', ['tab' => 'generate']) }}" class="pl-tab {{ $tab === 'generate' ? 'is-active' : '' }}" role="tab" aria-selected="{{ $tab === 'generate' ? 'true' : 'false' }}">{{ translate('Generate_payment_link') }}</a>
+                <a href="{{ route('admin.payments.index', ['tab' => 'status']) }}" class="pl-tab {{ $tab === 'status' ? 'is-active' : '' }}" role="tab" aria-selected="{{ $tab === 'status' ? 'true' : 'false' }}">{{ translate('Payments') }}</a>
+            </div>
+
+            <p class="pl-sub pl-tab-hint">{{ $tab === 'status' ? translate('Payment_status_hint') : translate('Payment_Links_hint') }}</p>
+
+            <div class="pl-widgets pl-widgets--tab">
+                @if($tab === 'status')
+                    @php
+                        $statusQuery = [
+                            'tab' => 'status',
+                            'search' => $search ?: null,
+                            'source' => ($source ?? 'all') !== 'all' ? $source : null,
+                            'method' => ($method ?? 'all') !== 'all' ? $method : null,
+                            'period' => ($period ?? 'all') !== 'all' ? $period : null,
+                            'date_from' => $dateFrom ?: null,
+                            'date_to' => $dateTo ?: null,
+                        ];
+                    @endphp
+                    <a href="{{ route('admin.payments.index', array_filter($statusQuery + ['pay_status' => 'received'])) }}" class="pl-widget pl-widget--received {{ ($payStatus ?? 'received') === 'received' ? 'is-active' : '' }}">
+                        <span>{{ translate('Received') }}</span>
+                        <b>{{ $razorpaySummary['received'] ?? 0 }}</b>
+                        <small>{{ translate('Captured_payments') }}</small>
+                    </a>
+                    <a href="{{ route('admin.payments.index', array_filter($statusQuery + ['pay_status' => 'failed'])) }}" class="pl-widget pl-widget--failed {{ ($payStatus ?? '') === 'failed' ? 'is-active' : '' }}">
+                        <span>{{ translate('Failed') }}</span>
+                        <b>{{ $razorpaySummary['failed'] ?? 0 }}</b>
+                        <small>{{ translate('Did_not_complete') }}</small>
+                    </a>
+                    <a href="{{ route('admin.payments.index', array_filter($statusQuery + ['pay_status' => 'refunded'])) }}" class="pl-widget pl-widget--refunded {{ ($payStatus ?? '') === 'refunded' ? 'is-active' : '' }}">
+                        <span>{{ translate('Refunded') }}</span>
+                        <b>{{ $razorpaySummary['refunded'] ?? 0 }}</b>
+                        <small>{{ with_currency_symbol($razorpaySummary['refunded_amount'] ?? 0) }} {{ translate('Returned_to_customer') }}</small>
+                    </a>
+                    <div class="pl-widget pl-widget--amount">
+                        <span>{{ translate('Amount_received') }}</span>
+                        <b>{{ with_currency_symbol($razorpaySummary['received_amount'] ?? 0) }}</b>
+                        <small>{{ translate('After_refunds') }}</small>
+                    </div>
+                    <div class="pl-widget pl-widget--balance">
+                        <span>{{ translate('Current_balance') }}</span>
+                        <b>{{ $balanceAmount !== null ? with_currency_symbol($balanceAmount) : '—' }}</b>
+                        <small>{{ translate('Razorpay_account') }}</small>
+                    </div>
+                @else
+                    @php
+                        $linkQuery = [
+                            'tab' => 'generate',
+                            'search' => $search ?: null,
+                            'purpose' => ($purpose ?? 'all') !== 'all' ? $purpose : null,
+                        ];
+                    @endphp
+                    <a href="{{ route('admin.payments.index', array_filter($linkQuery + ['status' => 'all'])) }}" class="pl-widget pl-widget--total {{ ($status ?? 'all') === 'all' ? 'is-active' : '' }}">
+                        <span>{{ translate('Total_links') }}</span>
+                        <b>{{ $summary['total'] ?? 0 }}</b>
+                        <small>{{ ($summary['pending'] ?? 0) }} {{ translate('Pending') }} · {{ ($summary['paid'] ?? 0) }} {{ translate('Paid') }}</small>
+                    </a>
+                    <a href="{{ route('admin.payments.index', array_filter($linkQuery + ['status' => 'pending'])) }}" class="pl-widget pl-widget--pending {{ ($status ?? '') === 'pending' ? 'is-active' : '' }}">
+                        <span>{{ translate('Pending') }}</span>
+                        <b>{{ $summary['pending'] ?? 0 }}</b>
+                        <small>{{ with_currency_symbol($summary['pending_amount'] ?? 0) }} {{ translate('Waiting_to_collect') }}</small>
+                    </a>
+                    <a href="{{ route('admin.payments.index', array_filter($linkQuery + ['status' => 'paid'])) }}" class="pl-widget pl-widget--paid {{ ($status ?? '') === 'paid' ? 'is-active' : '' }}">
+                        <span>{{ translate('Paid') }}</span>
+                        <b>{{ $summary['paid'] ?? 0 }}</b>
+                        <small>{{ with_currency_symbol($summary['paid_amount'] ?? 0) }} {{ translate('From_paid_links') }}</small>
+                    </a>
+                    <a href="{{ route('admin.payments.index', array_filter($linkQuery + ['status' => 'cancelled'])) }}" class="pl-widget pl-widget--cancelled {{ ($status ?? '') === 'cancelled' ? 'is-active' : '' }}">
+                        <span>{{ translate('Cancelled') }}</span>
+                        <b>{{ $summary['cancelled'] ?? 0 }}</b>
+                        <small>{{ translate('Closed_unpaid') }}</small>
+                    </a>
+                    <div class="pl-widget pl-widget--amount">
+                        <span>{{ translate('Amount_received') }}</span>
+                        <b>{{ with_currency_symbol($summary['paid_amount'] ?? 0) }}</b>
+                        <small>{{ translate('From_paid_links') }}</small>
+                    </div>
+                @endif
+            </div>
+
+            @if(session('success'))
+                <div class="alert alert-success py-2">{{ session('success') }}</div>
+            @endif
+            @if($errors->any())
+                <div class="alert alert-danger py-2">{{ $errors->first() }}</div>
+            @endif
+            @if(session('error'))
+                <div class="alert alert-danger py-2">{{ session('error') }}</div>
+            @endif
+            @if($tab === 'status' && !empty($razorpayFetchError))
+                <div class="alert alert-warning py-2">{{ translate('Razorpay_status_local_fallback') }}</div>
+            @endif
+
+            @if($tab === 'status')
+                @include('paymentmodule::admin.payment-links._status')
+            @else
+            <div class="card pl-card pl-filter-card mb-2">
+                <div class="card-body">
+                    <form method="GET" action="{{ route('admin.payments.index') }}" class="pl-filters pl-auto-filters" id="pl-generate-filters">
+                        <input type="hidden" name="tab" value="generate">
+                        <div class="pl-filter-field pl-filter-field--search">
+                            <label>{{ translate('Search') }}</label>
+                            <div class="pl-search-wrap">
+                                <span class="material-icons">search</span>
+                                <input type="search" name="search" class="form-control" value="{{ $search }}" placeholder="{{ translate('Search_payment_links') }}" autocomplete="off">
+                            </div>
+                        </div>
+                        <div class="pl-filter-field">
+                            <label>{{ translate('Purpose') }}</label>
+                            <select name="purpose" class="form-select js-select">
+                                <option value="all" @selected(($purpose ?? 'all') === 'all')>{{ translate('All') }}</option>
+                                <option value="booking" @selected(($purpose ?? '') === 'booking')>{{ translate('Booking_payment') }}</option>
+                                <option value="lead_confirmation" @selected(($purpose ?? '') === 'lead_confirmation')>{{ translate('Lead_confirmation') }}</option>
+                                <option value="provider_collect" @selected(($purpose ?? '') === 'provider_collect')>{{ translate('Provider_collection') }}</option>
+                            </select>
+                        </div>
+                        <div class="pl-filter-field">
+                            <label>{{ translate('Status') }}</label>
+                            <select name="status" class="form-select js-select">
+                                <option value="all" @selected($status === 'all')>{{ translate('All') }}</option>
+                                <option value="pending" @selected($status === 'pending')>{{ translate('Pending') }}</option>
+                                <option value="paid" @selected($status === 'paid')>{{ translate('Paid') }}</option>
+                                <option value="expired" @selected($status === 'expired')>{{ translate('Expired') }}</option>
+                                <option value="cancelled" @selected($status === 'cancelled')>{{ translate('Cancelled') }}</option>
+                                <option value="refunded" @selected($status === 'refunded')>{{ translate('Refunded') }}</option>
+                            </select>
+                        </div>
+                    </form>
+                </div>
+            </div>
+
+            <div class="card pl-card pl-list-card">
+                <div class="pl-list-scroll">
+                    <table class="table table-striped table-hover table-sm align-middle mb-0 pl-list-table">
+                        <thead>
+                        <tr>
+                            <th>{{ translate('Created_at') }}</th>
+                            <th>{{ translate('Purpose') }}</th>
+                            <th>{{ translate('Linked_record') }}</th>
+                            <th>{{ translate('Payer') }}</th>
+                            <th>{{ translate('Amount') }}</th>
+                            <th>{{ translate('Status') }}</th>
+                            <th>{{ translate('Note') }}</th>
+                            <th></th>
+                        </tr>
+                        </thead>
+                        <tbody>
+                        @forelse($links as $item)
+                            <tr>
+                                <td class="text-nowrap">{{ $item->created_at?->format('d M, h:i A') }}</td>
+                                <td><span class="pl-pill pl-pill--{{ $item->purpose }}">{{ $item->purposeLabel() }}</span></td>
+                                <td>
+                                    @if(!empty($item->context_label))
+                                        <a href="{{ $item->context_url }}">{{ $item->context_label }}</a>
+                                    @else
+                                        —
+                                    @endif
+                                    @if(!empty($item->applied_booking_label))
+                                        <div class="pl-subline"><a href="{{ $item->applied_booking_url }}">{{ $item->applied_booking_label }}</a></div>
+                                    @endif
+                                </td>
+                                <td title="{{ $item->payer_name }} {{ $item->payer_phone }}">
+                                    <div class="pl-payer">{{ $item->payer_name }}</div>
+                                    <div class="pl-subline">{{ $item->payer_phone ?: '—' }}</div>
+                                </td>
+                                <td class="text-nowrap">
+                                    {{ with_currency_symbol($item->amount) }}
+                                    @if(($item->refunded_amount ?? 0) > 0)
+                                        <div class="pl-subline">{{ translate('Refunded') }} {{ with_currency_symbol($item->refunded_amount) }}</div>
+                                    @endif
+                                </td>
+                                <td><span class="pl-status pl-status--{{ $item->status }}">{{ translate(ucfirst($item->status)) }}</span></td>
+                                <td title="{{ $item->note }}">{{ $item->note ?: '—' }}</td>
+                                <td class="text-end text-nowrap">
+                                    <div class="pl-row-actions">
+                                        <button type="button" class="pl-action pl-copy" data-url="{{ $item->shareUrl() }}" title="{{ translate('Copy_link') }}" aria-label="{{ translate('Copy_link') }}">
+                                            <span class="material-icons">content_copy</span>
+                                            <span>{{ translate('Copy_link') }}</span>
+                                        </button>
+                                        <a href="{{ route('admin.payment-links.show', $item->id) }}" class="pl-action" title="{{ translate('Details') }}" aria-label="{{ translate('Details') }}">
+                                            <span class="material-icons">visibility</span>
+                                            <span>{{ translate('Details') }}</span>
+                                        </a>
+                                        @if($item->canRefund() && auth()->user()?->can('razorpay_refund'))
+                                            @php
+                                                $refundPayment = [
+                                                    'payment_id' => $item->razorpay_payment_id,
+                                                    'payer_name' => $item->payer_name,
+                                                    'record_label' => $item->context_label,
+                                                    'amount' => (float) $item->amount,
+                                                    'amount_refunded' => (float) ($item->refunded_amount ?? 0),
+                                                    'refundable_amount' => $item->refundableAmount(),
+                                                    'booking_id' => $item->applied_booking_id ?: ($item->purpose === 'booking' ? $item->context_id : null),
+                                                    'can_refund' => true,
+                                                ];
+                                            @endphp
+                                            <button type="button"
+                                                    class="pl-action pl-action--danger pl-pay-refund"
+                                                    data-bs-toggle="modal"
+                                                    data-bs-target="#razorpayRefundModal"
+                                                    data-payment="{{ json_encode($refundPayment) }}"
+                                                    title="{{ translate('Refund') }}"
+                                                    aria-label="{{ translate('Refund') }}">
+                                                <span class="material-icons">undo</span>
+                                                <span>{{ translate('Refund') }}</span>
+                                            </button>
+                                        @endif
+                                        @if($item->status === 'pending')
+                                            <button type="button"
+                                                    class="pl-action pl-action--success pl-whatsapp"
+                                                    data-bs-toggle="modal"
+                                                    data-bs-target="#whatsappPaymentLinkModal"
+                                                    data-purpose="{{ $item->purpose }}"
+                                                    data-name="{{ $item->payer_name }}"
+                                                    data-phone="{{ $item->payer_phone }}"
+                                                    data-amount="{{ with_currency_symbol($item->amount) }}"
+                                                    data-record="{{ $item->context_label ?: '—' }}"
+                                                    data-url="{{ $item->shareUrl() }}"
+                                                    data-send-url="{{ route('admin.payment-links.whatsapp', $item->id) }}"
+                                                    data-template="{{ match($item->purpose) {
+                                                        'lead_confirmation' => 'payment_link_booking_confirmation',
+                                                        'provider_collect' => 'payment_link_provider_balance',
+                                                        default => 'payment_link_customer_booking',
+                                                    } }}"
+                                                    title="{{ translate('WhatsApp_link') }}"
+                                                    aria-label="{{ translate('WhatsApp_link') }}">
+                                                <span class="material-icons">chat</span>
+                                                <span>{{ translate('WhatsApp_link') }}</span>
+                                            </button>
+                                        @endif
+                                    </div>
+                                </td>
+                            </tr>
+                        @empty
+                            <tr>
+                                <td colspan="8" class="text-center text-muted py-4">{{ translate('No_payment_links_yet') }}</td>
+                            </tr>
+                        @endforelse
+                        </tbody>
+                    </table>
+                </div>
+                @if($links->hasPages())
+                    <div class="card-body py-2">{{ $links->links() }}</div>
+                @endif
+            </div>
+            @endif
+        </div>
+    </div>
+
+    <div class="modal fade pl-colored-modal" id="generatePaymentLinkModal" tabindex="-1" aria-labelledby="generatePaymentLinkModalLabel" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content">
+                <form method="POST" action="{{ route('admin.payment-links.store') }}" id="payment-link-form">
+                    @csrf
+                    <div class="modal-header">
+                        <h5 class="modal-title" id="generatePaymentLinkModalLabel">{{ translate('Generate_payment_link') }}</h5>
+                        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="{{ translate('Close') }}"></button>
+                    </div>
+                    <div class="modal-body">
+                        <div class="mb-3">
+                            <label class="form-label">{{ translate('Purpose') }}</label>
+                            <select name="purpose" id="pl-purpose" class="form-select js-select" data-dropdown-parent="#generatePaymentLinkModal" required>
+                                <option value="booking" @selected($startPurpose === 'booking')>{{ translate('Booking_payment') }}</option>
+                                <option value="lead_confirmation" @selected($startPurpose === 'lead_confirmation')>{{ translate('Lead_confirmation') }}</option>
+                                <option value="provider_collect" @selected($startPurpose === 'provider_collect')>{{ translate('Provider_collection') }}</option>
+                            </select>
+                        </div>
+                        <div class="mb-3" data-purpose-field="booking">
+                            <label class="form-label">{{ translate('Booking') }}</label>
+                            <select name="booking_id" id="pl-booking" class="form-select js-select js-select-manual" data-dropdown-parent="#generatePaymentLinkModal" data-placeholder="{{ translate('Search_booking') }}"></select>
+                        </div>
+                        <div class="mb-3 d-none" data-purpose-field="lead_confirmation">
+                            <label class="form-label">{{ translate('Lead') }}</label>
+                            <select name="lead_id" id="pl-lead" class="form-select js-select js-select-manual" data-dropdown-parent="#generatePaymentLinkModal" data-placeholder="{{ translate('Search_lead') }}"></select>
+                        </div>
+                        <div class="mb-3 d-none" data-purpose-field="provider_collect">
+                            <label class="form-label">{{ translate('Provider') }}</label>
+                            <select name="payer_id" id="pl-provider" class="form-select js-select js-select-manual" data-dropdown-parent="#generatePaymentLinkModal" data-placeholder="{{ translate('Search_provider') }}"></select>
+                        </div>
+                        <div class="row g-2">
+                            <div class="col-5">
+                                <label class="form-label">{{ translate('Amount') }}</label>
+                                <input type="number" name="amount" id="pl-amount" class="form-control" min="1" step="0.01" value="{{ old('amount') }}" required>
+                            </div>
+                            <div class="col-7">
+                                <label class="form-label">{{ translate('Note') }}</label>
+                                <input type="text" name="note" class="form-control" maxlength="500" value="{{ old('note') }}" placeholder="{{ translate('Optional_purpose') }}">
+                            </div>
+                        </div>
+                        <p class="pl-hint mb-0 mt-2" id="pl-hint">{{ translate('Payment_link_generate_hint') }}</p>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn--secondary" data-bs-dismiss="modal">{{ translate('Cancel') }}</button>
+                        <button type="submit" class="btn btn--primary">{{ translate('Generate_link') }}</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <div class="modal fade pl-colored-modal" id="whatsappPaymentLinkModal" tabindex="-1" aria-labelledby="whatsappPaymentLinkModalLabel" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title" id="whatsappPaymentLinkModalLabel">{{ translate('WhatsApp_link') }}</h5>
+                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="{{ translate('Close') }}"></button>
+                </div>
+                <form method="POST" id="wa-pl-form" action="#">
+                    @csrf
+                    <div class="modal-body">
+                        <p class="pl-hint mb-2">{{ translate('WhatsApp_payment_link_preview') }}</p>
+                        <div class="mb-1"><strong id="wa-pl-template-name">—</strong></div>
+                        <div class="pl-hint mb-2" id="wa-pl-phone"></div>
+                        <div class="pl-wa-preview" id="wa-pl-preview"></div>
+                        <p class="pl-hint mt-2 mb-0 d-none" id="wa-pl-pending">{{ translate('WhatsApp_payment_link_pending_approval') }}</p>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn--secondary" data-bs-dismiss="modal">{{ translate('Close') }}</button>
+                        <button type="submit" class="btn btn--primary" id="wa-pl-send">{{ translate('Send_WhatsApp') }}</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    @can('razorpay_refund')
+        @include('paymentmodule::admin.payment-links._refund-modal')
+    @endcan
+@endsection
+
+@push('css_or_js')
+    <style>
+        .pl-page { --pl-border: #e5e7eb; --pl-navy: #1d4e89; }
+        .pl-head { display: flex; justify-content: space-between; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 8px; }
+        .pl-head-copy { min-width: 0; }
+        .pl-head .page-title { font-size: 1.1rem; line-height: 1.2; }
+        .pl-head-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+        .pl-sub { color: #6b7280; font-size: 12px; max-width: 46rem; }
+        .pl-generate-btn { height: 32px; padding: 0 0.75rem; font-size: 0.76rem; display: inline-flex; align-items: center; gap: 0.25rem; flex-shrink: 0; }
+        .pl-generate-btn .material-icons { font-size: 16px; }
+        .pl-widgets { display: grid; grid-template-columns: repeat(auto-fit, minmax(148px, 1fr)); gap: 6px; margin: 0 0 8px; }
+        .pl-tab-hint { margin: 0 0 8px; }
+        .pl-widget { display: flex; flex-direction: column; justify-content: center; min-height: 68px; padding: 8px 10px; background: #fff; border: 1px solid var(--pl-border); border-radius: 10px; text-decoration: none; color: inherit; box-shadow: 0 1px 0 rgba(17, 24, 39, 0.03); }
+        a.pl-widget:hover { filter: brightness(0.98); }
+        .pl-widget.is-active { box-shadow: inset 0 0 0 1px currentColor; }
+        .pl-widget span { color: #6b7280; font-size: 0.66rem; font-weight: 600; letter-spacing: 0.01em; }
+        .pl-widget b { color: #111827; font-size: 0.95rem; font-weight: 700; line-height: 1.2; margin-top: 1px; }
+        .pl-widget small { color: #6b7280; font-size: 0.64rem; line-height: 1.25; margin-top: 2px; }
+        .pl-widget--total { background: #eef4fb; border-color: #c9d9ee; color: #1d4e89; }
+        .pl-widget--total span, .pl-widget--total b { color: #1d4e89; }
+        .pl-widget--pending { background: #fff6ea; border-color: #f3d7ad; color: #b45309; }
+        .pl-widget--pending span, .pl-widget--pending b { color: #b45309; }
+        .pl-widget--paid, .pl-widget--received { background: #eef8f2; border-color: #b7e0c6; color: #0f7a3a; }
+        .pl-widget--paid span, .pl-widget--paid b, .pl-widget--received span, .pl-widget--received b { color: #0f7a3a; }
+        .pl-widget--cancelled { background: #f4f5f7; border-color: #d7dbe2; color: #4b5563; }
+        .pl-widget--cancelled span, .pl-widget--cancelled b { color: #4b5563; }
+        .pl-widget--failed, .pl-widget--refunded { background: #fdf1f0; border-color: #f0c2be; color: #b42318; }
+        .pl-widget--failed span, .pl-widget--failed b, .pl-widget--refunded span, .pl-widget--refunded b { color: #b42318; }
+        .pl-widget--amount { background: #eef4fb; border-color: #c9d9ee; color: #1d4e89; }
+        .pl-widget--amount span, .pl-widget--amount b { color: #1d4e89; }
+        .pl-widget--balance { background: #f3f7fc; border-color: #d5e2f2; color: #1d4e89; }
+        .pl-widget--balance span, .pl-widget--balance b { color: #1d4e89; }
+        .pl-tabs { display: inline-flex; gap: 3px; margin: 0 0 8px; padding: 3px; background: #fff; border: 1px solid var(--pl-border); border-radius: 10px; }
+        .pl-tab { display: inline-flex; align-items: center; height: 30px; padding: 0 12px; border: 0; border-radius: 8px; background: transparent; color: #4b5563; font-size: 0.76rem; font-weight: 600; text-decoration: none; }
+        .pl-tab:hover { background: #f3f4f6; color: #111827; }
+        .pl-tab.is-active { background: var(--pl-navy); color: #fff; }
+        .pl-txid { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.7rem; }
+        .pl-detail-dialog { max-width: 460px; }
+        .pl-detail-body { padding: 0.75rem 0.85rem 0.35rem; }
+        .pl-detail-hero { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; margin-bottom: 0.65rem; }
+        .pl-detail-amount { font-size: 1.15rem; font-weight: 700; color: #111827; line-height: 1.2; }
+        .pl-detail-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0.4rem 0.7rem; }
+        .pl-detail-item { min-width: 0; }
+        .pl-detail-item span { display: block; color: #6b7280; font-size: 0.66rem; font-weight: 600; }
+        .pl-detail-item b { display: block; color: #111827; font-size: 0.75rem; font-weight: 600; word-break: break-word; }
+        .pl-detail-item--wide { grid-column: 1 / -1; }
+        #razorpayPaymentDetailModal .modal-header { padding-left: 0.85rem; padding-right: 0.85rem; }
+        #razorpayPaymentDetailModal .modal-title { font-size: 0.95rem; }
+        #razorpayPaymentDetailModal .modal-footer .btn { height: 32px; padding: 0 0.7rem; font-size: 0.78rem; }
+        .pl-status-table { min-width: 1040px; }
+        .pl-card { border: 1px solid var(--pl-border); box-shadow: none; }
+        .pl-filter-card .card-body { padding: 0.65rem 0.75rem; }
+        .pl-filters { display: flex; align-items: flex-end; flex-wrap: wrap; gap: 0.5rem 0.45rem; }
+        .pl-filter-field { display: flex; flex-direction: column; gap: 0.15rem; flex: 1 1 140px; min-width: 120px; }
+        .pl-filter-field--search { flex: 1.8 1 240px; }
+        .pl-filter-field--date { flex: 0 1 140px; min-width: 132px; }
+        .pl-filter-field label { margin: 0; font-size: 0.68rem; font-weight: 600; color: #6b7280; }
+        .pl-filters .form-control, .pl-filters .form-select, .pl-filters .select2-container .select2-selection--single { height: 36px; min-height: 36px; font-size: 0.78rem; border-radius: 8px; }
+        .pl-filters .select2-container .select2-selection--single .select2-selection__rendered { line-height: 34px; padding-left: 0.55rem; }
+        .pl-filters .select2-container .select2-selection--single .select2-selection__arrow { height: 34px; }
+        .pl-search-wrap { position: relative; }
+        .pl-search-wrap .material-icons { position: absolute; left: 8px; top: 50%; transform: translateY(-50%); font-size: 16px; color: #9ca3af; pointer-events: none; }
+        .pl-search-wrap .form-control { padding-left: 30px; }
+        .pl-search-wrap .form-control:focus { border-color: #9db4d4; box-shadow: 0 0 0 3px rgba(29, 78, 137, 0.12); }
+        .pl-list-card { overflow: hidden; }
+        .pl-list-scroll { max-height: calc(100dvh - 20.5rem); overflow: auto; }
+        .pl-list-table { width: 100%; min-width: 0; table-layout: auto; font-size: 0.75rem; border-collapse: separate; border-spacing: 0; --bs-table-striped-bg: #f3f5f8; --bs-table-hover-bg: #e7eef6; }
+        .pl-list-table thead th { position: sticky; top: 0; z-index: 2; background: #fff; box-shadow: inset 0 -1px 0 #e5e7eb; font-size: 0.68rem; font-weight: 600; color: #6b7280; }
+        .pl-list-table.table > :not(caption) > * > * { padding: 0.45rem 0.65rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; vertical-align: middle; }
+        .pl-list-table.table > thead > tr > th { height: 40px; }
+        .pl-list-table.table > tbody > tr > td { height: 46px; max-width: 220px; }
+        .pl-list-table:not(.pl-status-table) th:nth-child(8), .pl-list-table:not(.pl-status-table) td:nth-child(8) { max-width: none; position: sticky; right: 0; background: #fff; z-index: 1; box-shadow: inset 1px 0 0 #e5e7eb; }
+        .pl-list-table:not(.pl-status-table).table-striped > tbody > tr:nth-of-type(odd) > td:nth-child(8) { background: #f3f5f8; }
+        .pl-list-table:not(.pl-status-table) thead th:nth-child(8) { z-index: 3; }
+        .pl-list-table.pl-status-table td:nth-child(2) { position: static; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .pl-list-table.pl-status-table th:nth-child(10), .pl-list-table.pl-status-table td:nth-child(10) { max-width: none; position: sticky; right: 0; background: #fff; z-index: 1; box-shadow: inset 1px 0 0 #e5e7eb; }
+        .pl-list-table.pl-status-table.table-striped > tbody > tr:nth-of-type(odd) > td:nth-child(10) { background: #f3f5f8; }
+        .pl-list-table.pl-status-table.table-hover > tbody > tr:hover > td:nth-child(10) { background: #e7eef6; }
+        .pl-list-table.pl-status-table thead th:nth-child(10) { z-index: 3; }
+        .pl-payer { font-weight: 600; color: #111827; }
+        .pl-subline { color: #6b7280; font-size: 0.68rem; }
+        .pl-pill, .pl-status { display: inline-flex; align-items: center; padding: 0.12rem 0.45rem; border-radius: 999px; font-size: 0.68rem; font-weight: 700; line-height: 1.2; }
+        .pl-pill--booking { background: #e8f1ff; color: #1d4ed8; }
+        .pl-pill--lead_confirmation { background: #fff4e5; color: #b45309; }
+        .pl-pill--provider_collect { background: #e7f6ee; color: #0f7a3a; }
+        .pl-status--pending { background: #fff4e5; color: #b45309; }
+        .pl-status--paid { background: #e7f6ee; color: #0f7a3a; }
+        .pl-status--expired, .pl-status--cancelled { background: #f3f4f6; color: #4b5563; }
+        .pl-status--refunded { background: #fdecec; color: #b42318; }
+        .pl-refund-summary { display: grid; gap: 6px; background: #f8fafc; border: 1px solid #e5e7eb; border-radius: 10px; padding: 0.75rem 0.85rem; }
+        .pl-refund-summary div { display: flex; justify-content: space-between; gap: 12px; font-size: 0.8rem; }
+        .pl-refund-summary span { color: #6b7280; }
+        .pl-refund-summary b { color: #111827; font-weight: 600; text-align: right; }
+        .pl-refund-warning { color: #b45309; background: #fff7ed; border: 1px solid #fed7aa; border-radius: 8px; padding: 0.55rem 0.7rem; font-size: 0.78rem; }
+        #razorpayRefundModal .form-label { font-size: 12px; margin-bottom: 4px; }
+        #razorpayRefundModal .form-control, #razorpayRefundModal .form-select { min-height: 38px; height: 38px; }
+        #razorpayRefundModal .select2-container .select2-selection--single { min-height: 38px; height: 38px; }
+        #razorpayRefundModal .select2-container .select2-selection--single .select2-selection__rendered { line-height: 36px; }
+        .pl-list-table .btn { padding: 0.18rem 0.45rem; font-size: 0.72rem; }
+        .pl-row-actions { display: inline-flex; align-items: center; justify-content: flex-end; gap: 4px; flex-wrap: nowrap; }
+        .pl-action { display: inline-flex; align-items: center; gap: 3px; height: 28px; padding: 0 8px; border: 1px solid #d7dee8; border-radius: 8px; background: #fff; color: #374151; font-size: 0.7rem; font-weight: 600; text-decoration: none; white-space: nowrap; }
+        .pl-action:hover { background: #f8fafc; color: #111827; border-color: #c5d0de; }
+        .pl-action .material-icons { font-size: 14px; }
+        .pl-action--success { color: #0f7a3a; border-color: #b7e0c6; background: #f3fbf6; }
+        .pl-action--success:hover { background: #e7f6ee; color: #0b6330; }
+        .pl-action--danger { color: #b42318; border-color: #f0c2be; background: #fff7f6; }
+        .pl-action--danger:hover { background: #fdecec; color: #9b1c14; }
+        @media (max-width: 1180px) {
+            .pl-action span:not(.material-icons) { display: none; }
+            .pl-action { width: 28px; padding: 0; justify-content: center; }
+        }
+        @media (max-width: 720px) {
+            .pl-widgets { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        }
+        .pl-hint { color: #6b7280; font-size: 12px; }
+        #generatePaymentLinkModal .form-label { font-size: 12px; margin-bottom: 4px; }
+        #generatePaymentLinkModal .form-control { min-height: 38px; height: 38px; }
+        #generatePaymentLinkModal .select2-container .select2-selection--single { min-height: 38px; height: 38px; }
+        #generatePaymentLinkModal .select2-container .select2-selection--single .select2-selection__rendered { line-height: 36px; color: #1f2937; }
+        #generatePaymentLinkModal .select2-container .select2-selection--single .select2-selection__placeholder { color: #9ca3af; }
+        #generatePaymentLinkModal .select2-container .select2-selection--single .select2-selection__arrow { height: 36px; }
+        .pl-colored-modal .modal-header {
+            background: linear-gradient(135deg, #1d4e89 0%, #16324f 100%);
+            color: #fff;
+            border: 0;
+        }
+        .pl-colored-modal .modal-title { color: #fff; font-weight: 700; }
+        .pl-colored-modal .btn-close { filter: none; }
+        .pl-wa-preview { white-space: pre-wrap; background: #f8fafc; border: 1px solid #e5e7eb; border-radius: 10px; padding: 0.75rem 0.85rem; font-size: 0.8rem; color: #111827; }
+        #wa-pl-send:disabled { opacity: 0.55; cursor: not-allowed; }
+    </style>
+@endpush
+
+@push('script')
+    <script>
+        (function () {
+            document.querySelectorAll('body > #generatePaymentLinkModal, body > #whatsappPaymentLinkModal, body > #razorpayPaymentDetailModal, body > #razorpayRefundModal').forEach(function (el) { el.remove(); });
+            const frameModals = document.querySelectorAll('#generatePaymentLinkModal');
+            frameModals.forEach(function (el, index) { if (index > 0) el.remove(); });
+            document.querySelectorAll('#whatsappPaymentLinkModal').forEach(function (el, index) { if (index > 0) el.remove(); });
+            document.querySelectorAll('#razorpayPaymentDetailModal').forEach(function (el, index) { if (index > 0) el.remove(); });
+            document.querySelectorAll('#razorpayRefundModal').forEach(function (el, index) { if (index > 0) el.remove(); });
+            const modalEl = document.getElementById('generatePaymentLinkModal');
+            const purposeEl = document.getElementById('pl-purpose');
+            const amountEl = document.getElementById('pl-amount');
+            const hintEl = document.getElementById('pl-hint');
+            const urls = {
+                booking: @json(route('admin.payment-links.search-bookings')),
+                lead_confirmation: @json(route('admin.payment-links.search-leads')),
+                provider_collect: @json(route('admin.payment-links.search-providers')),
+                lookup: @json(route('admin.payment-links.lookup'))
+            };
+            const prefill = @json($prefill ?? []);
+            const confirmationAmount = @json($confirmationAmount ?? 100);
+            const openGenerateModal = @json($openGenerateModal);
+            const oldBookingId = @json(old('booking_id'));
+            const oldLeadId = @json(old('lead_id'));
+            const oldPayerId = @json(old('payer_id'));
+            let modalSelectsReady = false;
+
+            function selectFor(purpose) {
+                return {
+                    booking: $('#pl-booking'),
+                    lead_confirmation: $('#pl-lead'),
+                    provider_collect: $('#pl-provider')
+                }[purpose];
+            }
+
+            function initAjaxSelect($el, url) {
+                if ($el.hasClass('select2-hidden-accessible')) {
+                    $el.select2('destroy');
+                }
+                $el.empty();
+                $el.select2({
+                    width: '100%',
+                    placeholder: $el.data('placeholder'),
+                    allowClear: true,
+                    minimumResultsForSearch: 0,
+                    dropdownParent: $('#generatePaymentLinkModal'),
+                    ajax: {
+                        url: url,
+                        dataType: 'json',
+                        delay: 200,
+                        data: function (params) { return { q: params.term || '' }; },
+                        processResults: function (data) { return data; }
+                    }
+                });
+            }
+
+            function showPurpose(purpose) {
+                document.querySelectorAll('[data-purpose-field]').forEach(function (wrap) {
+                    const active = wrap.getAttribute('data-purpose-field') === purpose;
+                    wrap.classList.toggle('d-none', !active);
+                    wrap.querySelectorAll('select').forEach(function (select) {
+                        select.disabled = !active;
+                        select.required = active;
+                    });
+                });
+                const $el = selectFor(purpose);
+                if ($el && $el.length) {
+                    initAjaxSelect($el, urls[purpose]);
+                }
+                hintEl.textContent = purpose === 'lead_confirmation'
+                    ? '{{ translate('Payment_link_lead_hint') }}'
+                    : (purpose === 'booking'
+                        ? '{{ translate('Payment_link_booking_hint') }}'
+                        : '{{ translate('Payment_link_provider_hint') }}');
+                if (purpose === 'lead_confirmation' && !amountEl.value) {
+                    amountEl.value = confirmationAmount;
+                }
+            }
+
+            function lookupAmount(purpose, id) {
+                if (!id) return;
+                $.getJSON(urls.lookup, { purpose: purpose, id: id }).done(function (data) {
+                    if (data && data.amount) amountEl.value = data.amount;
+                    if (data && data.hint) hintEl.textContent = data.hint;
+                });
+            }
+
+            function preload(purpose, id) {
+                if (!id) return;
+                const $el = selectFor(purpose);
+                const url = urls[purpose];
+                if (!$el || !url) return;
+                $.getJSON(url, { selected: id }).done(function (data) {
+                    const item = (data.results || [])[0];
+                    if (!item) return;
+                    const option = new Option(item.text, item.id, true, true);
+                    $el.append(option).trigger('change');
+                    lookupAmount(purpose, item.id);
+                });
+            }
+
+            function setupModalSelects() {
+                if (modalSelectsReady) return;
+                modalSelectsReady = true;
+                if ($('#pl-purpose').hasClass('select2-hidden-accessible')) {
+                    $('#pl-purpose').select2('destroy');
+                }
+                $('#pl-purpose').select2({
+                    width: '100%',
+                    minimumResultsForSearch: 0,
+                    dropdownParent: $('#generatePaymentLinkModal')
+                });
+
+                const startPurpose = prefill.lead_id ? 'lead_confirmation'
+                    : (prefill.provider_id ? 'provider_collect'
+                    : (prefill.booking_id ? 'booking' : (purposeEl.value || 'booking')));
+                if (purposeEl.value !== startPurpose) {
+                    $('#pl-purpose').val(startPurpose).trigger('change.select2');
+                }
+                showPurpose(startPurpose);
+                preload(startPurpose, oldBookingId || oldLeadId || oldPayerId || prefill.booking_id || prefill.lead_id || prefill.provider_id);
+
+                $('#pl-purpose').on('change', function () { showPurpose(this.value); });
+                $('#pl-booking, #pl-lead, #pl-provider').on('select2:select', function (e) {
+                    lookupAmount(purposeEl.value, e.params.data.id);
+                });
+            }
+
+            $(function () {
+                $('select[name="purpose"], select[name="status"], select[name="pay_status"], select[name="source"], select[name="method"], select[name="period"]').filter(function () {
+                    return this.id !== 'pl-purpose';
+                }).each(function () {
+                    if ($(this).hasClass('select2-hidden-accessible')) $(this).select2('destroy');
+                    $(this).select2({ width: '100%', minimumResultsForSearch: 0 });
+                });
+
+                const statusForm = document.getElementById('pl-status-filters');
+                const generateForm = document.getElementById('pl-generate-filters');
+                const periodEl = document.getElementById('pl-period');
+                const dateFromEl = document.getElementById('pl-date-from');
+                const dateToEl = document.getElementById('pl-date-to');
+                const searchFocusKey = 'pl-auto-search-focus';
+
+                const formSignature = function (form) {
+                    return Array.from(new FormData(form).entries()).map(function (pair) {
+                        return pair[0] + '=' + pair[1];
+                    }).join('&');
+                };
+
+                const bindAutoFilters = function (form) {
+                    if (!form) return;
+                    let timer = null;
+                    let lastSubmitted = formSignature(form);
+                    const searchInput = form.querySelector('input[name="search"]');
+
+                    try {
+                        if (searchInput && sessionStorage.getItem(searchFocusKey) === form.id) {
+                            sessionStorage.removeItem(searchFocusKey);
+                            searchInput.focus();
+                            const end = searchInput.value.length;
+                            searchInput.setSelectionRange(end, end);
+                        }
+                    } catch (e) {}
+
+                    const submitForm = function (fromSearch) {
+                        const next = formSignature(form);
+                        if (next === lastSubmitted) return;
+                        lastSubmitted = next;
+                        if (fromSearch) {
+                            try { sessionStorage.setItem(searchFocusKey, form.id); } catch (e) {}
+                        }
+                        form.submit();
+                    };
+
+                    if (searchInput) {
+                        searchInput.addEventListener('input', function () {
+                            clearTimeout(timer);
+                            timer = setTimeout(function () { submitForm(true); }, 400);
+                        });
+                        searchInput.addEventListener('keydown', function (e) {
+                            if (e.key === 'Enter') {
+                                e.preventDefault();
+                                clearTimeout(timer);
+                                submitForm(true);
+                            }
+                        });
+                    }
+
+                    form.querySelectorAll('select').forEach(function (select) {
+                        const onChange = function () {
+                            if (select.id === 'pl-period' && select.value === 'custom' && dateFromEl && dateToEl && !dateFromEl.value && !dateToEl.value) {
+                                return;
+                            }
+                            submitForm(false);
+                        };
+                        select.addEventListener('change', onChange);
+                        if (window.jQuery) $(select).on('select2:select select2:clear', onChange);
+                    });
+                    form.querySelectorAll('input[type="date"]').forEach(function (input) {
+                        input.addEventListener('change', function () { submitForm(false); });
+                    });
+                };
+
+                const markCustomDates = function () {
+                    if (!periodEl) return;
+                    periodEl.value = 'custom';
+                    if (window.jQuery && $(periodEl).hasClass('select2-hidden-accessible')) {
+                        $(periodEl).val('custom').trigger('change.select2');
+                    }
+                };
+                if (dateFromEl) dateFromEl.addEventListener('change', markCustomDates);
+                if (dateToEl) dateToEl.addEventListener('change', markCustomDates);
+                if (periodEl && statusForm && window.jQuery) {
+                    $(periodEl).on('change', function () {
+                        if (this.value === 'custom') return;
+                        if (dateFromEl) dateFromEl.value = '';
+                        if (dateToEl) dateToEl.value = '';
+                    });
+                }
+                bindAutoFilters(generateForm);
+                bindAutoFilters(statusForm);
+
+                document.addEventListener('turbo:before-cache', function () {
+                    document.querySelectorAll('body > #generatePaymentLinkModal, body > #whatsappPaymentLinkModal, body > #razorpayPaymentDetailModal, body > #razorpayRefundModal').forEach(function (el) { el.remove(); });
+                });
+                if (modalEl) {
+                    modalEl.addEventListener('shown.bs.modal', setupModalSelects);
+                }
+
+                if (openGenerateModal && modalEl && window.bootstrap) {
+                    bootstrap.Modal.getOrCreateInstance(modalEl).show();
+                }
+
+                const detailModal = document.getElementById('razorpayPaymentDetailModal');
+                document.querySelectorAll('.pl-pay-details').forEach(function (btn) {
+                    btn.addEventListener('click', function () {
+                        let payment = {};
+                        try { payment = JSON.parse(btn.getAttribute('data-payment') || '{}'); } catch (e) { payment = {}; }
+                        const card = [payment.card_network, payment.card_type, payment.card_last4 ? ('**** ' + payment.card_last4) : ''].filter(Boolean).join(' · ');
+                        const money = function (value) {
+                            if (value == null || value === '') return '';
+                            return '₹' + Number(value).toFixed(2);
+                        };
+                        const values = {
+                            payment_id: payment.payment_id,
+                            order_id: payment.order_id,
+                            amount: payment.amount != null ? money(payment.amount) : '',
+                            amount_refunded: Number(payment.amount_refunded || 0) > 0 ? money(payment.amount_refunded) : '',
+                            refundable_amount: payment.refundable_amount != null ? money(payment.refundable_amount) : '',
+                            status: payment.display_status === 'partial_refund' ? '{{ translate('Partially_refunded') }}' : (payment.status ? payment.status.charAt(0).toUpperCase() + payment.status.slice(1) : ''),
+                            instrument: payment.instrument,
+                            payer_name: payment.payer_name,
+                            contact: payment.contact,
+                            email: payment.email && payment.email !== 'void@razorpay.com' ? payment.email : '',
+                            vpa: payment.vpa,
+                            bank: payment.bank,
+                            wallet: payment.wallet,
+                            card: card,
+                            fee: payment.fee != null && payment.fee !== '' ? money(payment.fee) : '',
+                            tax: payment.tax != null && payment.tax !== '' ? money(payment.tax) : '',
+                            paid_at: payment.paid_at_label,
+                            source_label: payment.source_label,
+                            record_label: payment.record_label && payment.record_label !== '—' ? payment.record_label : '',
+                            payment_request_id: payment.payment_request_id,
+                            description: payment.description,
+                            error_description: payment.error_description || payment.error_reason || payment.error_code
+                        };
+                        if (!detailModal) return;
+                        Object.keys(values).forEach(function (key) {
+                            const cell = detailModal.querySelector('[data-field="' + key + '"]');
+                            if (!cell) return;
+                            const empty = values[key] == null || values[key] === '';
+                            cell.textContent = empty ? '—' : values[key];
+                            const wrap = cell.closest('[data-optional]');
+                            if (wrap) wrap.classList.toggle('d-none', empty);
+                        });
+                        const statusEl = detailModal.querySelector('[data-field="status"]');
+                        if (statusEl) {
+                            const raw = payment.display_status || payment.status || '';
+                            statusEl.className = 'pl-status ' + (raw === 'captured' ? 'pl-status--paid' : (raw === 'failed' ? 'pl-status--cancelled' : (raw === 'refunded' || raw === 'partial_refund' ? 'pl-status--refunded' : 'pl-status--pending')));
+                        }
+                    });
+                });
+
+                document.querySelectorAll('.pl-copy').forEach(function (btn) {
+                    btn.addEventListener('click', async function () {
+                        const url = btn.getAttribute('data-url') || '';
+                        const label = btn.querySelector('span:not(.material-icons)') || btn;
+                        const original = label.textContent;
+                        try {
+                            await navigator.clipboard.writeText(url);
+                            label.textContent = '{{ translate('Copied') }}';
+                        } catch (e) {
+                            const input = document.createElement('input');
+                            input.value = url;
+                            document.body.appendChild(input);
+                            input.select();
+                            document.execCommand('copy');
+                            input.remove();
+                            label.textContent = '{{ translate('Copied') }}';
+                        }
+                        setTimeout(function () { label.textContent = original; }, 1400);
+                    });
+                });
+
+                const waModal = document.getElementById('whatsappPaymentLinkModal');
+                const waStatuses = @json($whatsappTemplateStatuses ?? []);
+                const waTemplates = {
+                    lead_confirmation: {
+                        name: 'payment_link_booking_confirmation',
+                        body: function (d) {
+                            return 'Hi ' + d.name + ',\n\nTo confirm your booking with Panun Kaergar, please pay the confirmation amount of ' + d.amount + '.\n\nThis amount is adjusted in the final bill. It is refundable if the booking is cancelled before the provider visit, or if we cannot provide the service.\n\nTap Pay now to complete the payment. This link stays valid for 7 days.\n\nThanks for choosing Panun Kaergar\nPay now: ' + d.url;
+                        }
+                    },
+                    provider_collect: {
+                        name: 'payment_link_provider_balance',
+                        body: function (d) {
+                            return 'Hi ' + d.name + ',\n\nAn amount of ' + d.amount + ' is pending from your side with Panun Kaergar.\n\nPlease clear this balance using the Pay now button. If you have already paid, please ignore this message.\n\nThanks for choosing Panun Kaergar\nPay now: ' + d.url;
+                        }
+                    },
+                    booking: {
+                        name: 'payment_link_customer_booking',
+                        body: function (d) {
+                            return 'Hi ' + d.name + ',\n\nA payment of ' + d.amount + ' is due for booking ' + d.record + '.\n\nPlease pay using the Pay now button. If you have already paid, please ignore this message.\n\nThanks for choosing Panun Kaergar\nPay now: ' + d.url;
+                        }
+                    }
+                };
+                document.querySelectorAll('.pl-whatsapp').forEach(function (btn) {
+                    btn.addEventListener('click', function () {
+                        const purpose = btn.getAttribute('data-purpose') || 'booking';
+                        const tpl = waTemplates[purpose] || waTemplates.booking;
+                        const data = {
+                            name: btn.getAttribute('data-name') || 'there',
+                            amount: btn.getAttribute('data-amount') || '',
+                            record: btn.getAttribute('data-record') || '',
+                            url: btn.getAttribute('data-url') || ''
+                        };
+                        document.getElementById('wa-pl-template-name').textContent = tpl.name;
+                        document.getElementById('wa-pl-preview').textContent = tpl.body(data);
+                        document.getElementById('wa-pl-phone').textContent = btn.getAttribute('data-phone') || '';
+                        const form = document.getElementById('wa-pl-form');
+                        form.setAttribute('action', btn.getAttribute('data-send-url') || '#');
+                        const approved = (waStatuses[tpl.name] || '') === 'APPROVED';
+                        document.getElementById('wa-pl-pending').classList.toggle('d-none', approved);
+                        document.getElementById('wa-pl-send').disabled = !approved;
+                    });
+                });
+
+                const refundModal = document.getElementById('razorpayRefundModal');
+                const money = function (value) {
+                    const amount = Number(value || 0);
+                    return '₹' + amount.toFixed(2);
+                };
+                const fillRefundModal = function (payment) {
+                    if (!refundModal) return;
+                    const refundable = Number(payment.refundable_amount != null ? payment.refundable_amount : Math.max(0, Number(payment.amount || 0) - Number(payment.amount_refunded || 0)));
+                    document.getElementById('rf-payment-id').value = payment.payment_id || '';
+                    document.getElementById('rf-payment-label').textContent = payment.payment_id || '—';
+                    document.getElementById('rf-payer-label').textContent = payment.payer_name || '—';
+                    document.getElementById('rf-record-label').textContent = payment.record_label || '—';
+                    document.getElementById('rf-paid-label').textContent = money(payment.amount);
+                    document.getElementById('rf-refunded-label').textContent = money(payment.amount_refunded);
+                    document.getElementById('rf-refundable-label').textContent = money(refundable);
+                    const amountInput = document.getElementById('rf-amount');
+                    amountInput.max = refundable.toFixed(2);
+                    amountInput.value = refundable.toFixed(2);
+                    document.getElementById('rf-note').value = '';
+                    document.getElementById('rf-booking-warning').classList.toggle('d-none', !payment.booking_id);
+                    const speed = document.getElementById('rf-speed');
+                    if (speed && window.jQuery) {
+                        if ($(speed).hasClass('select2-hidden-accessible')) $(speed).select2('destroy');
+                        $(speed).select2({ width: '100%', minimumResultsForSearch: 0, dropdownParent: $('#razorpayRefundModal') });
+                        $(speed).val('normal').trigger('change.select2');
+                    }
+                };
+                document.querySelectorAll('.pl-pay-refund').forEach(function (btn) {
+                    btn.addEventListener('click', function () {
+                        let payment = {};
+                        try { payment = JSON.parse(btn.getAttribute('data-payment') || '{}'); } catch (e) { payment = {}; }
+                        fillRefundModal(payment);
+                    });
+                });
+                const detailsRefundBtn = document.getElementById('rf-from-details');
+                if (detailsRefundBtn) {
+                    detailsRefundBtn.addEventListener('click', function () {
+                        let payment = {};
+                        try { payment = JSON.parse(detailsRefundBtn.getAttribute('data-payment') || '{}'); } catch (e) { payment = {}; }
+                        const detailModal = document.getElementById('razorpayPaymentDetailModal');
+                        if (detailModal && window.bootstrap) bootstrap.Modal.getOrCreateInstance(detailModal).hide();
+                        fillRefundModal(payment);
+                        if (refundModal && window.bootstrap) bootstrap.Modal.getOrCreateInstance(refundModal).show();
+                    });
+                }
+                document.querySelectorAll('.pl-pay-details').forEach(function (btn) {
+                    btn.addEventListener('click', function () {
+                        let payment = {};
+                        try { payment = JSON.parse(btn.getAttribute('data-payment') || '{}'); } catch (e) { payment = {}; }
+                        if (!detailsRefundBtn) return;
+                        const canRefund = !!payment.can_refund;
+                        detailsRefundBtn.classList.toggle('d-none', !canRefund);
+                        detailsRefundBtn.setAttribute('data-payment', btn.getAttribute('data-payment') || '{}');
+                    });
+                });
+                const refundForm = document.getElementById('razorpay-refund-form');
+                if (refundForm) {
+                    refundForm.addEventListener('submit', function () {
+                        const submit = document.getElementById('rf-submit');
+                        if (submit) submit.disabled = true;
+                    });
+                }
+            });
+        })();
+    </script>
+@endpush

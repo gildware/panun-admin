@@ -206,7 +206,7 @@
                                 @endforeach
                                 <label>
                                     {{ translate('View') }}
-                                    <select id="calls-report-view" class="form-select form-select-sm" aria-label="{{ translate('View') }}">
+                                    <select id="calls-report-view" class="form-select form-select-sm js-select" aria-label="{{ translate('View') }}">
                                         @foreach($reportTabs as $tabKey => $tab)
                                             <option value="{{ $tabKey }}">{{ $tab['label'] }}</option>
                                         @endforeach
@@ -222,7 +222,7 @@
                                 </label>
                                 <label>
                                     {{ translate('Employee') }}
-                                    <select name="agent" class="form-select form-select-sm" data-auto-filter>
+                                    <select name="agent" class="form-select form-select-sm js-select" data-auto-filter>
                                         <option value="">{{ translate('All') }}</option>
                                         @foreach($reportAgents as $agent)
                                             <option value="{{ $agent }}" @selected(($reportFilters['agent'] ?? null) === $agent)>{{ $agent }}</option>

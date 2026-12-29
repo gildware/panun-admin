@@ -17,7 +17,7 @@
         <div class="modal-dialog modal-dialog-centered modal-lg">
             <div class="modal-content">
                 <form method="post" action="{{ route('admin.booking.reopen-resolve-complete', $booking->id) }}" id="reopenResolveCompleteForm--{{ $booking->id }}"
-                    onsubmit="return confirm(@json(translate('Confirm_resolve_reopen_booking')));">
+                    data-confirm-message="{{ translate('Confirm_resolve_reopen_booking') }}">
                     @csrf
                     <div class="modal-header">
                         <h5 class="modal-title">{{ translate('Resolve_booking') }}</h5>

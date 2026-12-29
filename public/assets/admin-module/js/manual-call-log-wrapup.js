@@ -19,7 +19,9 @@
         if (typeof window.toastr !== 'undefined' && typeof window.toastr[type] === 'function') {
             window.toastr[type](message);
         } else if (message) {
-            window.alert(message);
+            if (typeof window.adminAlert === 'function') {
+                window.adminAlert(message);
+            }
         }
     }
 
@@ -309,7 +311,7 @@
 
             var fieldsHtml = '';
             if (type === 'provider') {
-                fieldsHtml = '<select class="form-control js-mcl-conf-provider"><option value="">Select Provider</option></select>';
+                fieldsHtml = '<select class="form-control js-mcl-conf-provider js-select"><option value="">Select Provider</option></select>';
             } else if (type === 'staff') {
                 var optsHtml = '<option value="">Select staff member</option>';
                 staffOptions.forEach(function (st) {
@@ -317,7 +319,7 @@
                     var sel = String(initial.id || '') === String(st.id) ? ' selected' : '';
                     optsHtml += '<option value="' + escapeHtml(st.id) + '" data-name="' + escapeHtml(st.name) + '" data-phone="' + escapeHtml(st.phone || '') + '"' + sel + '>' + escapeHtml(label) + '</option>';
                 });
-                fieldsHtml = '<select class="form-select js-mcl-conf-staff">' + optsHtml + '</select>';
+                fieldsHtml = '<select class="form-select js-mcl-conf-staff js-select">' + optsHtml + '</select>';
             } else {
                 fieldsHtml = '<div class="mcl-conf-row-other">'
                     + '<input type="text" class="form-control js-mcl-conf-other-name" maxlength="120" placeholder="Participant name" value="' + escapeHtml(initial.name || '') + '">'
@@ -1880,11 +1882,15 @@
 
         $(document).off('click.mclDelete', '.js-delete-call-log-btn').on('click.mclDelete', '.js-delete-call-log-btn', function () {
             var $btn = $(this);
-            if (!window.confirm('Are you sure?')) {
-                return;
-            }
             var url = $btn.data('url');
             if (!url) return;
+            var ask = typeof window.adminConfirm === 'function'
+                ? window.adminConfirm('Are you sure?', { danger: true })
+                : Promise.resolve(false);
+            ask.then(function (ok) {
+            if (!ok) {
+                return;
+            }
 
             $btn.prop('disabled', true);
             fetch(url, {
@@ -1900,6 +1906,7 @@
             }).catch(function () {
                 $btn.prop('disabled', false);
                 notify('error', 'Failed to delete call log.');
+            });
             });
         });
 

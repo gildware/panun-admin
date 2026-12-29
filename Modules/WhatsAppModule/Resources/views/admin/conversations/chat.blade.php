@@ -528,7 +528,7 @@
                                 <form method="post" action="{{ route('admin.whatsapp.conversations.thread-status', ['channel' => $waInboxCh]) }}" class="d-flex flex-wrap gap-2 align-items-center">
                                     @csrf
                                     <input type="hidden" name="phone" value="{{ e($phone) }}">
-                                    <select name="whatsapp_chat_status_id" class="form-select form-select-sm" style="max-width: 14rem;">
+                                    <select name="whatsapp_chat_status_id" class="form-select form-select-sm js-select" style="max-width: 14rem;">
                                         @php
                                             $applied = $waMeta['chat_status_applied_id'] ?? null;
                                             $selId = $applied !== null ? $applied : ($curSt['id'] ?? null);
@@ -816,7 +816,7 @@
                         </ul>
                         @can('whatsapp_chat_delete')
                             <form action="{{ route('admin.whatsapp.conversations.delete-history', ['channel' => $waInboxCh]) }}" method="POST" class="mt-3"
-                                  onsubmit="return confirm({{ json_encode(translate('delete_chat') . '? ' . translate('are_you_sure')) }});">
+                                  data-confirm-message={{ json_encode(translate('delete_chat') . '? ' . translate('are_you_sure')) }}>
                                 @csrf
                                 <input type="hidden" name="phone" value="{{ $phone }}">
                                 <button type="submit" class="btn btn-sm btn-outline-danger w-100">

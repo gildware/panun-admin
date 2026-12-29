@@ -184,6 +184,16 @@ class SuperfoneCallService
             $this->syncFollowup($call);
             $this->syncBookingFollowup($call);
             app(CallWrapupService::class)->markRequiredIfFinished($call);
+            if ($call->lead_id) {
+                try {
+                    $matchedLead = Lead::query()->find($call->lead_id);
+                    if ($matchedLead) {
+                        app(LeadCreateJobFillService::class)->applyStoryToRemarks($matchedLead);
+                    }
+                } catch (\Throwable $e) {
+                    report($e);
+                }
+            }
             $this->announceMissedCall = self::shouldNotifyMissed($previousOutcome, $call->outcome);
 
             return $call->fresh() ?? $call;
@@ -824,7 +834,7 @@ class SuperfoneCallService
         }
 
         $provider = $this->findProviderByDigits($digits);
-        $leadMatches = $provider ? collect() : $this->leadsByDigits($digits);
+        $leadMatches = $provider ? collect() : $this->allLeadsByDigits($digits);
         $openStatus = app(LeadOpenStatusService::class);
         $customer = $provider ? null : $this->findUserByPhoneDigits($digits, CUSTOMER_USER_TYPES);
         $resolved = $provider
@@ -974,6 +984,7 @@ class SuperfoneCallService
             app(LeadFollowupService::class)->clearPendingFollowupIfClosed($lead->fresh() ?? $lead);
             $this->syncFollowup($call);
             $this->syncBookingFollowup($call);
+            app(LeadProgressService::class)->recordTriedProviderFromCall($call->fresh() ?? $call);
 
             return $call->fresh();
         });
@@ -1062,16 +1073,25 @@ class SuperfoneCallService
     }
 
     /**
-     * Open leads and bookings matching this call's phone (plus relevant open customer leads for provider calls).
+     * Leads and bookings matching this call's phone (plus relevant customer leads for provider calls).
+     * Open records are always included. Closed records are included only when staff are choosing a link.
      *
      * @return array{leads: Collection, bookings: Collection}
      */
-    public function existingLinks(SuperfoneCall $call): array
+    public function existingLinks(SuperfoneCall $call, bool $includeClosed = false): array
     {
         $digits = (string) $call->customer_phone_digits;
-        $leads = strlen($digits) >= 8
-            ? $this->openLeadsByDigits($digits)
-            : collect();
+        $openStatus = app(LeadOpenStatusService::class);
+        $leads = collect();
+        if (strlen($digits) >= 8) {
+            $leads = $this->leadsByDigits($digits, openOnly: true);
+            if ($includeClosed) {
+                $closedLeads = $this->leadsByDigits($digits, openOnly: false, limit: 24)
+                    ->filter(fn (Lead $lead) => ! $openStatus->isLeadOpen($lead))
+                    ->values();
+                $leads = $leads->concat($closedLeads)->unique('id')->take(12)->values();
+            }
+        }
 
         $providerId = $call->provider_id;
         if (! $providerId && strlen($digits) >= 8) {
@@ -1091,26 +1111,54 @@ class SuperfoneCallService
 
         $bookings = collect();
         if ($customerId) {
-            $bookings = $bookings->merge($this->openBookingsDetailed('customer_id', (string) $customerId));
+            $bookings = $bookings->merge($this->bookingsDetailed('customer_id', (string) $customerId, openOnly: true));
+            if ($includeClosed) {
+                $bookings = $bookings->merge($this->bookingsDetailed('customer_id', (string) $customerId, openOnly: false, closedOnly: true));
+            }
         }
         if ($providerId) {
-            $bookings = $bookings->merge($this->openBookingsDetailed('provider_id', (string) $providerId));
+            $bookings = $bookings->merge($this->bookingsDetailed('provider_id', (string) $providerId, openOnly: true));
+            if ($includeClosed) {
+                $bookings = $bookings->merge($this->bookingsDetailed('provider_id', (string) $providerId, openOnly: false, closedOnly: true));
+            }
         }
         if (strlen($digits) >= 8) {
-            $bookings = $bookings->merge($this->openBookingsByAddressDigits($digits));
+            $bookings = $bookings->merge($this->bookingsByAddressDigits($digits, openOnly: true));
+            if ($includeClosed) {
+                $bookings = $bookings->merge($this->bookingsByAddressDigits($digits, openOnly: false, closedOnly: true));
+            }
         }
+
+        $closedStatuses = Booking::CLOSED_STATUSES_FOR_INBOUND_LEAD_MATCH;
 
         return [
             'leads' => $leads,
-            'bookings' => $bookings->unique('id')->sortByDesc('created_at')->take(12)->values(),
+            'bookings' => $bookings->unique('id')
+                ->sort(function (Booking $a, Booking $b) use ($closedStatuses) {
+                    $aClosed = in_array((string) $a->booking_status, $closedStatuses, true) ? 1 : 0;
+                    $bClosed = in_array((string) $b->booking_status, $closedStatuses, true) ? 1 : 0;
+                    if ($aClosed !== $bClosed) {
+                        return $aClosed <=> $bClosed;
+                    }
+
+                    return ($b->created_at?->timestamp ?? 0) <=> ($a->created_at?->timestamp ?? 0);
+                })
+                ->take(12)
+                ->values(),
         ];
     }
 
     private function openLeadsByDigits(string $digits): Collection
     {
+        return $this->leadsByDigits($digits, openOnly: true);
+    }
+
+    private function leadsByDigits(string $digits, bool $openOnly = true, int $limit = 12): Collection
+    {
         $keys = $this->phoneKeysIncludingAlternates($digits);
         $query = Lead::query()
             ->with('source:id,name')
+            ->where('lead_type', '!=', Lead::TYPE_INVALID)
             ->where(function ($outer) use ($keys) {
                 foreach ($keys as $key) {
                     $outer->orWhere(function ($inner) use ($key) {
@@ -1120,8 +1168,10 @@ class SuperfoneCallService
             })
             ->orderByDesc('updated_at')
             ->orderByDesc('id')
-            ->limit(12);
-        app(LeadOpenStatusService::class)->restrictQueryToOpenLeads($query);
+            ->limit($limit);
+        if ($openOnly) {
+            app(LeadOpenStatusService::class)->restrictQueryToOpenLeads($query);
+        }
 
         return $query->get([
             'id',
@@ -1130,6 +1180,7 @@ class SuperfoneCallService
             'lead_type',
             'lead_temperature',
             'source_id',
+            'non_responsive_at',
             'date_time_of_lead_received',
             'next_followup_at',
             'remarks',
@@ -1170,7 +1221,12 @@ class SuperfoneCallService
 
     private function openBookingsDetailed(string $column, string $id): Collection
     {
-        return Booking::query()
+        return $this->bookingsDetailed($column, $id, openOnly: true);
+    }
+
+    private function bookingsDetailed(string $column, string $id, bool $openOnly = true, bool $closedOnly = false): Collection
+    {
+        $query = Booking::query()
             ->with([
                 'customer:id,first_name,last_name,phone',
                 'provider:id,company_name,contact_person_name',
@@ -1180,29 +1236,39 @@ class SuperfoneCallService
                 'subCategory:id,name',
             ])
             ->where($column, $id)
-            ->whereNotIn('booking_status', Booking::CLOSED_STATUSES_FOR_INBOUND_LEAD_MATCH)
             ->orderByDesc('created_at')
-            ->limit(12)
-            ->get([
-                'id',
-                'readable_id',
-                'booking_status',
-                'customer_id',
-                'provider_id',
-                'service_address_id',
-                'lead_id',
-                'category_id',
-                'sub_category_id',
-                'service_schedule',
-                'total_booking_amount',
-                'is_paid',
-                'created_at',
-            ]);
+            ->limit(12);
+        if ($openOnly) {
+            $query->whereNotIn('booking_status', Booking::CLOSED_STATUSES_FOR_INBOUND_LEAD_MATCH);
+        } elseif ($closedOnly) {
+            $query->whereIn('booking_status', Booking::CLOSED_STATUSES_FOR_INBOUND_LEAD_MATCH);
+        }
+
+        return $query->get([
+            'id',
+            'readable_id',
+            'booking_status',
+            'customer_id',
+            'provider_id',
+            'service_address_id',
+            'lead_id',
+            'category_id',
+            'sub_category_id',
+            'service_schedule',
+            'total_booking_amount',
+            'is_paid',
+            'created_at',
+        ]);
     }
 
     private function openBookingsByAddressDigits(string $digits): Collection
     {
-        return Booking::query()
+        return $this->bookingsByAddressDigits($digits, openOnly: true);
+    }
+
+    private function bookingsByAddressDigits(string $digits, bool $openOnly = true, bool $closedOnly = false): Collection
+    {
+        $query = Booking::query()
             ->with([
                 'customer:id,first_name,last_name,phone',
                 'provider:id,company_name,contact_person_name',
@@ -1214,24 +1280,29 @@ class SuperfoneCallService
             ->whereHas('service_address', function (\Illuminate\Database\Eloquent\Builder $address) use ($digits) {
                 $this->wherePhoneEndsWith($address, 'contact_person_number', $digits);
             })
-            ->whereNotIn('booking_status', Booking::CLOSED_STATUSES_FOR_INBOUND_LEAD_MATCH)
             ->orderByDesc('created_at')
-            ->limit(12)
-            ->get([
-                'id',
-                'readable_id',
-                'booking_status',
-                'customer_id',
-                'provider_id',
-                'service_address_id',
-                'lead_id',
-                'category_id',
-                'sub_category_id',
-                'service_schedule',
-                'total_booking_amount',
-                'is_paid',
-                'created_at',
-            ]);
+            ->limit(12);
+        if ($openOnly) {
+            $query->whereNotIn('booking_status', Booking::CLOSED_STATUSES_FOR_INBOUND_LEAD_MATCH);
+        } elseif ($closedOnly) {
+            $query->whereIn('booking_status', Booking::CLOSED_STATUSES_FOR_INBOUND_LEAD_MATCH);
+        }
+
+        return $query->get([
+            'id',
+            'readable_id',
+            'booking_status',
+            'customer_id',
+            'provider_id',
+            'service_address_id',
+            'lead_id',
+            'category_id',
+            'sub_category_id',
+            'service_schedule',
+            'total_booking_amount',
+            'is_paid',
+            'created_at',
+        ]);
     }
 
     private function createUnknownLead(SuperfoneCall $call, ?string $remarks = null): Lead
@@ -1372,7 +1443,7 @@ class SuperfoneCallService
         return null;
     }
 
-    private function leadsByDigits(string $digits): Collection
+    private function allLeadsByDigits(string $digits): Collection
     {
         $keys = $this->phoneKeysIncludingAlternates($digits);
         $leadQuery = Lead::query()

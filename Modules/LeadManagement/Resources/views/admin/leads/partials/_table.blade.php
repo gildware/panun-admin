@@ -19,6 +19,15 @@
         $isInvalidTab => 10,
         default => 10,
     };
+    $showsProgress = $isCustomerTab && \Modules\LeadManagement\Services\LeadProgressService::ready();
+    $leadProgressRows = collect();
+    if ($showsProgress) {
+        $emptyColspan++;
+        $leadProgressRows = \Modules\LeadManagement\Entities\LeadProgress::query()
+            ->whereIn('lead_id', collect($leads instanceof \Illuminate\Contracts\Pagination\Paginator ? $leads->items() : $leads)->pluck('id'))
+            ->get(['lead_id', 'step', 'step_started_at', 'next_action', 'closed_from_step', 'waiting_on'])
+            ->keyBy('lead_id');
+    }
 @endphp
 <div class="card table-leads-card">
     <div class="card-body">
@@ -29,6 +38,9 @@
                 <th class="lead-sticky-col lead-sticky-col--id">{{ translate('ID') }}</th>
                 <th class="lead-sticky-col lead-sticky-col--name">{{ translate('Name') }}</th>
                 <th class="lead-sticky-col lead-sticky-col--phone">{{ translate('Phone') }}</th>
+                    @if($showsProgress)
+                        <th>Current / next step</th>
+                    @endif
                 @if($showsTemperature)
                     <th>{{ translate('Lead_Temperature') }}</th>
                 @endif
@@ -88,6 +100,26 @@
                                 </div>
                             @endforeach
                         </td>
+                        @if($showsProgress)
+                            @php
+                                $lpr = $lead->lead_type === 'customer' ? $leadProgressRows->get($lead->id) : null;
+                                $LPC = \Modules\LeadManagement\Support\LeadProgressCatalog::class;
+                            @endphp
+                            <td style="min-width: 170px;">
+                                @if(! $lpr)
+                                    —
+                                @elseif($lpr->step === $LPC::CLOSED)
+                                    <span class="text-muted small">Closed at {{ $LPC::stepLabel($lpr->closed_from_step) }}</span>
+                                @else
+                                    <div class="fw-semibold">{{ $LPC::stepLabel($lpr->step) }} <span class="text-muted fw-normal small">· {{ $LPC::duration($lpr->step_started_at ? max(0, now()->getTimestamp() - $lpr->step_started_at->getTimestamp()) : null) }}</span></div>
+                                    @php
+                                        $lpNext = trim((string) $lead->next_followup_reason) ?: $LPC::label($LPC::NEXT_ACTIONS, $lpr->next_action ?: ($LPC::DEFAULT_ACTION[$lpr->step] ?? null));
+                                        $lpLate = $lead->next_followup_at && $lead->next_followup_at->isPast();
+                                    @endphp
+                                    <div class="small text-truncate {{ $lpLate ? 'text-danger' : 'text-muted' }}" style="max-width: 220px;" title="{{ $lpNext }}">Next: {{ $lpNext }}{{ $lpLate ? ' · overdue' : '' }}</div>
+                                @endif
+                            </td>
+                        @endif
                         @if($showsTemperature)
                             <td>
                                 @include('leadmanagement::admin.leads.partials._lead-temperature-badge', ['temperature' => $lead->lead_temperature])

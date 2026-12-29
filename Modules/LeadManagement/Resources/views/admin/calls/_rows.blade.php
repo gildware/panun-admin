@@ -286,7 +286,7 @@
                 </button>
             @endif
             @if($call->lead || $call->booking)
-                <form method="post" action="{{ route('admin.calls.unmatch', $call) }}" onsubmit="return confirm(@json(translate('Unmatch_this_call')));">
+                <form method="post" action="{{ route('admin.calls.unmatch', $call) }}" data-confirm-message="{{ translate('Unmatch_this_call') }}">
                     @csrf
                     <button type="submit" class="btn btn--danger calls-unmatch-btn"><span class="calls-card-only material-icons" aria-hidden="true">close</span>{{ translate('Unmatch') }}</button>
                 </form>

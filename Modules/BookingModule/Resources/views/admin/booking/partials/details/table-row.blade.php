@@ -13,12 +13,12 @@
 <tr id="service-row--{{ $rowId }}" data-detail-id="" data-tax-percent="{{ $taxPct }}">
     <td class="text-wrap ps-lg-3">
         @if($svcList->isNotEmpty() && $zoneId)
-            <select name="service_ids[]" class="theme-input-style row-service-select w-100" required data-zone-id="{{ $zoneId }}">
+            <select name="service_ids[]" class="theme-input-style row-service-select w-100 js-select" required data-zone-id="{{ $zoneId }}">
                 @foreach($svcList as $svc)
                     <option value="{{ $svc->id }}" {{ (string)$selectedServiceId === (string)$svc->id ? 'selected' : '' }}>{{ Str::limit($svc->name, 40) }}</option>
                 @endforeach
             </select>
-            <select name="variant_keys[]" class="theme-input-style row-variant-select w-100 mt-1" required>
+            <select name="variant_keys[]" class="theme-input-style row-variant-select w-100 mt-1 js-select" required>
                 <option value="{{ $selectedVariant }}" selected>{{ Str::limit($selectedVariant, 40) }}</option>
             </select>
         @else
@@ -43,7 +43,7 @@
                value="{{ $data['total_discount_amount'] }}">
     </td>
     <td>
-        <select name="line_discount_cost_bearers[]" class="form-control form-control-sm row-discount-bearer">
+        <select name="line_discount_cost_bearers[]" class="form-control form-control-sm row-discount-bearer js-select">
             <option value="none" @selected($discBearer === 'none')>{{ translate('Discount_bearer_none') }}</option>
             <option value="admin" @selected($discBearer === 'admin')>{{ translate('Discount_bearer_admin') }}</option>
             <option value="provider" @selected($discBearer === 'provider')>{{ translate('Discount_bearer_provider') }}</option>

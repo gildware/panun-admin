@@ -22,6 +22,15 @@ class CallWrapupRulesTest extends TestCase
         $this->assertSame('', $resolve(['', 'Unknown'], ['leads' => [['id' => 1, 'fields' => []]]]));
     }
 
+    public function test_linked_record_order_after_wrapup(): void
+    {
+        $this->assertSame(['lead'], CallWrapupService::orderLinkedRecordUrls('lead', null, false));
+        $this->assertSame(['booking'], CallWrapupService::orderLinkedRecordUrls(null, 'booking', false));
+        $this->assertSame(['lead', 'booking'], CallWrapupService::orderLinkedRecordUrls('lead', 'booking', true));
+        $this->assertSame(['booking', 'lead'], CallWrapupService::orderLinkedRecordUrls('lead', 'booking', false));
+        $this->assertSame([], CallWrapupService::orderLinkedRecordUrls(null, null, false));
+    }
+
     public function test_superfone_auto_remarks_are_not_human_notes(): void
     {
         $auto = "Superfone inbound call\nAnswered · 1:12\nAgent: Saima";
@@ -105,6 +114,153 @@ class CallWrapupRulesTest extends TestCase
         $this->assertFalse($service->isSnoozedFor($userB, 999991));
 
         \Illuminate\Support\Facades\Cache::forget($service->snoozeKey($userA, 999991));
+    }
+
+    public function test_lock_snooze_pauses_wrapup_lock_for_five_minutes_per_call(): void
+    {
+        $service = app(CallWrapupService::class);
+        $userA = new \Modules\UserManagement\Entities\User;
+        $userA->id = 'user-a-lock-test';
+        $userB = new \Modules\UserManagement\Entities\User;
+        $userB->id = 'user-b-lock-test';
+        $callA = new SuperfoneCall;
+        $callA->id = 91001;
+        $callB = new SuperfoneCall;
+        $callB->id = 91002;
+
+        $service->clearLockSnoozeFor($userA, 91001);
+        $service->clearLockSnoozeFor($userA, 91002);
+        $service->clearLockSnoozeFor($userB, 91001);
+        $this->travelTo(now()->startOfSecond());
+
+        try {
+            $this->assertSame(0, $service->lockSnoozeRemainingFor($userA, 91001));
+            $this->assertSame(300, $service->snoozeLockFor($userA, $callA, 15));
+            $this->assertSame(0, $service->lockSnoozeRemainingFor($userA, 91002));
+            $this->assertSame(0, $service->lockSnoozeRemainingFor($userB, 91001));
+            $this->assertTrue($service->lockSnoozeIsHiddenFor($userA, 91001));
+            $this->assertFalse($service->lockSnoozeIsHiddenFor($userA, 91002));
+            $this->assertSame(1, $service->lockSnoozeCountFor($userA, 91001));
+
+            \Illuminate\Support\Facades\Cache::put(
+                $service->lockSnoozeKey($userA, 91001),
+                [
+                    'until' => now()->addMinutes(15)->getTimestamp(),
+                    'count' => 1,
+                    'open' => false,
+                ],
+                now()->addDay()
+            );
+            $this->assertSame(300, $service->lockSnoozeRemainingFor($userA, 91001));
+            $this->assertSame(300, $service->lockSnoozeRemainingFor($userA, 91001));
+
+            $this->travel(299)->seconds();
+            $this->assertSame(1, $service->lockSnoozeRemainingFor($userA, 91001));
+            $this->travel(1)->seconds();
+            $this->assertSame(0, $service->lockSnoozeRemainingFor($userA, 91001));
+            $this->assertSame(1, $service->lockSnoozeCountFor($userA, 91001));
+            $this->assertTrue($service->canSnoozeLockFor($userA, 91001));
+
+            $this->assertSame(300, $service->snoozeLockFor($userA, $callA));
+            $this->assertSame(2, $service->lockSnoozeCountFor($userA, 91001));
+            $this->assertFalse($service->canSnoozeLockFor($userA, 91001));
+            $service->snoozeLockFor($userA, $callA);
+            $this->assertSame(2, $service->lockSnoozeCountFor($userA, 91001));
+            $this->assertSame(300, $service->lockSnoozeRemainingFor($userA, 91001));
+
+            $service->openLockSnoozeFor($userA, 91001);
+            $this->assertTrue($service->lockSnoozeIsOpenFor($userA, 91001));
+            $this->assertFalse($service->lockSnoozeIsHiddenFor($userA, 91001));
+            $this->assertGreaterThan(0, $service->lockSnoozeRemainingFor($userA, 91001));
+            $this->assertSame(2, $service->lockSnoozeCountFor($userA, 91001));
+
+            $this->travel(300)->seconds();
+            $this->assertSame(0, $service->lockSnoozeRemainingFor($userA, 91001));
+            $service->openLockSnoozeFor($userA, 91001);
+            $this->assertSame(2, $service->lockSnoozeCountFor($userA, 91001));
+            $this->assertFalse($service->canSnoozeLockFor($userA, 91001));
+
+            $service->clearLockSnoozeFor($userA, 91001);
+            $this->assertSame(0, $service->lockSnoozeRemainingFor($userA, 91001));
+            $this->assertSame(0, $service->lockSnoozeCountFor($userA, 91001));
+        } finally {
+            $service->clearLockSnoozeFor($userA, 91001);
+            $service->clearLockSnoozeFor($userA, 91002);
+            $this->travelBack();
+        }
+    }
+
+    public function test_lock_snooze_uses_admin_settings_and_caps_concurrent_calls(): void
+    {
+        $service = app(CallWrapupService::class);
+        $user = new \Modules\UserManagement\Entities\User;
+        $user->id = 'user-concurrent-lock-test';
+
+        \Illuminate\Support\Facades\Schema::dropIfExists('superfone_calls');
+        \Illuminate\Support\Facades\Schema::create('superfone_calls', function (\Illuminate\Database\Schema\Blueprint $table) {
+            $table->id();
+            $table->string('employee_user_id')->nullable();
+            $table->string('customer_phone')->nullable();
+            $table->dateTime('wrapup_required_at')->nullable();
+            $table->dateTime('wrapup_completed_at')->nullable();
+            $table->timestamps();
+            $table->softDeletes();
+        });
+        \Illuminate\Support\Facades\Schema::dropIfExists('business_settings');
+        \Illuminate\Support\Facades\Schema::create('business_settings', function (\Illuminate\Database\Schema\Blueprint $table) {
+            $table->uuid('id')->primary();
+            $table->string('key_name')->nullable();
+            $table->longText('live_values')->nullable();
+            $table->longText('test_values')->nullable();
+            $table->string('settings_type')->nullable();
+            $table->string('mode', 20)->default('live');
+            $table->boolean('is_active')->default(1);
+            $table->timestamps();
+        });
+
+        $callA = SuperfoneCall::query()->create([
+            'employee_user_id' => $user->id,
+            'customer_phone' => '+911111111111',
+            'wrapup_required_at' => now()->subMinutes(3),
+        ]);
+        $callB = SuperfoneCall::query()->create([
+            'employee_user_id' => $user->id,
+            'customer_phone' => '+912222222222',
+            'wrapup_required_at' => now()->subMinutes(2),
+        ]);
+        $callC = SuperfoneCall::query()->create([
+            'employee_user_id' => $user->id,
+            'customer_phone' => '+913333333333',
+            'wrapup_required_at' => now()->subMinute(),
+        ]);
+
+        $service->clearLockSnoozeFor($user, (int) $callA->id);
+        $service->clearLockSnoozeFor($user, (int) $callB->id);
+        $service->clearLockSnoozeFor($user, (int) $callC->id);
+        $this->travelTo(now()->startOfSecond());
+
+        try {
+            $service->saveLockSnoozeSettings(3, 2);
+            $this->assertSame(3, $service->lockSnoozeMinutes());
+            $this->assertSame(2, $service->lockSnoozeMaxConcurrent());
+            $this->assertSame(180, $service->snoozeLockFor($user, $callA));
+            $this->assertSame(180, $service->snoozeLockFor($user, $callB));
+            $this->assertSame(2, $service->hiddenLockSnoozeCountFor($user));
+            $this->assertFalse($service->canSnoozeLockFor($user, (int) $callC->id));
+            $this->assertSame(0, $service->snoozeLockFor($user, $callC));
+            $this->assertFalse($service->lockSnoozeIsHiddenFor($user, (int) $callC->id));
+            $this->assertSame('You can snooze at most 2 calls at a time.', $service->lockSnoozeDeniedMessageFor($user, (int) $callC->id));
+
+            $service->openLockSnoozeFor($user, (int) $callA->id);
+            $this->assertSame(1, $service->hiddenLockSnoozeCountFor($user));
+            $this->assertTrue($service->canSnoozeLockFor($user, (int) $callC->id));
+            $this->assertSame(180, $service->snoozeLockFor($user, $callC));
+        } finally {
+            $service->clearLockSnoozeFor($user, (int) $callA->id);
+            $service->clearLockSnoozeFor($user, (int) $callB->id);
+            $service->clearLockSnoozeFor($user, (int) $callC->id);
+            $this->travelBack();
+        }
     }
 
     public function test_wrapup_status_distinguishes_not_required_pending_wrapped_and_not_relevant(): void

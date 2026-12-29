@@ -35,7 +35,7 @@
     <h2>Ask for a document</h2>
     <div class="people-ws-form-grid">
         <div class="field"><label for="doc_user">Person</label>
-            <select id="doc_user" name="user_id" required>
+            <select class="js-select" id="doc_user" name="user_id" required>
                 @foreach($staff as $person)
                     <option value="{{ $person->id }}">{{ $workspace->displayName($person) }}</option>
                 @endforeach

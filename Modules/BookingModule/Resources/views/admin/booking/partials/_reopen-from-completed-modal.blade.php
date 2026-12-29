@@ -16,7 +16,7 @@
                             </div>
                             <div class="mb-3">
                                 <label class="form-label">{{ translate('Status_after_reopen') }}</label>
-                                <select name="target_status" class="form-select">
+                                <select name="target_status" class="form-select js-select">
                                     <option value="accepted" @selected(old('target_status', 'accepted') === 'accepted')>{{ translate('Accepted') }}</option>
                                     <option value="pending" @selected(old('target_status') === 'pending')>{{ translate('Pending') }}</option>
                                 </select>
@@ -34,7 +34,7 @@
                             </div>
                             <div class="mb-3">
                                 <label class="form-label">{{ translate('Reopen_reason') }} <span class="text-danger">*</span></label>
-                                <select name="booking_hold_reopen_reason_id" class="form-select" required>
+                                <select name="booking_hold_reopen_reason_id" class="form-select js-select" required>
                                     <option value="">{{ translate('Select') }}</option>
                                     @foreach($bookingReopenReasons ?? [] as $r)
                                         <option value="{{ $r->id }}" @selected((string) old('booking_hold_reopen_reason_id') === (string) $r->id)>{{ $r->name }}</option>

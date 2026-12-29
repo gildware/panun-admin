@@ -175,7 +175,88 @@ class AiManagerCatalogRulesTest extends TestCase
         $this->assertSame((string) $leadMissing, $drafts[0]->entityId);
         $this->assertStringContainsString('sub-category', $drafts[0]->problem);
         $this->assertStringContainsString('job details', $drafts[0]->problem);
+        $this->assertStringNotContainsString('zone', $drafts[0]->problem);
+        $this->assertStringNotContainsString('service category', $drafts[0]->problem);
         $this->assertSame('service_subcategory', $drafts[0]->focusKey);
+    }
+
+    public function test_customer_missing_fields_matches_hunt_ready_when_only_subcategory_is_missing(): void
+    {
+        $this->ensureLeadAiTables();
+
+        $leadId = \Illuminate\Support\Facades\DB::table('leads')->insertGetId([
+            'name' => 'Adnan Bhat',
+            'phone_number' => '9000200001',
+            'lead_type' => 'customer',
+            'remarks' => 'Created by staff',
+            'hunting_status' => 'off',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        \Illuminate\Support\Facades\DB::table('lead_type_histories')->insert([
+            'lead_id' => $leadId,
+            'type' => 'customer',
+            'data' => json_encode([
+                'zone_id' => 'zone-1',
+                'area_id' => 3,
+                'service_category' => 'cat-1',
+                'service_subcategory' => null,
+                'estimated_service_at' => '2026-12-30T11:00',
+                'service_description' => 'Inverter not charging',
+            ]),
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        $rule = config('ai_manager.rules')['lead.customer_missing_fields'];
+        $audit = app(\Modules\AdminModule\Services\AiManager\AiManagerAuditService::class);
+        $method = new \ReflectionMethod($audit, 'customerLeadsMissingFields');
+        $method->setAccessible(true);
+        $drafts = $method->invoke($audit, 'lead.customer_missing_fields', $rule);
+
+        $this->assertCount(1, $drafts);
+        $this->assertSame((string) $leadId, $drafts[0]->entityId);
+        $this->assertStringContainsString('Missing: sub-category.', $drafts[0]->problem);
+        $this->assertStringNotContainsString('zone', $drafts[0]->problem);
+        $this->assertStringNotContainsString('service category', $drafts[0]->problem);
+        $this->assertSame('service_subcategory', $drafts[0]->focusKey);
+    }
+
+    public function test_customer_missing_fields_ignores_category_when_hunt_ready_fields_are_filled(): void
+    {
+        $this->ensureLeadAiTables();
+
+        \Illuminate\Support\Facades\DB::table('leads')->insertGetId([
+            'name' => 'Hunt Ready Lead',
+            'phone_number' => '9419000203',
+            'lead_type' => 'customer',
+            'remarks' => 'Customer called',
+            'hunting_status' => 'off',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        $leadId = (int) \Illuminate\Support\Facades\DB::table('leads')->where('phone_number', '9419000203')->value('id');
+        \Illuminate\Support\Facades\DB::table('lead_type_histories')->insert([
+            'lead_id' => $leadId,
+            'type' => 'customer',
+            'data' => json_encode([
+                'zone_id' => 'zone-1',
+                'area_id' => '1',
+                'service_subcategory' => 'sub-1',
+                'estimated_service_at' => '2026-04-06 16:00:00',
+                'service_description' => 'Fix tap',
+            ]),
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        $rule = config('ai_manager.rules')['lead.customer_missing_fields'];
+        $audit = app(\Modules\AdminModule\Services\AiManager\AiManagerAuditService::class);
+        $method = new \ReflectionMethod($audit, 'customerLeadsMissingFields');
+        $method->setAccessible(true);
+        $drafts = $method->invoke($audit, 'lead.customer_missing_fields', $rule);
+
+        $this->assertSame([], $drafts);
     }
 
     public function test_whatsapp_draft_findings_are_excluded_from_my_issues_and_purged_by_audit(): void

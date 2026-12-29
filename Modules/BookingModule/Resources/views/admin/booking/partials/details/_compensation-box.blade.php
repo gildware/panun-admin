@@ -77,7 +77,7 @@
                 <div class="modal-body">
                     <div class="mb-3">
                         <label class="form-label">{{ translate('Compensation_type') }} <span class="text-danger">*</span></label>
-                        <select class="form-select" name="type" required>
+                        <select class="form-select js-select" name="type" required>
                             <option value="company_to_customer">{{ translate('Company_to_customer_compensation') }}</option>
                             <option value="company_to_provider">{{ translate('Company_to_provider_compensation') }}</option>
                             <option value="provider_to_customer">{{ translate('Provider_to_customer_compensation') }}</option>

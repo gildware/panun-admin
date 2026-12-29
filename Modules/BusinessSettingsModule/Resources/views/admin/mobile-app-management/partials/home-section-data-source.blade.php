@@ -59,7 +59,7 @@
 
     <div class="mah-manual-picks mah-manual-picks-panel {{ $isManual ? '' : 'is-hidden' }}">
         <label class="form-label fz-12 mb-1 fw-semibold mah-pick-label">{{ $pickLabel }}</label>
-        <select class="form-control mah-pick-select" multiple data-pick-type="{{ $pickType }}">
+        <select class="form-control mah-pick-select js-select js-select-multi" multiple data-pick-type="{{ $pickType }}">
             @if($pickType === 'providers')
                 @foreach($providerIds as $pid)
                     <option value="{{ $pid }}" selected>{{ $picklists['providers'][$pid] ?? $pid }}</option>

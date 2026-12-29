@@ -74,7 +74,7 @@
                         </div>
                         <div class="col-md-2">
                             <label class="form-label">{{ translate('Category') }}</label>
-                            <select name="category_id" class="form-select theme-input-style">
+                            <select name="category_id" class="form-select theme-input-style js-select">
                                 <option value="">{{ translate('all') }}</option>
                                 @foreach($categories as $cat)
                                     <option value="{{ $cat->id }}" @selected($category_id === (string) $cat->id)>{{ $cat->name }}</option>
@@ -83,7 +83,7 @@
                         </div>
                         <div class="col-md-2">
                             <label class="form-label">{{ translate('Pending_provider_balances_balance_filter') }}</label>
-                            <select name="balance_filter" class="form-select theme-input-style">
+                            <select name="balance_filter" class="form-select theme-input-style js-select">
                                 <option value="all" @selected(($balance_filter ?? 'all') === 'all')>{{ translate('all') }}</option>
                                 <option value="positive" @selected(($balance_filter ?? '') === 'positive')>{{ translate('Pending_provider_balances_filter_positive') }}</option>
                                 <option value="negative" @selected(($balance_filter ?? '') === 'negative')>{{ translate('Pending_provider_balances_filter_negative') }}</option>
@@ -92,7 +92,7 @@
                         </div>
                         <div class="col-md-2">
                             <label class="form-label">{{ translate('sort') }}</label>
-                            <select name="sort" class="form-select theme-input-style">
+                            <select name="sort" class="form-select theme-input-style js-select">
                                 <option value="balance_desc" @selected($sort === 'balance_desc')>{{ translate('Pending_provider_balances_sort_balance_high') }}</option>
                                 <option value="balance_asc" @selected($sort === 'balance_asc')>{{ translate('Pending_provider_balances_sort_balance_low') }}</option>
                                 <option value="name_asc" @selected($sort === 'name_asc')>{{ translate('Pending_provider_balances_sort_name') }}</option>
@@ -511,7 +511,7 @@
                     if (mode === 'selected') {
                         var checked = Array.prototype.slice.call(document.querySelectorAll('.pk-pending-row-cb:checked'));
                         if (!checked.length) {
-                            alert(@json(translate('Pending_provider_balances_select_one')));
+                            if (typeof window.adminAlert === 'function') window.adminAlert(@json(translate('Pending_provider_balances_select_one')));
                             return;
                         }
                         if (bulkIntroEl) bulkIntroEl.textContent = introSelectedTmpl.replace(':count', String(checked.length));
@@ -524,7 +524,7 @@
                             : '';
                     } else {
                         if (totalFiltered < 1) {
-                            alert(@json(translate('No Record Found')));
+                            if (typeof window.adminAlert === 'function') window.adminAlert(@json(translate('No Record Found')));
                             return;
                         }
                         if (bulkIntroEl) bulkIntroEl.textContent = introAllTmpl.replace(':count', String(totalFiltered));

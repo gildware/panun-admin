@@ -193,6 +193,10 @@
         .lead-create-compact #lead-create-customer-details > .row {
             display: contents;
         }
+        .lead-create-compact #lead-create-customer-details > p {
+            grid-column: 1 / -1;
+            margin: 0;
+        }
         .lead-create-compact #lead-create-customer-details > h5 {
             grid-column: 1 / -1;
             margin: 2px 0 0 !important;
@@ -207,7 +211,8 @@
             grid-column: span 3;
         }
         .lead-create-compact #lead-create-customer-details > .row > .col-12,
-        .lead-create-compact .lcc-grid:has(> .col-12 > #lead-create-customer-details:not(.d-none)) #lead-create-general-remarks-wrap {
+        .lead-create-compact .lcc-grid:has(> .col-12 > #lead-create-customer-details:not(.d-none)) #lead-create-general-remarks-wrap,
+        .lead-create-compact .lcc-grid:has(> .col-12 > #lead-create-customer-details:not(.d-none)) #lead-modal-create-general-remarks-wrap {
             grid-column: span 3;
         }
         .lead-create-compact #lead-create-customer-details textarea,

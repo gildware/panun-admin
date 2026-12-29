@@ -11,6 +11,8 @@ use Modules\LeadManagement\Entities\CustomerLeadTag;
 use Modules\LeadManagement\Entities\District;
 use Modules\LeadManagement\Entities\Lead;
 use Modules\LeadManagement\Entities\LeadCancellationReason;
+use Modules\LeadManagement\Entities\LeadHoldReason;
+use Modules\LeadManagement\Entities\ProviderHoldReason;
 use Modules\LeadManagement\Entities\LeadChangeLog;
 use Modules\LeadManagement\Entities\LeadFutureCustomerReason;
 use Modules\LeadManagement\Entities\LeadFutureCustomerReasonOption;
@@ -282,6 +284,10 @@ class LeadChangeLogService
                 'cancellation_reason_id' => 'Customer_cancellation_reasons',
                 'cancellation_reason_option_id' => 'Follow_up',
                 'cancellation_remarks' => 'Cancellation_Remarks',
+                'hold_reason_id' => 'Hold_reason',
+                'hold_reason_option_id' => 'Follow_up',
+                'hold_remarks' => 'Hold_remarks',
+                'hold_followup_at' => 'Follow_up',
             ],
             Lead::TYPE_PROVIDER => [
                 'district_id' => 'District',
@@ -297,6 +303,11 @@ class LeadChangeLogService
                 'provider_cancellation_reason_id' => 'Provider_cancellation_reasons',
                 'provider_cancellation_reason_option_id' => 'Follow_up',
                 'provider_cancellation_remarks' => 'Cancellation_Remarks',
+                'provider_cancellation_service' => 'Service',
+                'provider_hold_reason_id' => 'Hold_reason',
+                'provider_hold_reason_option_id' => 'Follow_up',
+                'provider_hold_remarks' => 'Hold_remarks',
+                'hold_followup_at' => 'Follow_up',
             ],
             Lead::TYPE_INVALID => [
                 'invalid_reason_id' => 'Reason',
@@ -386,14 +397,16 @@ class LeadChangeLogService
             'provider_lead_status_id' => ProviderLeadStatus::find($value)?->name ?? (string) $value,
             'cancellation_reason_id' => LeadCancellationReason::find($value)?->name ?? (string) $value,
             'provider_cancellation_reason_id' => ProviderCancellationReason::find($value)?->name ?? (string) $value,
+            'hold_reason_id' => LeadHoldReason::find($value)?->name ?? (string) $value,
+            'provider_hold_reason_id' => ProviderHoldReason::find($value)?->name ?? (string) $value,
             'invalid_reason_id' => LeadInvalidReason::find($value)?->name ?? (string) $value,
             'future_customer_reason_id' => LeadFutureCustomerReason::find($value)?->name ?? (string) $value,
             'future_customer_reason_option_id' => LeadFutureCustomerReasonOption::find($value)?->name ?? (string) $value,
             'future_provider_reason_id' => LeadFutureProviderReason::find($value)?->name ?? (string) $value,
-            'invalid_reason_option_id', 'future_provider_reason_option_id', 'cancellation_reason_option_id', 'provider_cancellation_reason_option_id' => LeadReasonFollowupOption::find($value)?->name ?? (string) $value,
+            'invalid_reason_option_id', 'future_provider_reason_option_id', 'cancellation_reason_option_id', 'provider_cancellation_reason_option_id', 'hold_reason_option_id', 'provider_hold_reason_option_id' => LeadReasonFollowupOption::find($value)?->name ?? (string) $value,
             'district_id' => District::find($value)?->name ?? (string) $value,
             'temporary_provider_id' => Provider::find($value)?->company_name ?? (string) $value,
-            'estimated_service_at' => $this->formatDateTime($value),
+            'estimated_service_at', 'hold_followup_at' => $this->formatDateTime($value),
             'estimated_service_value' => is_numeric($value) ? with_currency_symbol((float) $value) : (string) $value,
             default => (string) $value,
         };

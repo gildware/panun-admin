@@ -36,14 +36,14 @@
                             </div>
                             <div class="col-md-6">
                                 <label class="form-label" for="work_schedule">Full time or part time</label>
-                                <select id="work_schedule" class="form-control" name="work_schedule" required>
+                                <select id="work_schedule" class="form-control js-select" name="work_schedule" required>
                                     <option value="full_time" @selected(old('work_schedule', 'full_time') === 'full_time')>Full time</option>
                                     <option value="part_time" @selected(old('work_schedule') === 'part_time')>Part time</option>
                                 </select>
                             </div>
                             <div class="col-md-6">
                                 <label class="form-label" for="billing_type">Billing</label>
-                                <select id="billing_type" class="form-control" name="billing_type" required>
+                                <select id="billing_type" class="form-control js-select" name="billing_type" required>
                                     @foreach(\Modules\AdminModule\Entities\PeopleProfile::BILLING_TYPES as $value => $label)
                                         <option value="{{ $value }}" @selected(old('billing_type', 'billable') === $value)>{{ $label }}</option>
                                     @endforeach
@@ -51,14 +51,14 @@
                             </div>
                             <div class="col-md-6">
                                 <label class="form-label" for="requires_timesheet">Timesheet</label>
-                                <select id="requires_timesheet" class="form-control" name="requires_timesheet" required>
+                                <select id="requires_timesheet" class="form-control js-select" name="requires_timesheet" required>
                                     <option value="1" @selected((string) old('requires_timesheet', '1') === '1')>Required</option>
                                     <option value="0" @selected((string) old('requires_timesheet', '1') === '0')>Can skip</option>
                                 </select>
                             </div>
                             <div class="col-md-6">
                                 <label class="form-label" for="work_location">Work location</label>
-                                <select id="work_location" class="form-control" name="work_location">
+                                <select id="work_location" class="form-control js-select" name="work_location">
                                     <option value="">Not set</option>
                                     @foreach(\Modules\AdminModule\Entities\PeopleProfile::WORK_LOCATIONS as $value => $label)
                                         <option value="{{ $value }}" @selected(old('work_location') === $value)>{{ $label }}</option>

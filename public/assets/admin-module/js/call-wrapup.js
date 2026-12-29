@@ -1,4 +1,8 @@
 (function () {
+    if (window.top !== window.self) {
+        return;
+    }
+
     var pendingUrl = document.body.getAttribute('data-call-wrapup-pending');
     if (!pendingUrl) {
         return;
@@ -12,6 +16,19 @@
     var openIsLocked = false;
     var openedManually = false;
     var manualMutated = false;
+    var redirecting = false;
+    var flashKey = 'call-wrapup-flash';
+    var draftPrefix = 'call-wrapup-draft:';
+    var draftFields = ['wrapup-call-status', 'wrapup-remarks', 'wrapup-followup-at', 'wrapup-followup-reason', 'wrapup-wa-message', 'wrapup-skip-details'];
+    var draftBaseline = {};
+    var draftRestored = false;
+    var checkEpoch = 0;
+    var snoozeEndsAt = 0;
+    var snoozeTimer = null;
+    var splitOpen = false;
+    var splitKind = 'lead';
+    var splitPreview = null;
+    var splitStoragePrefix = 'call-wrapup-split:';
 
     function emitUpdated(callId) {
         try {
@@ -48,6 +65,47 @@
         }
     }
 
+    function showPendingFlash() {
+        try {
+            var raw = window.sessionStorage.getItem(flashKey);
+            if (!raw) {
+                return;
+            }
+            window.sessionStorage.removeItem(flashKey);
+            var flash = JSON.parse(raw);
+            if (flash && Date.now() - (flash.at || 0) < 60000) {
+                notify(flash.type, flash.message);
+            }
+        } catch (e) {}
+    }
+
+    function openLinkedRecord(payload) {
+        var target = new URL(payload.redirect_url, window.location.href);
+        var linked = Array.isArray(payload.linked_urls) ? payload.linked_urls : [payload.redirect_url];
+        var alreadyOpen = linked.some(function (url) {
+            return new URL(url, window.location.href).pathname === window.location.pathname;
+        });
+
+        var message = payload.whatsapp_warning || payload.message;
+        if (message) {
+            try {
+                window.sessionStorage.setItem(flashKey, JSON.stringify({
+                    type: payload.whatsapp_warning ? 'warning' : 'success',
+                    message: message,
+                    at: Date.now()
+                }));
+            } catch (e) {}
+        }
+
+        redirecting = true;
+        hideModal();
+        if (alreadyOpen) {
+            window.location.reload();
+        } else {
+            window.location.assign(target.href);
+        }
+    }
+
     function runScripts(container) {
         container.querySelectorAll('script').forEach(function (oldScript) {
             var script = document.createElement('script');
@@ -75,6 +133,717 @@
             kept.push(trimmed);
         });
         return kept.join('\n').trim();
+    }
+
+    var followupPickerState = {
+        datePop: null,
+        timePop: null,
+        dateView: null,
+        dateActive: false,
+        timeDraft: { hour: '', minute: '', meridiem: '' },
+        timeTyping: false,
+        bound: false
+    };
+
+    function pad2(n) {
+        return n < 10 ? '0' + n : String(n);
+    }
+
+    function isoDate(year, month, day) {
+        return year + '-' + pad2(month + 1) + '-' + pad2(day);
+    }
+
+    function todayIso() {
+        var now = new Date();
+        return isoDate(now.getFullYear(), now.getMonth(), now.getDate());
+    }
+
+    function parseFollowupLocal(value) {
+        var raw = String(value || '').trim();
+        var match = raw.match(/^(\d{4}-\d{2}-\d{2})[T ](\d{2}):(\d{2})/);
+        if (!match) {
+            return { date: '', time: '' };
+        }
+        return { date: match[1], time: match[2] + ':' + match[3] };
+    }
+
+    function formatFollowupDateLabel(iso) {
+        if (!iso) {
+            return '';
+        }
+        var parts = iso.split('-');
+        if (parts.length !== 3) {
+            return iso;
+        }
+        var months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+        var month = months[Number(parts[1]) - 1] || parts[1];
+        return Number(parts[2]) + ' ' + month + ' ' + parts[0];
+    }
+
+    function clockMinutes(value) {
+        var parts = String(value || '').split(':');
+        if (parts.length < 2 || parts[0] === '' || parts[1] === '') {
+            return null;
+        }
+        var hours = Number(parts[0]);
+        var minutes = Number(parts[1]);
+        if (!isFinite(hours) || !isFinite(minutes) || hours > 23 || minutes > 59) {
+            return null;
+        }
+        return (hours * 60) + minutes;
+    }
+
+    function formatClock(value) {
+        var total = clockMinutes(value);
+        if (total === null) {
+            return '';
+        }
+        var hour24 = Math.floor(total / 60);
+        var minute = total % 60;
+        var hour12 = hour24 % 12 || 12;
+        return pad2(hour12) + ':' + pad2(minute) + ' ' + (hour24 >= 12 ? 'PM' : 'AM');
+    }
+
+    function parseClock(text, requireMeridiem) {
+        var raw = String(text || '').trim().toUpperCase().replace(/\s+/g, ' ');
+        if (!raw || raw === '--:--') {
+            return null;
+        }
+        var mer = null;
+        var merMatch = raw.match(/\s*(A\.?M\.?|P\.?M\.?)$/);
+        if (merMatch) {
+            mer = merMatch[1].charAt(0) === 'A' ? 'AM' : 'PM';
+            raw = raw.slice(0, merMatch.index).trim();
+        }
+        raw = raw.replace(/\./g, ':');
+        var hour = null;
+        var minute = null;
+        var clock = raw.match(/^(\d{1,2}):(\d{2})$/);
+        if (clock) {
+            hour = Number(clock[1]);
+            minute = Number(clock[2]);
+        } else if (/^\d{3,4}$/.test(raw)) {
+            hour = Number(raw.length === 3 ? raw.slice(0, 1) : raw.slice(0, 2));
+            minute = Number(raw.length === 3 ? raw.slice(1) : raw.slice(2));
+        } else if (/^\d{1,2}$/.test(raw) && mer) {
+            hour = Number(raw);
+            minute = 0;
+        } else {
+            return null;
+        }
+        if (!isFinite(hour) || !isFinite(minute) || minute > 59 || hour < 0 || hour > 23) {
+            return null;
+        }
+        if (mer) {
+            if (hour < 1 || hour > 12) {
+                return null;
+            }
+            hour = hour % 12;
+            if (mer === 'PM') {
+                hour += 12;
+            }
+        } else if (requireMeridiem && hour < 13) {
+            return null;
+        }
+        return pad2(hour) + ':' + pad2(minute);
+    }
+
+    function followupPickerHost() {
+        return document.getElementById('call-wrapup-modal') || document.body;
+    }
+
+    function followupDateField() {
+        return document.getElementById('wrapup-followup-date');
+    }
+
+    function followupTimeField() {
+        return document.getElementById('wrapup-followup-time');
+    }
+
+    function followupTimeEntry() {
+        return document.getElementById('wrapup-followup-time-entry');
+    }
+
+    function followupTimeBtn() {
+        return document.getElementById('wrapup-followup-time-btn');
+    }
+
+    function closeFollowupDatePop() {
+        if (followupPickerState.datePop) {
+            followupPickerState.datePop.hidden = true;
+        }
+        followupPickerState.dateActive = false;
+    }
+
+    function closeFollowupTimePop() {
+        if (followupPickerState.timePop) {
+            followupPickerState.timePop.hidden = true;
+        }
+        followupPickerState.timeTyping = false;
+    }
+
+    function closeFollowupPickers() {
+        closeFollowupDatePop();
+        closeFollowupTimePop();
+    }
+
+    function ensureFollowupPops() {
+        var host = followupPickerHost();
+        var datePop = document.getElementById('wrapup-date-pop');
+        if (!datePop) {
+            datePop = document.createElement('div');
+            datePop.className = 'call-wrapup-date-pop';
+            datePop.id = 'wrapup-date-pop';
+            datePop.hidden = true;
+            datePop.innerHTML = ''
+                + '<div class="call-wrapup-date-pop-bar">'
+                + '<button type="button" data-date-nav="-1" aria-label="Previous month">‹</button>'
+                + '<select data-date-month aria-label="Month"></select>'
+                + '<select data-date-year aria-label="Year"></select>'
+                + '<button type="button" data-date-nav="1" aria-label="Next month">›</button>'
+                + '</div>'
+                + '<div class="call-wrapup-date-week" aria-hidden="true"><span>Mo</span><span>Tu</span><span>We</span><span>Th</span><span>Fr</span><span>Sa</span><span>Su</span></div>'
+                + '<div class="call-wrapup-date-grid" data-date-grid></div>';
+            var months = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+            var monthSelect = datePop.querySelector('[data-date-month]');
+            var yearSelect = datePop.querySelector('[data-date-year]');
+            months.forEach(function (name, index) {
+                var option = document.createElement('option');
+                option.value = String(index);
+                option.textContent = name;
+                monthSelect.appendChild(option);
+            });
+            var thisYear = new Date().getFullYear();
+            for (var year = thisYear + 5; year >= thisYear; year--) {
+                var yearOption = document.createElement('option');
+                yearOption.value = String(year);
+                yearOption.textContent = String(year);
+                yearSelect.appendChild(yearOption);
+            }
+        }
+        if (datePop.parentNode !== host) {
+            host.appendChild(datePop);
+        }
+        followupPickerState.datePop = datePop;
+
+        var timePop = document.getElementById('wrapup-time-pop');
+        if (!timePop) {
+            var hours = '';
+            var minutes = '';
+            for (var h = 1; h <= 12; h++) {
+                hours += '<button type="button" data-value="' + h + '">' + pad2(h) + '</button>';
+            }
+            for (var m = 0; m < 60; m += 5) {
+                minutes += '<button type="button" data-value="' + m + '">' + pad2(m) + '</button>';
+            }
+            timePop = document.createElement('div');
+            timePop.className = 'call-wrapup-time-pop';
+            timePop.id = 'wrapup-time-pop';
+            timePop.hidden = true;
+            timePop.innerHTML = ''
+                + '<input id="wrapup-time-typed" type="text" inputmode="text" autocomplete="off" spellcheck="false" placeholder="10:30 AM" aria-label="Type a time">'
+                + '<p class="call-wrapup-time-hint">Type a time, or pick hour, minute, and AM/PM. The list stays open until you press Done.</p>'
+                + '<div class="call-wrapup-time-block"><span>Hour</span><div class="call-wrapup-time-grid" data-time-list="hour">' + hours + '</div></div>'
+                + '<div class="call-wrapup-time-block"><span>Minute</span><div class="call-wrapup-time-grid" data-time-list="minute">' + minutes + '</div></div>'
+                + '<div class="call-wrapup-time-block"><span>AM / PM</span><div class="call-wrapup-time-meridiem"><button type="button" data-meridiem="AM">AM</button><button type="button" data-meridiem="PM">PM</button></div></div>'
+                + '<div class="call-wrapup-time-actions"><button type="button" data-time-cancel>Cancel</button><button type="button" data-time-done>Done</button></div>';
+        }
+        if (timePop.parentNode !== host) {
+            host.appendChild(timePop);
+        }
+        followupPickerState.timePop = timePop;
+    }
+
+    function placeFollowupPop(pop, anchor) {
+        if (!pop || !anchor) {
+            return;
+        }
+        pop.hidden = false;
+        var rect = anchor.getBoundingClientRect();
+        var top = rect.bottom + 6;
+        if (top + pop.offsetHeight > window.innerHeight - 8) {
+            top = Math.max(8, rect.top - pop.offsetHeight - 6);
+        }
+        pop.style.top = top + 'px';
+        pop.style.left = Math.max(8, Math.min(rect.left, window.innerWidth - pop.offsetWidth - 8)) + 'px';
+    }
+
+    function renderFollowupDatePop() {
+        var pop = followupPickerState.datePop;
+        var dateField = followupDateField();
+        if (!pop || !dateField) {
+            return;
+        }
+        var view = followupPickerState.dateView || new Date();
+        var year = view.getFullYear();
+        var month = view.getMonth();
+        var monthSelect = pop.querySelector('[data-date-month]');
+        var yearSelect = pop.querySelector('[data-date-year]');
+        var grid = pop.querySelector('[data-date-grid]');
+        if (![...yearSelect.options].some(function (option) { return option.value === String(year); })) {
+            var extra = document.createElement('option');
+            extra.value = String(year);
+            extra.textContent = String(year);
+            yearSelect.appendChild(extra);
+        }
+        monthSelect.value = String(month);
+        yearSelect.value = String(year);
+        if (typeof window.initAdminCompactPickers === "function") {
+            window.initAdminCompactPickers(pop);
+        }
+        grid.replaceChildren();
+        var start = (new Date(year, month, 1).getDay() + 6) % 7;
+        var days = new Date(year, month + 1, 0).getDate();
+        var selected = dateField.getAttribute('data-value') || '';
+        var today = todayIso();
+        for (var i = 0; i < start; i++) {
+            grid.appendChild(document.createElement('span'));
+        }
+        for (var day = 1; day <= days; day++) {
+            var button = document.createElement('button');
+            var value = isoDate(year, month, day);
+            button.type = 'button';
+            button.textContent = String(day);
+            button.dataset.value = value;
+            if (value === selected) {
+                button.className = 'is-selected';
+            }
+            if (value === today) {
+                button.classList.add('is-today');
+            }
+            if (value < today) {
+                button.disabled = true;
+                button.classList.add('is-disabled');
+            }
+            grid.appendChild(button);
+        }
+    }
+
+    function openFollowupDatePop() {
+        var dateField = followupDateField();
+        if (!dateField || dateField.disabled) {
+            return;
+        }
+        ensureFollowupPops();
+        closeFollowupTimePop();
+        var selected = dateField.getAttribute('data-value') || todayIso();
+        var parsed = new Date(selected + 'T00:00:00');
+        if (isNaN(parsed.getTime())) {
+            parsed = new Date();
+        }
+        followupPickerState.dateView = new Date(parsed.getFullYear(), parsed.getMonth(), 1);
+        followupPickerState.dateActive = true;
+        renderFollowupDatePop();
+        placeFollowupPop(followupPickerState.datePop, dateField);
+    }
+
+    function timeDraftValue() {
+        var draft = followupPickerState.timeDraft;
+        if (draft.hour === '' || draft.minute === '' || !draft.meridiem) {
+            return null;
+        }
+        var hour12 = Number(draft.hour);
+        var minute = Number(draft.minute);
+        if (!isFinite(hour12) || hour12 < 1 || hour12 > 12 || minute < 0 || minute > 59) {
+            return null;
+        }
+        var hour24 = hour12 % 12;
+        if (draft.meridiem === 'PM') {
+            hour24 += 12;
+        }
+        return pad2(hour24) + ':' + pad2(minute);
+    }
+
+    function timeDraftLabel() {
+        var draft = followupPickerState.timeDraft;
+        if (draft.hour === '' && draft.minute === '' && !draft.meridiem) {
+            return '';
+        }
+        var hour = draft.hour === '' ? '--' : pad2(Number(draft.hour));
+        var minute = draft.minute === '' ? '--' : pad2(Number(draft.minute));
+        return hour + ':' + minute + (draft.meridiem ? ' ' + draft.meridiem : '');
+    }
+
+    function draftFromTimeValue(value) {
+        var total = clockMinutes(value);
+        if (total === null) {
+            return { hour: '', minute: '', meridiem: '' };
+        }
+        var hour24 = Math.floor(total / 60);
+        return {
+            hour: String(hour24 % 12 || 12),
+            minute: String(total % 60),
+            meridiem: hour24 >= 12 ? 'PM' : 'AM'
+        };
+    }
+
+    function markFollowupTimeDraft() {
+        var pop = followupPickerState.timePop;
+        if (!pop) {
+            return;
+        }
+        var draft = followupPickerState.timeDraft;
+        pop.querySelectorAll('[data-time-list="hour"] button').forEach(function (button) {
+            button.classList.toggle('is-selected', draft.hour !== '' && Number(button.getAttribute('data-value')) === Number(draft.hour));
+        });
+        pop.querySelectorAll('[data-time-list="minute"] button').forEach(function (button) {
+            button.classList.toggle('is-selected', draft.minute !== '' && Number(button.getAttribute('data-value')) === Number(draft.minute));
+        });
+        pop.querySelectorAll('[data-meridiem]').forEach(function (button) {
+            button.classList.toggle('is-selected', button.getAttribute('data-meridiem') === draft.meridiem);
+        });
+        var done = pop.querySelector('[data-time-done]');
+        if (done) {
+            done.disabled = !timeDraftValue();
+        }
+    }
+
+    function showFollowupTimeDraft() {
+        markFollowupTimeDraft();
+        var typed = document.getElementById('wrapup-time-typed');
+        if (typed && !followupPickerState.timeTyping) {
+            typed.value = timeDraftLabel();
+        }
+    }
+
+    function applyFollowupTypedDraft() {
+        var typed = document.getElementById('wrapup-time-typed');
+        var parsed = parseClock(typed ? typed.value : '', false);
+        if (!parsed) {
+            return;
+        }
+        followupPickerState.timeDraft = draftFromTimeValue(parsed);
+    }
+
+    function openFollowupTimePop() {
+        var timeBtn = followupTimeBtn();
+        var timeField = followupTimeField();
+        if (!timeBtn || !timeField || timeField.disabled || timeBtn.disabled) {
+            return;
+        }
+        ensureFollowupPops();
+        closeFollowupDatePop();
+        followupPickerState.timeDraft = draftFromTimeValue(timeField.value);
+        followupPickerState.timeTyping = false;
+        followupPickerState.timePop.hidden = false;
+        showFollowupTimeDraft();
+        placeFollowupPop(followupPickerState.timePop, timeBtn.closest('.call-wrapup__time-control') || timeBtn);
+        var typed = document.getElementById('wrapup-time-typed');
+        if (typed) {
+            typed.focus();
+        }
+    }
+
+    function defaultFollowupTime() {
+        var now = new Date();
+        now.setMinutes(now.getMinutes() + 30);
+        return pad2(now.getHours()) + ':' + pad2(now.getMinutes());
+    }
+
+    function writeFollowupFromPicker() {
+        var hidden = document.getElementById('wrapup-followup-at');
+        var dateField = followupDateField();
+        var timeField = followupTimeField();
+        if (!hidden || !dateField || !timeField) {
+            return;
+        }
+        var dateVal = dateField.getAttribute('data-value') || '';
+        var timeVal = timeField.value || '';
+        hidden.value = (dateVal && timeVal) ? (dateVal + 'T' + timeVal) : '';
+        hidden.dispatchEvent(new Event('input', { bubbles: true }));
+        hidden.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+
+    function syncFollowupPickerUi() {
+        var hidden = document.getElementById('wrapup-followup-at');
+        var dateField = followupDateField();
+        var timeField = followupTimeField();
+        var timeEntry = followupTimeEntry();
+        var timeBtn = followupTimeBtn();
+        if (!hidden || !dateField || !timeField || !timeEntry) {
+            return;
+        }
+        var parsed = parseFollowupLocal(hidden.value);
+        dateField.setAttribute('data-value', parsed.date);
+        dateField.value = formatFollowupDateLabel(parsed.date);
+        timeField.value = parsed.time;
+        if (document.activeElement !== timeEntry) {
+            timeEntry.value = formatClock(parsed.time);
+        }
+        var disabled = !!hidden.disabled;
+        dateField.disabled = disabled;
+        timeField.disabled = disabled;
+        timeEntry.disabled = disabled;
+        if (timeBtn) {
+            timeBtn.disabled = disabled;
+        }
+        if (disabled) {
+            closeFollowupPickers();
+        }
+    }
+
+    function setFollowupPickerDate(iso) {
+        var dateField = followupDateField();
+        var timeField = followupTimeField();
+        if (!dateField) {
+            return;
+        }
+        dateField.setAttribute('data-value', iso || '');
+        dateField.value = formatFollowupDateLabel(iso || '');
+        if (timeField && !timeField.value) {
+            timeField.value = defaultFollowupTime();
+            var timeEntry = followupTimeEntry();
+            if (timeEntry) {
+                timeEntry.value = formatClock(timeField.value);
+            }
+        }
+        writeFollowupFromPicker();
+    }
+
+    function setFollowupPickerTime(hm) {
+        var dateField = followupDateField();
+        var timeField = followupTimeField();
+        var timeEntry = followupTimeEntry();
+        if (!timeField) {
+            return;
+        }
+        timeField.value = hm || '';
+        if (timeEntry) {
+            timeEntry.value = formatClock(hm || '');
+        }
+        if (dateField && !(dateField.getAttribute('data-value') || '') && hm) {
+            var today = todayIso();
+            var candidate = today + 'T' + hm;
+            var parsed = new Date(candidate);
+            var dateIso = (!isNaN(parsed.getTime()) && parsed.getTime() > Date.now()) ? today : isoDate(
+                new Date(Date.now() + 86400000).getFullYear(),
+                new Date(Date.now() + 86400000).getMonth(),
+                new Date(Date.now() + 86400000).getDate()
+            );
+            dateField.setAttribute('data-value', dateIso);
+            dateField.value = formatFollowupDateLabel(dateIso);
+        }
+        writeFollowupFromPicker();
+    }
+
+    function commitFollowupTimePop() {
+        var value = timeDraftValue();
+        if (!value) {
+            return;
+        }
+        setFollowupPickerTime(value);
+        closeFollowupTimePop();
+    }
+
+    function bindFollowupPickerEvents() {
+        if (followupPickerState.bound) {
+            return;
+        }
+        followupPickerState.bound = true;
+
+        document.addEventListener('click', function (event) {
+            var dateField = event.target.closest('#wrapup-followup-date');
+            if (dateField) {
+                event.preventDefault();
+                if (followupPickerState.dateActive && followupPickerState.datePop && !followupPickerState.datePop.hidden) {
+                    closeFollowupDatePop();
+                    return;
+                }
+                openFollowupDatePop();
+                return;
+            }
+            var timeBtn = event.target.closest('#wrapup-followup-time-btn');
+            if (timeBtn) {
+                event.preventDefault();
+                if (followupPickerState.timePop && !followupPickerState.timePop.hidden) {
+                    if (timeDraftValue()) {
+                        commitFollowupTimePop();
+                    } else {
+                        closeFollowupTimePop();
+                    }
+                    return;
+                }
+                openFollowupTimePop();
+                return;
+            }
+            if (followupPickerState.datePop && !followupPickerState.datePop.hidden) {
+                if (!followupPickerState.datePop.contains(event.target)) {
+                    closeFollowupDatePop();
+                }
+            }
+            if (followupPickerState.timePop && !followupPickerState.timePop.hidden) {
+                if (!followupPickerState.timePop.contains(event.target) && event.target.id !== 'wrapup-followup-time-entry') {
+                    if (timeDraftValue()) {
+                        commitFollowupTimePop();
+                    } else {
+                        closeFollowupTimePop();
+                    }
+                }
+            }
+        });
+
+        document.addEventListener('click', function (event) {
+            var pop = followupPickerState.datePop;
+            if (!pop || pop.hidden || !pop.contains(event.target)) {
+                return;
+            }
+            event.stopPropagation();
+            var nav = event.target.closest('[data-date-nav]');
+            if (nav) {
+                var view = followupPickerState.dateView || new Date();
+                followupPickerState.dateView = new Date(view.getFullYear(), view.getMonth() + Number(nav.getAttribute('data-date-nav')), 1);
+                renderFollowupDatePop();
+                placeFollowupPop(pop, followupDateField());
+                return;
+            }
+            var day = event.target.closest('[data-value]');
+            if (!day || day.disabled) {
+                return;
+            }
+            setFollowupPickerDate(day.dataset.value);
+            closeFollowupDatePop();
+        });
+
+        document.addEventListener('change', function (event) {
+            var pop = followupPickerState.datePop;
+            if (!pop || !pop.contains(event.target)) {
+                return;
+            }
+            if (event.target.matches('[data-date-month], [data-date-year]')) {
+                followupPickerState.dateView = new Date(Number(pop.querySelector('[data-date-year]').value), Number(pop.querySelector('[data-date-month]').value), 1);
+                renderFollowupDatePop();
+                placeFollowupPop(pop, followupDateField());
+            }
+        });
+
+        document.addEventListener('click', function (event) {
+            var pop = followupPickerState.timePop;
+            if (!pop || pop.hidden || !pop.contains(event.target)) {
+                return;
+            }
+            event.stopPropagation();
+            var hourBtn = event.target.closest('[data-time-list="hour"] [data-value]');
+            if (hourBtn) {
+                followupPickerState.timeDraft.hour = hourBtn.getAttribute('data-value');
+                followupPickerState.timeTyping = false;
+                showFollowupTimeDraft();
+                return;
+            }
+            var minuteBtn = event.target.closest('[data-time-list="minute"] [data-value]');
+            if (minuteBtn) {
+                followupPickerState.timeDraft.minute = minuteBtn.getAttribute('data-value');
+                followupPickerState.timeTyping = false;
+                showFollowupTimeDraft();
+                return;
+            }
+            var merBtn = event.target.closest('[data-meridiem]');
+            if (merBtn) {
+                followupPickerState.timeDraft.meridiem = merBtn.getAttribute('data-meridiem');
+                followupPickerState.timeTyping = false;
+                showFollowupTimeDraft();
+                return;
+            }
+            if (event.target.closest('[data-time-cancel]')) {
+                closeFollowupTimePop();
+                return;
+            }
+            if (event.target.closest('[data-time-done]')) {
+                commitFollowupTimePop();
+            }
+        });
+
+        document.addEventListener('input', function (event) {
+            if (event.target && event.target.id === 'wrapup-time-typed') {
+                followupPickerState.timeTyping = true;
+                applyFollowupTypedDraft();
+                markFollowupTimeDraft();
+                return;
+            }
+            if (event.target && event.target.id === 'wrapup-followup-time-entry') {
+                var parsed = parseClock(event.target.value, false);
+                if (parsed) {
+                    setFollowupPickerTime(parsed);
+                }
+            }
+        });
+
+        document.addEventListener('focusout', function (event) {
+            if (!event.target || event.target.id !== 'wrapup-followup-time-entry') {
+                return;
+            }
+            var parsed = parseClock(event.target.value, false);
+            if (parsed) {
+                setFollowupPickerTime(parsed);
+            } else {
+                syncFollowupPickerUi();
+            }
+        });
+
+        document.addEventListener('keydown', function (event) {
+            if (event.key === 'Escape') {
+                if (followupPickerState.timePop && !followupPickerState.timePop.hidden) {
+                    closeFollowupTimePop();
+                    event.preventDefault();
+                    return;
+                }
+                if (followupPickerState.datePop && !followupPickerState.datePop.hidden) {
+                    closeFollowupDatePop();
+                    event.preventDefault();
+                }
+                return;
+            }
+            if (event.key === 'Enter' && event.target && event.target.id === 'wrapup-time-typed') {
+                event.preventDefault();
+                followupPickerState.timeTyping = false;
+                applyFollowupTypedDraft();
+                if (timeDraftValue()) {
+                    commitFollowupTimePop();
+                }
+            }
+            if (event.key === 'Enter' && event.target && event.target.id === 'wrapup-followup-time-entry') {
+                event.preventDefault();
+                var parsed = parseClock(event.target.value, false);
+                if (parsed) {
+                    setFollowupPickerTime(parsed);
+                }
+            }
+        });
+
+        document.addEventListener('mousedown', function (event) {
+            if (followupPickerState.datePop && followupPickerState.datePop.contains(event.target)) {
+                event.stopPropagation();
+            }
+            if (followupPickerState.timePop && followupPickerState.timePop.contains(event.target)) {
+                event.stopPropagation();
+            }
+        });
+
+        window.addEventListener('resize', function () {
+            if (followupPickerState.datePop && !followupPickerState.datePop.hidden) {
+                placeFollowupPop(followupPickerState.datePop, followupDateField());
+            }
+            if (followupPickerState.timePop && !followupPickerState.timePop.hidden) {
+                placeFollowupPop(followupPickerState.timePop, followupTimeBtn());
+            }
+        });
+
+        document.addEventListener('scroll', function () {
+            if (followupPickerState.datePop && !followupPickerState.datePop.hidden) {
+                placeFollowupPop(followupPickerState.datePop, followupDateField());
+            }
+            if (followupPickerState.timePop && !followupPickerState.timePop.hidden) {
+                placeFollowupPop(followupPickerState.timePop, followupTimeBtn());
+            }
+        }, true);
+    }
+
+    function initFollowupDateTimePicker() {
+        if (!document.getElementById('wrapup-followup-at') || !followupDateField()) {
+            return;
+        }
+        ensureFollowupPops();
+        bindFollowupPickerEvents();
+        syncFollowupPickerUi();
     }
 
     function bindWrapupValidation() {
@@ -302,6 +1071,140 @@
                 loadWaTemplatesIfNeeded();
             }
             evaluateMain();
+        }
+
+        var waSendToInput = document.getElementById('wrapup-wa-send-to');
+        var waRecipientPhoneInput = document.getElementById('wrapup-wa-recipient-phone');
+        var waNewPhoneWrap = document.getElementById('wrapup-wa-new-phone-wrap');
+        var waNewPhoneInput = document.getElementById('wrapup-wa-new-phone');
+        var waRecipientError = document.getElementById('wrapup-wa-recipient-error');
+        var waRecipientPhoneLabel = document.getElementById('wrapup-wa-recipient-phone-label');
+        var waMessagePhoneLabel = document.getElementById('wrapup-wa-message-phone');
+        var waPreviewPhoneLabel = document.getElementById('wrapup-wa-preview-phone');
+        var waWindowChip = document.getElementById('wrapup-wa-window-chip');
+        var waSendTypeBar = document.getElementById('wrapup-wa-sendtype-bar');
+        var waRecipientLookupTimer = null;
+        var waRecipientLookupSeq = 0;
+        var waRecipientReady = true;
+        var waRecipientMessage = '';
+
+        function lastTenDigits(value) {
+            var digits = String(value || '').replace(/\D+/g, '');
+            return digits.length >= 10 ? digits.slice(-10) : digits;
+        }
+
+        function displayPhone(value) {
+            var digits = lastTenDigits(value);
+            if (digits.length === 10) return '+91' + digits;
+            return String(value || '').trim();
+        }
+
+        function setRecipientError(message) {
+            waRecipientMessage = message || '';
+            waRecipientReady = !waRecipientMessage;
+            if (waRecipientError) {
+                waRecipientError.textContent = waRecipientMessage;
+                waRecipientError.hidden = !waRecipientMessage;
+            }
+        }
+
+        function applyRecipientPhone(phone, sendTo) {
+            var display = displayPhone(phone) || (waBox ? (waBox.getAttribute('data-wa-default-phone') || 'customer') : 'customer');
+            if (waRecipientPhoneInput) waRecipientPhoneInput.value = display === 'customer' ? '' : display;
+            if (waSendToInput) waSendToInput.value = sendTo;
+            if (waBox) waBox.setAttribute('data-wa-phone', display === 'customer' ? '' : display);
+            if (waRecipientPhoneLabel) waRecipientPhoneLabel.textContent = display;
+            if (waMessagePhoneLabel) waMessagePhoneLabel.textContent = display;
+            if (waPreviewPhoneLabel) waPreviewPhoneLabel.textContent = display;
+        }
+
+        function applyRecipientSession(sessionOpen) {
+            if (!waBox) return;
+            var originalOpen = waBox.getAttribute('data-wa-original-session-open') === '1';
+            var open = originalOpen && sessionOpen;
+            waBox.setAttribute('data-wa-session-open', open ? '1' : '0');
+            waBox.classList.toggle('is-open', open);
+            waBox.classList.toggle('is-template', !open);
+            if (waSendTypeBar) waSendTypeBar.hidden = !open;
+            if (waWindowChip) {
+                waWindowChip.textContent = open ? '24h window open' : '24h closed · Template only';
+                waWindowChip.classList.toggle('is-ok', open);
+                waWindowChip.classList.toggle('is-need', !open);
+            }
+            setWaSendType(open ? (waSendTypeInput ? waSendTypeInput.value : 'text') : 'template');
+        }
+
+        function lookupRecipientStatus(phone) {
+            if (!waBox) return;
+            var url = waBox.getAttribute('data-wa-recipient-url');
+            var defaultPhone = waBox.getAttribute('data-wa-default-phone') || '';
+            if (!url || lastTenDigits(phone) === lastTenDigits(defaultPhone)) {
+                setRecipientError('');
+                applyRecipientSession(waBox.getAttribute('data-wa-original-session-open') === '1');
+                evaluateMain();
+                return;
+            }
+            var seq = ++waRecipientLookupSeq;
+            waRecipientReady = false;
+            evaluateMain();
+            fetch(url + (url.indexOf('?') === -1 ? '?' : '&') + 'phone=' + encodeURIComponent(phone), {
+                headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+                credentials: 'same-origin'
+            }).then(function (response) {
+                return response.json().then(function (data) {
+                    return { ok: response.ok, data: data || {} };
+                });
+            }).then(function (result) {
+                if (seq !== waRecipientLookupSeq) return;
+                if (!result.ok || !result.data.ok) {
+                    setRecipientError(result.data.message || 'This number cannot receive the WhatsApp update.');
+                    evaluateMain();
+                    return;
+                }
+                setRecipientError('');
+                applyRecipientPhone(result.data.phone || phone, 'other');
+                applyRecipientSession(!!result.data.session_open);
+                if (result.data.already_sent && waModeInput && waModeInput.value === 'already_sent') {
+                    setWaMode('already_sent');
+                } else if (!result.data.already_sent && waModeInput && waModeInput.value === 'already_sent') {
+                    setWaMode('send');
+                }
+                evaluateMain();
+            }).catch(function () {
+                if (seq !== waRecipientLookupSeq) return;
+                setRecipientError('Could not check this number right now.');
+                evaluateMain();
+            });
+        }
+
+        function syncRecipientChoice() {
+            if (!waBox || waBox.getAttribute('data-wa-can-send-other') !== '1') {
+                applyRecipientPhone(waBox ? (waBox.getAttribute('data-wa-default-phone') || '') : '', 'called');
+                setRecipientError('');
+                return;
+            }
+            var selected = waBox.querySelector('input[name="wrapup_wa_recipient_choice"]:checked');
+            var kind = selected ? (selected.getAttribute('data-wa-recipient-kind') || 'called') : 'called';
+            if (kind === 'new') {
+                if (waNewPhoneWrap) waNewPhoneWrap.hidden = false;
+                var typed = waNewPhoneInput ? String(waNewPhoneInput.value || '').trim() : '';
+                applyRecipientPhone(typed, 'other');
+                if (lastTenDigits(typed).length < 8) {
+                    setRecipientError('Enter the other customer number.');
+                    evaluateMain();
+                    return;
+                }
+                if (waRecipientLookupTimer) clearTimeout(waRecipientLookupTimer);
+                waRecipientLookupTimer = setTimeout(function () {
+                    lookupRecipientStatus(typed);
+                }, 280);
+                return;
+            }
+            if (waNewPhoneWrap) waNewPhoneWrap.hidden = true;
+            var digits = selected ? String(selected.value || '') : '';
+            var sendTo = kind === 'called' ? 'called' : 'other';
+            applyRecipientPhone(digits, sendTo);
+            lookupRecipientStatus(digits);
         }
 
         function renderWaTemplatePreview(tpl) {
@@ -876,6 +1779,13 @@
             if (waTemplateInput && waSendTypeInput && waSendTypeInput.value === 'template') {
                 loadWaTemplatesIfNeeded();
             }
+            waBox.querySelectorAll('input[name="wrapup_wa_recipient_choice"]').forEach(function (radio) {
+                radio.addEventListener('change', syncRecipientChoice);
+            });
+            if (waNewPhoneInput) {
+                waNewPhoneInput.addEventListener('input', syncRecipientChoice);
+            }
+            syncRecipientChoice();
             if (waDraftBtn && waMessageEl) {
                 waDraftBtn.addEventListener('click', function () {
                     var draftUrl = waBox.getAttribute('data-wa-draft-url');
@@ -937,6 +1847,7 @@
             if (followupAtEl) {
                 followupAtEl.disabled = skipFollowup;
                 followupAtEl.required = !skipFollowup;
+                syncFollowupPickerUi();
             }
             if (followupReasonEl) {
                 followupReasonEl.disabled = skipFollowup;
@@ -989,6 +1900,11 @@
                 var waMinOther = parseInt(waBox.getAttribute('data-wa-min-other') || '8', 10) || 8;
 
                 if (waMode === 'send') {
+                    if (waBox.getAttribute('data-wa-can-send-other') === '1' && waSendToInput && waSendToInput.value === 'other') {
+                        if (!waRecipientReady) {
+                            missing.push(waRecipientMessage || 'check the other WhatsApp number');
+                        }
+                    }
                     if (waSendType === 'text' && waSessionOpen) {
                         waActionKind = 'send_text';
                         var waLen = waMessageEl ? waMessageEl.value.trim().length : 0;
@@ -1116,6 +2032,7 @@
             }
         }
 
+        initFollowupDateTimePicker();
         if (mainForm && mainForm.dataset.validationBound !== '1') {
             mainForm.dataset.validationBound = '1';
             if (remarksEl) {
@@ -1148,6 +2065,7 @@
                     }
                     if (followupAtEl) {
                         followupAtEl.value = formatDateTimeLocal(target);
+                        syncFollowupPickerUi();
                         syncCallbackTemplateInputs();
                     }
                     if (followupReasonEl && (!followupReasonEl.value.trim() || followupReasonEl.dataset.autofilled === '1')) {
@@ -1312,6 +2230,14 @@
                 }
                 return;
             }
+            clearDraft(openCallId);
+            draftRestored = false;
+            var openLinkedToggle = form.querySelector('#wrapup-open-linked');
+            var openLinkedAfterClose = !openLinkedToggle || openLinkedToggle.checked;
+            if (result.payload && result.payload.redirect_url && openLinkedAfterClose) {
+                openLinkedRecord(result.payload);
+                return;
+            }
             if (result.payload && result.payload.whatsapp_warning) {
                 notify('warning', result.payload.whatsapp_warning);
             } else if (result.payload && result.payload.message) {
@@ -1343,6 +2269,140 @@
                 instance.hide();
             }
         }
+        closeLinkConfirmModal();
+    }
+
+    var pendingConfirmForm = null;
+    var pendingConfirmBtn = null;
+
+    function getLinkConfirmModal() {
+        return document.getElementById('call-wrapup-link-confirm-modal');
+    }
+
+    function closeLinkConfirmModal() {
+        var modal = getLinkConfirmModal();
+        pendingConfirmForm = null;
+        pendingConfirmBtn = null;
+        if (modal && modal.classList.contains('show') && window.bootstrap && bootstrap.Modal) {
+            var instance = bootstrap.Modal.getInstance(modal);
+            if (instance) {
+                instance.hide();
+            }
+        }
+    }
+
+    function raiseConfirmBackdrop() {
+        var backdrops = document.querySelectorAll('.modal-backdrop');
+        if (backdrops.length > 0) {
+            var last = backdrops[backdrops.length - 1];
+            last.classList.add('call-wrapup-confirm-backdrop');
+            last.style.zIndex = '2195';
+        }
+    }
+
+    function bindLinkConfirmModal() {
+        var modal = getLinkConfirmModal();
+        if (!modal) {
+            return;
+        }
+        if (modal.parentElement !== document.body) {
+            document.body.appendChild(modal);
+        }
+        var duplicates = document.querySelectorAll('#call-wrapup-link-confirm-modal');
+        if (duplicates.length > 1) {
+            Array.prototype.slice.call(duplicates, 1).forEach(function (duplicate) {
+                duplicate.remove();
+            });
+            modal = getLinkConfirmModal();
+        }
+        if (!modal || modal.dataset.bound === '1') {
+            return;
+        }
+        modal.dataset.bound = '1';
+        var reason = document.getElementById('call-wrapup-link-confirm-reason');
+        var submitBtn = document.getElementById('call-wrapup-link-confirm-submit');
+        if (reason && submitBtn) {
+            reason.addEventListener('change', function () {
+                submitBtn.disabled = !reason.checked;
+            });
+        }
+        if (submitBtn) {
+            submitBtn.addEventListener('click', function () {
+                if (!pendingConfirmForm || (reason && !reason.checked)) {
+                    return;
+                }
+                var form = pendingConfirmForm;
+                var btn = pendingConfirmBtn;
+                form.dataset.wrapupConfirmed = '1';
+                pendingConfirmForm = null;
+                pendingConfirmBtn = null;
+                var instance = window.bootstrap && bootstrap.Modal ? bootstrap.Modal.getInstance(modal) : null;
+                if (instance) {
+                    modal.addEventListener('hidden.bs.modal', function () {
+                        submitAsyncLinkForm(form, btn);
+                    }, { once: true });
+                    instance.hide();
+                    return;
+                }
+                submitAsyncLinkForm(form, btn);
+            });
+        }
+        modal.addEventListener('shown.bs.modal', raiseConfirmBackdrop);
+        modal.addEventListener('hidden.bs.modal', function () {
+            restoreActionButton(pendingConfirmBtn);
+            pendingConfirmForm = null;
+            pendingConfirmBtn = null;
+            if (reason) {
+                reason.checked = false;
+            }
+            if (submitBtn) {
+                submitBtn.disabled = true;
+            }
+            if (!document.body.classList.contains('call-wrapup-open')) {
+                return;
+            }
+            document.body.classList.add('modal-open');
+        });
+    }
+
+    function openLinkConfirmModal(form, triggerBtn) {
+        bindLinkConfirmModal();
+        var modal = getLinkConfirmModal();
+        if (!modal || !window.bootstrap || !bootstrap.Modal) {
+            notify('error', 'Could not open the link confirmation.');
+            return;
+        }
+        pendingConfirmForm = form;
+        pendingConfirmBtn = triggerBtn || null;
+        var title = document.getElementById('call-wrapup-link-confirm-target');
+        var meta = document.getElementById('call-wrapup-link-confirm-meta');
+        var warning = document.getElementById('call-wrapup-link-confirm-warning');
+        var reason = document.getElementById('call-wrapup-link-confirm-reason');
+        var reasonLabel = document.getElementById('call-wrapup-link-confirm-reason-label');
+        var submitBtn = document.getElementById('call-wrapup-link-confirm-submit');
+        if (title) {
+            title.textContent = form.getAttribute('data-wrapup-confirm-title') || '';
+        }
+        if (meta) {
+            meta.textContent = form.getAttribute('data-wrapup-confirm-meta') || '';
+        }
+        if (warning) {
+            warning.textContent = form.getAttribute('data-wrapup-confirm-warning') || '';
+        }
+        if (reasonLabel) {
+            reasonLabel.textContent = form.getAttribute('data-wrapup-confirm-reason') || '';
+        }
+        if (reason) {
+            reason.checked = false;
+        }
+        if (submitBtn) {
+            submitBtn.disabled = true;
+            submitBtn.textContent = form.getAttribute('data-wrapup-confirm-submit') || submitBtn.textContent;
+        }
+        bootstrap.Modal.getOrCreateInstance(modal, {
+            backdrop: 'static',
+            keyboard: true
+        }).show();
     }
 
     function reloadModalBody(preserveDraft) {
@@ -1387,6 +2447,7 @@
             }
             destroyWrapupSelects();
             bodyEl.innerHTML = freshBody.innerHTML;
+            captureDraftBaseline();
             if (preserveDraft) {
                 if (draftCallStatus) {
                     var nextCs = document.getElementById('wrapup-call-status');
@@ -1409,6 +2470,8 @@
                 }
             }
             bindWrapupValidation();
+            bindLinkConfirmModal();
+            bindWrapupSplit();
             if (typeof window.bootCallLinkModal === 'function') {
                 window.bootCallLinkModal();
             }
@@ -1417,17 +2480,33 @@
         }).catch(function () {});
     }
 
+    function restoreActionButton(btn) {
+        if (!btn) {
+            return;
+        }
+        btn.disabled = false;
+        btn.classList.remove('is-loading');
+        btn.removeAttribute('aria-busy');
+        if (btn.dataset.originalHtml != null) {
+            btn.innerHTML = btn.dataset.originalHtml;
+            delete btn.dataset.originalHtml;
+        }
+        delete btn.dataset.loading;
+    }
+
     function submitAsyncLinkForm(form, triggerBtn) {
         if (!form || form.dataset.submitting === '1') {
             return;
         }
-        var confirmText = form.getAttribute('data-wrapup-confirm');
-        if (confirmText && !window.confirm(confirmText)) {
+        var needsConfirm = form.getAttribute('data-wrapup-confirm') === '1';
+        if (needsConfirm && form.dataset.wrapupConfirmed !== '1') {
+            openLinkConfirmModal(form, triggerBtn);
             return;
         }
+        form.dataset.wrapupConfirmed = '0';
 
         form.dataset.submitting = '1';
-        var btn = triggerBtn || form.querySelector('button[type="submit"], button:not([type])');
+        var btn = triggerBtn || form.querySelector('button[type="submit"], button[data-wrapup-async-link-btn], button:not([type])');
         if (btn) {
             btn.disabled = true;
         }
@@ -1450,9 +2529,7 @@
             if (!result.ok) {
                 var errMsg = (result.payload && result.payload.message) || 'Could not link this call.';
                 notify('error', errMsg);
-                if (btn) {
-                    btn.disabled = false;
-                }
+                restoreActionButton(btn);
                 return;
             }
             manualMutated = true;
@@ -1463,15 +2540,26 @@
             return reloadModalBody(true);
         }).catch(function () {
             notify('error', 'Could not link this call.');
-            if (btn) {
-                btn.disabled = false;
-            }
+            restoreActionButton(btn);
         }).finally(function () {
             form.dataset.submitting = '0';
         });
     }
 
     window.submitWrapupAsyncLinkForm = submitAsyncLinkForm;
+
+    document.addEventListener('click', function (event) {
+        var btn = event.target.closest('[data-wrapup-async-link-btn]');
+        if (!btn) {
+            return;
+        }
+        var form = btn.form || btn.closest('form');
+        if (!form || form.getAttribute('data-wrapup-async-link') !== '1') {
+            return;
+        }
+        event.preventDefault();
+        submitAsyncLinkForm(form, btn);
+    });
 
     document.addEventListener('submit', function (event) {
         var form = event.target;
@@ -1487,7 +2575,7 @@
         }
         event.preventDefault();
         submitAsyncLinkForm(form, event.submitter || null);
-    });
+    }, true);
 
     function destroyWrapupSelects() {
         if (!window.jQuery || !window.jQuery.fn || !window.jQuery.fn.select2) {
@@ -1505,10 +2593,22 @@
 
     function cleanupModalDom() {
         var root = getRoot();
+        closeFollowupPickers();
         destroyWrapupSelects();
         document.body.classList.remove('call-wrapup-open', 'call-wrapup-lock');
         if (root) {
             root.innerHTML = '';
+        }
+        var confirmModal = getLinkConfirmModal();
+        if (confirmModal) {
+            closeLinkConfirmModal();
+            if (window.bootstrap && bootstrap.Modal) {
+                var confirmInstance = bootstrap.Modal.getInstance(confirmModal);
+                if (confirmInstance) {
+                    confirmInstance.dispose();
+                }
+            }
+            confirmModal.remove();
         }
         if (!document.querySelector('.modal.show')) {
             document.querySelectorAll('.modal-backdrop').forEach(function (backdrop) {
@@ -1520,11 +2620,90 @@
         }
     }
 
+    function readDraftFields() {
+        var values = {};
+        draftFields.forEach(function (id) {
+            var el = document.getElementById(id);
+            if (el) values[id] = el.value || '';
+        });
+        var noFollowup = document.getElementById('wrapup-no-followup');
+        if (noFollowup) values['wrapup-no-followup'] = noFollowup.checked ? '1' : '0';
+        return values;
+    }
+
+    function captureDraftBaseline() {
+        draftBaseline = readDraftFields();
+    }
+
+    function clearDraft(callId) {
+        if (!callId) return;
+        try { window.sessionStorage.removeItem(draftPrefix + callId); } catch (e) {}
+    }
+
+    function saveDraft(callId) {
+        if (!callId) return;
+        var current = readDraftFields();
+        var changed = {};
+        Object.keys(current).forEach(function (id) {
+            if (current[id] !== (draftBaseline[id] || '')) {
+                changed[id] = current[id];
+            }
+        });
+        if (!Object.keys(changed).length) {
+            clearDraft(callId);
+            return;
+        }
+        try {
+            window.sessionStorage.setItem(draftPrefix + callId, JSON.stringify({ at: Date.now(), fields: changed }));
+        } catch (e) {}
+    }
+
+    function restoreDraft(callId) {
+        draftRestored = false;
+        var draft = null;
+        try {
+            draft = JSON.parse(window.sessionStorage.getItem(draftPrefix + callId) || 'null');
+        } catch (e) {}
+        clearDraft(callId);
+        if (!draft || !draft.fields || Date.now() - (draft.at || 0) > 60 * 60 * 1000) {
+            return;
+        }
+        draftRestored = true;
+        Object.keys(draft.fields).forEach(function (id) {
+            var el = document.getElementById(id);
+            if (!el) return;
+            var value = String(draft.fields[id] || '');
+            if (id === 'wrapup-no-followup') {
+                el.checked = value === '1';
+                return;
+            }
+            if (id === 'wrapup-call-status') {
+                var btn = document.querySelector('#wrapup-call-status-box [data-call-status="' + value + '"]');
+                if (!btn || btn.disabled) return;
+            }
+            el.value = value;
+            if (id === 'wrapup-remarks') el.dataset.autofilled = '0';
+            if (id === 'wrapup-followup-reason') el.dataset.manualEdit = value.trim() !== '' ? '1' : '0';
+        });
+        syncFollowupPickerUi();
+    }
+
+    function keepRestoredDraft() {
+        if (draftRestored && openCallId && document.getElementById('call-wrapup-modal')) {
+            saveDraft(openCallId);
+        }
+        draftRestored = false;
+    }
+
     function hideModal() {
         var modalEl = document.getElementById('call-wrapup-modal');
+        keepRestoredDraft();
         openIsLocked = false;
         openedManually = false;
         manualMutated = false;
+        splitOpen = false;
+        splitKind = 'lead';
+        splitPreview = null;
         openCallId = null;
         activeModalUrl = null;
         document.body.classList.remove('call-wrapup-open', 'call-wrapup-lock');
@@ -1535,6 +2714,220 @@
             }
         }
         cleanupModalDom();
+    }
+
+    function splitStateKey() {
+        return splitStoragePrefix + (openCallId || '');
+    }
+
+    function readSplitPref() {
+        if (!openCallId) {
+            return null;
+        }
+        try {
+            return JSON.parse(window.sessionStorage.getItem(splitStateKey()) || 'null');
+        } catch (e) {
+            return null;
+        }
+    }
+
+    function writeSplitPref() {
+        if (!openCallId) {
+            return;
+        }
+        try {
+            window.sessionStorage.setItem(splitStateKey(), JSON.stringify({
+                open: splitOpen,
+                kind: splitKind
+            }));
+        } catch (e) {}
+    }
+
+    function splitRecord(kind) {
+        var root = document.querySelector('#call-wrapup-modal .call-wrapup');
+        if (!root) {
+            return null;
+        }
+        var url = root.getAttribute('data-split-' + kind + '-url') || '';
+        if (!url) {
+            return null;
+        }
+        return {
+            kind: kind,
+            url: url,
+            tab: root.getAttribute('data-split-' + kind + '-tab-url') || url,
+            title: root.getAttribute('data-split-' + kind + '-title') || kind
+        };
+    }
+
+    function activeSplitRecord() {
+        if (splitPreview && splitPreview.url) {
+            return splitPreview;
+        }
+        return splitRecord(splitKind) || splitRecord('lead') || splitRecord('booking');
+    }
+
+    function paintSplitChrome() {
+        var modal = document.getElementById('call-wrapup-modal');
+        var openLabel = (modal && modal.getAttribute('data-label-split-open')) || 'View side by side';
+        var hideLabel = (modal && modal.getAttribute('data-label-split-hide')) || 'Hide side by side';
+        document.querySelectorAll('[data-wrapup-split-label]').forEach(function (el) {
+            el.textContent = splitOpen ? hideLabel : openLabel;
+        });
+        var current = activeSplitRecord();
+        var title = document.getElementById('wrapup-split-title');
+        var kindEl = document.getElementById('wrapup-split-kind');
+        var tab = document.getElementById('wrapup-split-new-tab');
+        if (title && current) {
+            title.textContent = current.title;
+        }
+        if (kindEl && modal && current) {
+            kindEl.textContent = current.kind === 'booking'
+                ? (modal.getAttribute('data-label-booking') || 'Booking')
+                : (modal.getAttribute('data-label-lead') || 'Lead');
+        }
+        if (tab && current) {
+            tab.href = current.tab;
+        }
+        document.querySelectorAll('[data-wrapup-split-kind]').forEach(function (btn) {
+            btn.classList.toggle('is-active', btn.getAttribute('data-wrapup-split-kind') === splitKind);
+        });
+        var headerToggle = document.querySelector('.call-wrapup-modal__split');
+        if (headerToggle) {
+            headerToggle.hidden = !splitOpen && !splitRecord('lead') && !splitRecord('booking');
+        }
+        var switcher = document.getElementById('wrapup-split-switch');
+        if (switcher) {
+            switcher.hidden = !(splitRecord('lead') && splitRecord('booking'));
+        }
+    }
+
+    function loadSplitFrame() {
+        var frame = document.getElementById('wrapup-split-frame');
+        var loadingEl = document.getElementById('wrapup-split-loading');
+        var current = activeSplitRecord();
+        if (!frame || !current) {
+            return;
+        }
+        if (frame.dataset.splitBound !== '1') {
+            frame.dataset.splitBound = '1';
+            frame.addEventListener('load', function () {
+                var src = frame.getAttribute('src') || '';
+                if (!src || src === 'about:blank') {
+                    return;
+                }
+                if (frame._splitLoadTimer) {
+                    clearTimeout(frame._splitLoadTimer);
+                    frame._splitLoadTimer = null;
+                }
+                if (loadingEl) {
+                    loadingEl.hidden = true;
+                }
+                try {
+                    var loc = frame.contentWindow.location;
+                    if (!loc || !loc.href || loc.href === 'about:blank') {
+                        return;
+                    }
+                    var next = new URL(loc.href);
+                    if (next.origin === window.location.origin && next.pathname.indexOf('/admin') === 0 && !next.searchParams.has('in_modal')) {
+                        next.searchParams.set('in_modal', '1');
+                        frame.src = next.href;
+                        return;
+                    }
+                    var tabLink = document.getElementById('wrapup-split-new-tab');
+                    if (tabLink) {
+                        next.searchParams.delete('in_modal');
+                        next.searchParams.delete('inModal');
+                        tabLink.href = next.href;
+                    }
+                } catch (e) {}
+            });
+        }
+        if (frame.getAttribute('src') !== current.url) {
+            if (loadingEl) {
+                loadingEl.hidden = false;
+            }
+            if (frame._splitLoadTimer) {
+                clearTimeout(frame._splitLoadTimer);
+            }
+            frame._splitLoadTimer = setTimeout(function () {
+                if (loadingEl) {
+                    loadingEl.hidden = true;
+                }
+            }, 12000);
+            frame.src = current.url;
+        } else if (loadingEl) {
+            loadingEl.hidden = true;
+        }
+    }
+
+    function setSplitOpen(open) {
+        var modal = document.getElementById('call-wrapup-modal');
+        var record = document.getElementById('wrapup-split-record');
+        var canSplit = Boolean(activeSplitRecord());
+        splitOpen = Boolean(open) && canSplit && Boolean(modal);
+        if (!splitOpen) {
+            splitPreview = null;
+            if (modal) {
+                modal.classList.remove('is-side-by-side');
+            }
+            if (record) {
+                record.hidden = true;
+            }
+            var frame = document.getElementById('wrapup-split-frame');
+            if (frame) {
+                frame.src = 'about:blank';
+            }
+            paintSplitChrome();
+            writeSplitPref();
+            return;
+        }
+        if (!splitPreview && !splitRecord(splitKind)) {
+            splitKind = splitRecord('lead') ? 'lead' : 'booking';
+        }
+        modal.classList.add('is-side-by-side');
+        if (record) {
+            record.hidden = false;
+        }
+        paintSplitChrome();
+        writeSplitPref();
+        loadSplitFrame();
+    }
+
+    function bindWrapupSplit() {
+        var lead = splitRecord('lead');
+        var booking = splitRecord('booking');
+        if (lead || booking) {
+            splitPreview = null;
+        }
+        if (!lead && !booking && !splitPreview && !document.querySelector('#call-wrapup-modal [data-wrapup-split-preview]')) {
+            splitOpen = false;
+            var modal = document.getElementById('call-wrapup-modal');
+            var record = document.getElementById('wrapup-split-record');
+            if (modal) {
+                modal.classList.remove('is-side-by-side');
+            }
+            if (record) {
+                record.hidden = true;
+            }
+            paintSplitChrome();
+            return;
+        }
+        var pref = readSplitPref();
+        if (!splitPreview) {
+            if (pref && pref.kind && splitRecord(pref.kind)) {
+                splitKind = pref.kind;
+            } else if (!splitRecord(splitKind)) {
+                splitKind = lead ? 'lead' : 'booking';
+            }
+        }
+        if ((lead || booking) && (splitOpen || (pref && pref.open))) {
+            setSplitOpen(true);
+        } else if (splitPreview && splitOpen) {
+            setSplitOpen(true);
+        } else {
+            paintSplitChrome();
+        }
     }
 
     function raiseNestedBackdrop() {
@@ -1565,9 +2958,16 @@
                 }
             });
             modalEl.addEventListener('hidden.bs.modal', function () {
+                if (!modalEl.isConnected) {
+                    if (document.querySelector('#call-wrapup-modal.show')) {
+                        document.body.classList.add('modal-open');
+                    }
+                    return;
+                }
                 if (openIsLocked) {
                     return;
                 }
+                keepRestoredDraft();
                 var shouldEmit = manualMutated;
                 var closedCallId = openCallId;
                 openCallId = null;
@@ -1587,6 +2987,8 @@
             }).show();
         }
         bindWrapupValidation();
+        bindLinkConfirmModal();
+        bindWrapupSplit();
         if (typeof window.bootCallLinkModal === 'function') {
             window.bootCallLinkModal();
         }
@@ -1637,7 +3039,7 @@
             return response.text();
         }).then(function (html) {
             var liveRoot = getRoot();
-            if (!liveRoot) {
+            if (!liveRoot || redirecting) {
                 return;
             }
             liveRoot.innerHTML = html;
@@ -1647,7 +3049,17 @@
                     duplicate.remove();
                 });
             }
+            var confirmModals = document.querySelectorAll('#call-wrapup-link-confirm-modal');
+            if (confirmModals.length > 1) {
+                Array.prototype.slice.call(confirmModals, 1).forEach(function (duplicate) {
+                    duplicate.remove();
+                });
+            }
             runScripts(liveRoot);
+            bindLinkConfirmModal();
+            var loadedModal = document.getElementById('call-wrapup-modal');
+            captureDraftBaseline();
+            restoreDraft((loadedModal && loadedModal.getAttribute('data-call-id')) || callId);
             showModal(callId);
         }).catch(function () {
             if (options.manual) {
@@ -1674,6 +3086,37 @@
     window.openCallWrapupModal = openManualModal;
 
     document.addEventListener('click', function (event) {
+        var kindBtn = event.target.closest('[data-wrapup-split-kind]');
+        if (kindBtn && document.getElementById('call-wrapup-modal')) {
+            event.preventDefault();
+            splitKind = kindBtn.getAttribute('data-wrapup-split-kind') || 'lead';
+            setSplitOpen(true);
+            return;
+        }
+        var previewBtn = event.target.closest('[data-wrapup-split-preview]');
+        if (previewBtn && document.getElementById('call-wrapup-modal')) {
+            event.preventDefault();
+            var previewUrl = previewBtn.getAttribute('data-split-url') || '';
+            if (splitOpen && splitPreview && splitPreview.url === previewUrl) {
+                setSplitOpen(false);
+                return;
+            }
+            splitPreview = {
+                kind: previewBtn.getAttribute('data-split-kind') || 'lead',
+                url: previewUrl,
+                tab: previewBtn.getAttribute('data-split-tab-url') || previewUrl,
+                title: previewBtn.getAttribute('data-split-title') || ''
+            };
+            splitKind = splitPreview.kind;
+            setSplitOpen(true);
+            return;
+        }
+        var splitToggle = event.target.closest('[data-wrapup-split-toggle]');
+        if (splitToggle && document.getElementById('call-wrapup-modal')) {
+            event.preventDefault();
+            setSplitOpen(!splitOpen);
+            return;
+        }
         var trigger = event.target.closest('[data-call-wrapup-modal]');
         if (!trigger) {
             return;
@@ -2010,7 +3453,185 @@
         }
     }
 
+    function postJson(url) {
+        return fetch(url, {
+            method: 'POST',
+            headers: {
+                'Accept': 'application/json',
+                'X-Requested-With': 'XMLHttpRequest',
+                'X-CSRF-TOKEN': csrfToken()
+            },
+            credentials: 'same-origin'
+        }).then(function (response) {
+            return response.json().catch(function () {
+                return { ok: response.ok };
+            }).then(function (payload) {
+                return { ok: response.ok && payload && payload.ok !== false, payload: payload };
+            });
+        });
+    }
+
+    function hideSnoozePill() {
+        hideSnoozePills();
+    }
+
+    function hideSnoozePills() {
+        snoozeEndsAt = 0;
+        if (snoozeTimer) {
+            window.clearInterval(snoozeTimer);
+            snoozeTimer = null;
+        }
+        var stack = document.getElementById('call-wrapup-snooze-stack');
+        if (stack) {
+            stack.remove();
+        }
+        var pill = document.getElementById('call-wrapup-snooze');
+        if (pill) {
+            pill.remove();
+        }
+    }
+
+    function snoozeStack() {
+        var stack = document.getElementById('call-wrapup-snooze-stack');
+        if (!stack) {
+            stack = document.createElement('div');
+            stack.id = 'call-wrapup-snooze-stack';
+            stack.className = 'call-wrapup-snooze-stack';
+            document.body.appendChild(stack);
+        }
+        return stack;
+    }
+
+    function formatSnoozeClock(left) {
+        var secs = left % 60;
+        return Math.floor(left / 60) + ':' + (secs < 10 ? '0' : '') + secs;
+    }
+
+    function tickSnoozePills() {
+        var pills = document.querySelectorAll('#call-wrapup-snooze-stack .call-wrapup-snooze');
+        if (!pills.length) {
+            return;
+        }
+        var expired = false;
+        Array.prototype.forEach.call(pills, function (pill) {
+            var endsAt = parseInt(pill.getAttribute('data-ends-at') || '0', 10) || 0;
+            var left = Math.max(0, Math.ceil((endsAt - Date.now()) / 1000));
+            var timeEl = pill.querySelector('.call-wrapup-snooze__time');
+            if (timeEl) {
+                timeEl.textContent = formatSnoozeClock(left);
+            }
+            if (left <= 0) {
+                expired = true;
+            }
+        });
+        if (expired) {
+            if (snoozeTimer) {
+                window.clearInterval(snoozeTimer);
+                snoozeTimer = null;
+            }
+            window.setTimeout(check, 1000);
+        }
+    }
+
+    function bindSnoozeResume(pill) {
+        var resumeBtn = pill.querySelector('.call-wrapup-snooze__resume');
+        if (!resumeBtn || resumeBtn.dataset.bound === '1') {
+            return;
+        }
+        resumeBtn.dataset.bound = '1';
+        resumeBtn.addEventListener('click', function () {
+            resumeBtn.disabled = true;
+            postJson(pill.getAttribute('data-resume-url')).then(function (result) {
+                if (!result.ok) {
+                    throw new Error('resume failed');
+                }
+                checkEpoch++;
+                pill.remove();
+                check();
+            }).catch(function () {
+                resumeBtn.disabled = false;
+                notify('error', 'Could not reopen this call.');
+            });
+        });
+    }
+
+    function showSnoozePills(states) {
+        states = Array.isArray(states) ? states.filter(function (state) {
+            return state && state.call_id;
+        }) : [];
+        if (!states.length) {
+            hideSnoozePills();
+            return;
+        }
+        var stack = snoozeStack();
+        var keep = {};
+        states.forEach(function (state) {
+            keep[String(state.call_id)] = true;
+            var pill = stack.querySelector('.call-wrapup-snooze[data-call-id="' + String(state.call_id) + '"]');
+            if (!pill) {
+                pill = document.createElement('div');
+                pill.className = 'call-wrapup-snooze';
+                pill.setAttribute('role', 'region');
+                pill.setAttribute('aria-label', 'Snoozed call wrap-up');
+                pill.setAttribute('data-call-id', String(state.call_id));
+                pill.innerHTML = ''
+                    + '<span class="material-icons" aria-hidden="true">snooze</span>'
+                    + '<span class="call-wrapup-snooze__text">Call <strong class="call-wrapup-snooze__phone"></strong> snoozed · <span class="call-wrapup-snooze__time"></span></span>'
+                    + '<button type="button" class="call-wrapup-snooze__resume">Finish now</button>';
+                stack.appendChild(pill);
+                bindSnoozeResume(pill);
+            }
+            pill.setAttribute('data-resume-url', state.resume_url || '');
+            pill.setAttribute('data-ends-at', String(Date.now() + (parseInt(state.remaining_seconds || 0, 10) || 0) * 1000));
+            pill.querySelector('.call-wrapup-snooze__phone').textContent = state.phone || '';
+        });
+        Array.prototype.slice.call(stack.querySelectorAll('.call-wrapup-snooze')).forEach(function (pill) {
+            if (!keep[pill.getAttribute('data-call-id')]) {
+                pill.remove();
+            }
+        });
+        if (!snoozeTimer) {
+            snoozeTimer = window.setInterval(tickSnoozePills, 1000);
+        }
+        tickSnoozePills();
+    }
+
+    function showSnoozePill(state) {
+        showSnoozePills(state && state.call_id ? [state] : []);
+    }
+
+    document.addEventListener('click', function (event) {
+        var btn = event.target.closest('[data-call-wrapup-snooze]');
+        if (!btn || btn.disabled) {
+            return;
+        }
+        event.preventDefault();
+        btn.disabled = true;
+        var callId = openCallId;
+        postJson(btn.getAttribute('data-call-wrapup-snooze')).then(function (result) {
+            checkEpoch++;
+            if (!result.ok) {
+                btn.disabled = false;
+                notify('info', (result.payload && result.payload.message) || 'Could not snooze this call.');
+                check();
+                return;
+            }
+            saveDraft(callId);
+            draftRestored = false;
+            hideModal();
+            showSnoozePills((result.payload && result.payload.snoozes) || (result.payload && result.payload.snooze ? [result.payload.snooze] : []));
+            check();
+        }).catch(function () {
+            btn.disabled = false;
+            notify('error', 'Could not snooze this call.');
+        });
+    });
+
     function check() {
+        if (redirecting) {
+            return;
+        }
+        var epoch = checkEpoch;
         fetch(pendingUrl, {
             headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
             credentials: 'same-origin'
@@ -2020,11 +3641,17 @@
             }
             return response.json();
         }).then(function (data) {
-            if (!data) {
+            if (!data || redirecting || epoch !== checkEpoch) {
                 return;
             }
+            showSnoozePills(Array.isArray(data.snoozes) ? data.snoozes : (data.snooze ? [data.snooze] : []));
             if (data.pending && (data.modal_url || data.url)) {
                 hideAlert();
+                if (openCallId && !openIsLocked && document.getElementById('call-wrapup-modal')) {
+                    saveDraft(openCallId);
+                    draftRestored = false;
+                    hideModal();
+                }
                 openedManually = false;
                 loadModal(data.modal_url || data.url, data.call_id);
                 return;
@@ -2040,6 +3667,13 @@
         }).catch(function () {});
     }
 
+    showPendingFlash();
+    window.addEventListener('pageshow', function (event) {
+        if (event.persisted && redirecting) {
+            redirecting = false;
+            check();
+        }
+    });
     check();
     window.setInterval(check, 8000);
     document.addEventListener('turbo:load', check);

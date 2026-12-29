@@ -237,7 +237,7 @@
                             <div class="mt-3">
                                 @if ($booking->booking_status != 'pending')
                                     <div class="mt-3">
-                                        <select class="js-select without-search" id="booking_status">
+                                        <select class="js-select" id="booking_status">
                                             @if ($booking->booking_status == 'accepted')
                                                 <option value="0" disabled
                                                     {{ $booking['booking_status'] == 'accepted' ? 'selected' : '' }}>
@@ -688,11 +688,5 @@
             });
         });
     </script>
-    <script>
-        $(document).ready(function() {
-            $('.without-search').select2({
-                minimumResultsForSearch: Infinity
-            });
-        });
-    </script>
+
 @endpush

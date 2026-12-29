@@ -29,7 +29,7 @@
                 <input type="hidden" id="bsr-hold-reason-responsible" value="">
                 <div id="bsr-group-responsible" class="mb-3">
                     <label class="form-label">{{ translate('Who_is_responsible') }} <span class="text-danger">*</span></label>
-                    <select id="bsr-responsible" class="form-select" autocomplete="off">
+                    <select id="bsr-responsible" class="form-select js-select" autocomplete="off">
                         <option value="">{{ translate('Select') }}</option>
                         @foreach($bsrRespOptions as $resp)
                             <option value="{{ $resp }}">{{ $bsrRespLabels[$resp] ?? $resp }}</option>
@@ -39,7 +39,7 @@
                 </div>
                 <div id="bsr-group-hold" class="d-none mb-3">
                     <label class="form-label">{{ translate('Booking_hold_reasons') }} <span class="text-danger">*</span></label>
-                    <select id="bsr-hold-reason-id" class="form-select">
+                    <select id="bsr-hold-reason-id" class="form-select js-select">
                         <option value="">{{ translate('Select') }}</option>
                     </select>
                     <div id="bsr-hold-no-reasons" class="form-text small text-danger d-none">{{ translate('No_hold_reasons_configured') }}</div>
@@ -51,7 +51,7 @@
                 </div>
                 <div id="bsr-group-cancel" class="d-none mb-3">
                     <label class="form-label">{{ translate('Booking_cancellation_reasons') }} <span class="text-danger">*</span></label>
-                    <select id="bsr-cancel-reason-id" class="form-select" disabled>
+                    <select id="bsr-cancel-reason-id" class="form-select js-select" disabled>
                         <option value="">{{ translate('Select_responsible_first') }}</option>
                     </select>
                 </div>
@@ -299,11 +299,18 @@
                         var finish = function () {
                             if (to === 'completed' || to === 'canceled') {
                                 var bookingCurrentProviderId = typeof window.bookingCurrentProviderId !== 'undefined' ? window.bookingCurrentProviderId : null;
+                                var bookingCustomerId = typeof window.bookingCustomerId !== 'undefined' ? window.bookingCustomerId : null;
                                 if (bookingCurrentProviderId && typeof openProviderPerformanceFeedbackModal === 'function') {
                                     if (typeof pendingPostFeedbackAction !== 'undefined') {
                                         window.pendingPostFeedbackAction = 'reload';
                                     }
+                                    window.bookingNeedCustomerAdminFb = !!bookingCustomerId;
                                     openProviderPerformanceFeedbackModal(bookingCurrentProviderId, to === 'canceled' ? 'canceled' : 'completed');
+                                    $btn.prop('disabled', false);
+                                    return;
+                                }
+                                if (bookingCustomerId && typeof openCustomerPerformanceFeedbackModal === 'function') {
+                                    openCustomerPerformanceFeedbackModal(bookingCustomerId, to === 'canceled' ? 'canceled' : 'completed');
                                     $btn.prop('disabled', false);
                                     return;
                                 }

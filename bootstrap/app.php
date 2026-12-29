@@ -46,6 +46,8 @@ $app = Application::configure(basePath: dirname(__DIR__))
         $schedule->command('voice:whatsapp-followup-auto-dispatch')
             ->everyFiveMinutes()
             ->withoutOverlapping(15);
+        $schedule->command('leads:progress --only=track')->everyFiveMinutes()->withoutOverlapping(15);
+        $schedule->command('leads:progress --only=ai')->everyFiveMinutes()->withoutOverlapping(30)->runInBackground();
         $fastMinutes = max(1, (int) config('ai_manager.audit.fast_minutes', 5));
         $standardMinutes = max(1, (int) config('ai_manager.audit.standard_minutes', 30));
         $schedule->command('ai-manager:audit --tier=fast')->cron('*/'.$fastMinutes.' * * * *')->withoutOverlapping();

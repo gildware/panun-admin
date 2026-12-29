@@ -193,7 +193,7 @@
                                         <span class="material-icons">mail</span>
                                     </div>
                                     <div class="form-floating mb-30">
-                                        <select class="select-identity theme-input-style w-100" name="zone_id"
+                                        <select class="select-identity theme-input-style w-100 js-select" name="zone_id"
                                                 required>
                                             <option disabled selected>{{translate('Select_Zone')}}</option>
                                             @foreach($zones as $zone)
@@ -245,7 +245,7 @@
                                         <h4 class="c1 mb-20">Company Docs & Identity</h4>
 
                                         <div class="mb-30">
-                                            <select class="select-identity theme-input-style w-100"
+                                            <select class="select-identity theme-input-style w-100 js-select"
                                                     name="company_identity_type" required>
                                                 <option selected
                                                         disabled>{{translate('Select_Identity_Type')}}</option>
@@ -309,7 +309,7 @@
                                     <h4 class="c1 mb-20">{{translate('Business Information')}}</h4>
 
                                     <div class="mb-30">
-                                        <select class="select-identity theme-input-style w-100"
+                                        <select class="select-identity theme-input-style w-100 js-select"
                                                 name="identity_type" required>
                                             <option selected
                                                     disabled>{{translate('Select_Identity_Type')}}</option>

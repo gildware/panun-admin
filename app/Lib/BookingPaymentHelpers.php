@@ -2175,6 +2175,10 @@ if (! function_exists('admin_booking_details_url')) {
             $isRepeated = (int) (Booking::query()->whereKey($id)->value('is_repeated') ?? 0) === 1;
         }
 
+        if ((request()->boolean('in_modal') || request()->boolean('inModal')) && ! array_key_exists('in_modal', $query)) {
+            $query['in_modal'] = 1;
+        }
+
         $params = array_merge([$id], array_merge($query, ['web_page' => $webPage]));
         $route = $isRepeated ? 'admin.booking.repeat_details' : 'admin.booking.details';
 

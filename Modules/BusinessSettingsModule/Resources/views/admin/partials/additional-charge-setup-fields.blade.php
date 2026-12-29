@@ -51,7 +51,7 @@
                                 </label>
                             </td>
                             <td style="min-width: 14rem;">
-                                <select class="form-select form-select-sm" name="ac_tiers{{ $s }}[{{ $ti }}][amount_type]">
+                                <select class="form-select form-select-sm js-select" name="ac_tiers{{ $s }}[{{ $ti }}][amount_type]">
                                     <option value="percentage" {{ ($tr['amount_type'] ?? '') === 'percentage' ? 'selected' : '' }}>{{ translate('Percentage') }}</option>
                                     <option value="fixed" {{ ($tr['amount_type'] ?? '') === 'fixed' ? 'selected' : '' }}>{{ translate('Fixed_amount') }}</option>
                                 </select>

@@ -329,7 +329,10 @@
 
     document.getElementById('wa-play-reset')?.addEventListener('click', async function () {
         const ph = phoneVal();
-        if (!confirm(@json(__('whatsapp_ai.playground_reset_confirm')))) return;
+        const resetOk = typeof window.adminConfirm === 'function'
+            ? await window.adminConfirm(@json(__('whatsapp_ai.playground_reset_confirm')), { danger: true })
+            : false;
+        if (!resetOk) return;
         try {
             await fetchJson(resetUrl, {
                 method: 'POST',

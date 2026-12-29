@@ -120,6 +120,9 @@
                              tabindex="0"
                              data-lead-config-tab-label="{{ __('General') }}">
                             <div class="row g-2">
+                                <div class="col-12">
+                                    @include('leadmanagement::admin.configuration.partials._call-wrapup-snooze')
+                                </div>
                                 <div class="col-lg-6">
                                     @include('leadmanagement::admin.configuration.partials._card', [
                                         'title' => translate('Lead_Source'),
@@ -180,6 +183,14 @@
                                         'items' => $cancellationReasons,
                                     ])
                                 </div>
+                                <div class="col-lg-6">
+                                    @include('leadmanagement::admin.configuration.partials._future-customer-reasons', [
+                                        'configTitle' => 'Customer hold reasons',
+                                        'configType' => 'hold_reason',
+                                        'optionConfigType' => 'hold_reason_option',
+                                        'items' => $holdReasons ?? collect(),
+                                    ])
+                                </div>
                             </div>
                         </div>
 
@@ -203,6 +214,14 @@
                                         'configType' => 'provider_cancellation_reason',
                                         'optionConfigType' => 'provider_cancellation_reason_option',
                                         'items' => $providerCancellationReasons,
+                                    ])
+                                </div>
+                                <div class="col-lg-6">
+                                    @include('leadmanagement::admin.configuration.partials._future-customer-reasons', [
+                                        'configTitle' => 'Provider hold reasons',
+                                        'configType' => 'provider_hold_reason',
+                                        'optionConfigType' => 'provider_hold_reason_option',
+                                        'items' => $providerHoldReasons ?? collect(),
                                     ])
                                 </div>
                                 <div class="col-lg-6">

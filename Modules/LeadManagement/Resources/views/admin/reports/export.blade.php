@@ -388,7 +388,7 @@
                         </div>
                         <div class="col-md-3">
                             <label class="form-label" for="lead-export-open">{{ translate('Lead_Status') }}</label>
-                            <select id="lead-export-open" name="open_status" class="form-select">
+                            <select id="lead-export-open" name="open_status" class="form-select js-select">
                                 <option value="all" {{ $openStatus === 'all' ? 'selected' : '' }}>{{ translate('All') }}</option>
                                 <option value="open" {{ $openStatus === 'open' ? 'selected' : '' }}>{{ translate('Open') }}</option>
                                 <option value="closed" {{ $openStatus === 'closed' ? 'selected' : '' }}>{{ translate('Closed') }}</option>
@@ -503,7 +503,7 @@
                         </div>
                         <div class="col-md-3">
                             <label class="form-label" for="lead-export-sort">{{ translate('Sort_by') }}</label>
-                            <select id="lead-export-sort" name="sort" class="form-select">
+                            <select id="lead-export-sort" name="sort" class="form-select js-select">
                                 @foreach($sortOptions as $sortKey => $sortLabel)
                                     <option value="{{ $sortKey }}" {{ $sort === $sortKey ? 'selected' : '' }}>{{ $sortLabel }}</option>
                                 @endforeach
@@ -511,7 +511,7 @@
                         </div>
                         <div class="col-md-3">
                             <label class="form-label" for="lead-export-direction">{{ translate('Sort_order') }}</label>
-                            <select id="lead-export-direction" name="direction" class="form-select">
+                            <select id="lead-export-direction" name="direction" class="form-select js-select">
                                 <option value="desc" {{ $direction === 'desc' ? 'selected' : '' }}>{{ translate('descending') }}</option>
                                 <option value="asc" {{ $direction === 'asc' ? 'selected' : '' }}>{{ translate('ascending') }}</option>
                             </select>

@@ -8,6 +8,7 @@
         ])
     </a>
 </div>
+@php($myIssuesMenuCount = (int) ($ai_manager_open_count ?? 0))
 <div class="top-nav-item">
     <a href="{{ route('admin.ai-manager.my-issues') }}"
        class="top-nav-trigger {{ request()->is('admin/ai-manager*') ? 'active-menu' : '' }}"
@@ -15,6 +16,8 @@
         @include('adminmodule::layouts.partials.top-nav._employee-nav-icon', ['icon' => 'rule'])
         @include('adminmodule::layouts.partials.top-nav._employee-nav-label', [
             'label' => 'My Issues',
+            'count' => $myIssuesMenuCount,
+            'badgeId' => 'my-issues-menu-count',
         ])
     </a>
 </div>

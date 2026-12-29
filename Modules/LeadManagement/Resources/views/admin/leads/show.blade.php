@@ -131,6 +131,9 @@
             }
             foreach ($callFollowups as $callFollowup) {
                 $superfone = $superfoneByFollowup->get($callFollowup->id);
+                $conferenceProviderIds = $callFollowup->isConferenceCall()
+                    ? collect($callFollowup->conferenceParticipantList())->where('type', 'provider')->pluck('id')->filter()->values()->all()
+                    : [];
                 $callLogs->push([
                     'type' => 'followup',
                     'called_party_type' => $callFollowup->called_party_type ?: \Modules\LeadManagement\Entities\LeadFollowup::CALLED_PARTY_CUSTOMER,
@@ -138,6 +141,8 @@
                     'called_name' => $callFollowup->called_name ?: $lead->name,
                     'called_at' => $superfone?->started_at ?? $callFollowup->followup_at ?? $callFollowup->created_at,
                     'remarks' => $callFollowup->remarks,
+                    'provider_id' => $callFollowup->called_provider_id ?: ($superfone?->provider_id ? (string) $superfone->provider_id : null),
+                    'provider_ids' => $conferenceProviderIds,
                     'followup' => $callFollowup,
                     'superfone' => $superfone,
                 ]);
@@ -154,6 +159,7 @@
                     'called_name' => $superfone->provider?->company_name ?: $lead->name,
                     'called_at' => $superfone->started_at ?? $superfone->created_at,
                     'remarks' => trim('Superfone '.strtolower((string) $superfone->direction).' call'),
+                    'provider_id' => $superfone->provider_id ? (string) $superfone->provider_id : null,
                     'superfone' => $superfone,
                 ]);
             }
@@ -265,13 +271,21 @@
             <div class="row">
                 <div class="col-12 lead-detail-v2">
                     <div class="lead-detail-v2__wrap">
-                        @include('adminmodule::admin.ai-manager._record-banner')
                         @include('leadmanagement::admin.leads.partials._show-redesign-hero')
                         @include('leadmanagement::admin.leads.partials._show-redesign-pipeline')
+                        @include('leadmanagement::admin.leads.partials._show-redesign-quick-actions')
 
                         <div class="lead-grid">
-                            @include('leadmanagement::admin.leads.partials._show-redesign-main')
-                            @include('leadmanagement::admin.leads.partials._show-redesign-sidebar')
+                            <div class="lead-primary">
+                                @if(!empty($leadProgress))
+                                    @include('leadmanagement::admin.leads.progress._panel')
+                                @endif
+                                @include('leadmanagement::admin.leads.partials._show-redesign-main')
+                            </div>
+                            <div class="lead-aside">
+                                @include('leadmanagement::admin.leads.partials._show-redesign-ai')
+                                @include('leadmanagement::admin.leads.partials._show-redesign-sidebar')
+                            </div>
                         </div>
 
                         @include('leadmanagement::admin.leads.partials._show-redesign-activity')
@@ -293,7 +307,7 @@
                                         <p class="text-muted small">{{ translate('Unpublish_from_board_help') }}</p>
                                         <div class="mb-3">
                                             <label class="form-label" for="hunting_unpublish_reason">{{ translate('Reason') }}</label>
-                                            <select name="hunting_unpublish_reason" id="hunting_unpublish_reason" class="form-select" required>
+                                            <select name="hunting_unpublish_reason" id="hunting_unpublish_reason" class="form-select js-select" required>
                                                 <option value="found_provider">{{ translate('Found_provider') }}</option>
                                                 <option value="cancelled">{{ translate('Cancelled') }}</option>
                                             </select>
@@ -325,14 +339,24 @@
                                     <input type="hidden" name="mark_non_responsive" value="1">
                                     <div class="modal-body pt-0">
                                         <p class="text-muted small">{{ translate('Unknown_non_responsive_help') }}</p>
+                                        @php
+                                            $nrStrict = !empty($leadProgress) && $lead->lead_type === \Modules\LeadManagement\Entities\Lead::TYPE_CUSTOMER && config('leadmanagement.progress.strict_close', true);
+                                            $nrMin = (int) config('leadmanagement.progress.min_customer_attempts', 3);
+                                            $nrCount = $nrStrict ? $leadProgress['facts']['customer_attempts'] : 0;
+                                        @endphp
+                                        @if($nrStrict)
+                                            <div class="alert {{ $nrCount >= $nrMin ? 'alert-success' : 'alert-danger' }} py-2 small">
+                                                Customer contact attempts: {{ $nrCount }} of {{ $nrMin }} required.
+                                            </div>
+                                        @endif
                                         <div class="mb-0">
                                             <label class="form-label" for="non_responsive_remarks">{{ translate('Remarks') }}</label>
-                                            <textarea name="non_responsive_remarks" id="non_responsive_remarks" class="form-control" rows="3" maxlength="1000">{{ old('non_responsive_remarks') }}</textarea>
+                                            <textarea name="non_responsive_remarks" id="non_responsive_remarks" class="form-control" rows="3" maxlength="1000" @if($nrStrict) required minlength="20" placeholder="Explain what was tried (at least 20 characters)" @endif>{{ old('non_responsive_remarks') }}</textarea>
                                         </div>
                                     </div>
                                     <div class="modal-footer border-0 d-flex justify-content-end gap-2 pb-4">
                                         <button type="button" class="btn btn--secondary" data-bs-dismiss="modal">{{ translate('Cancel') }}</button>
-                                        <button type="submit" class="btn btn-secondary">{{ translate('Mark_as_Non_Responsive') }}</button>
+                                        <button type="submit" class="btn btn-secondary" @disabled($nrStrict && $nrCount < $nrMin)>{{ translate('Mark_as_Non_Responsive') }}</button>
                                     </div>
                                 </form>
                             </div>
@@ -444,7 +468,7 @@
                                         </div>
                                         <div class="mb-0">
                                             <label class="form-label">{{ translate('Remarks') }}</label>
-                                            <textarea name="invalid_remarks" class="form-control" rows="3">{{ old('invalid_remarks', $invalidTypeEditData['invalid_remarks'] ?? '') }}</textarea>
+                                            <textarea name="invalid_remarks" class="form-control" rows="3" minlength="20" required placeholder="Explain why this lead is invalid (at least 20 characters)">{{ old('invalid_remarks', $invalidTypeEditData['invalid_remarks'] ?? '') }}</textarea>
                                         </div>
                                     </div>
                                     <div class="modal-footer border-0 d-flex justify-content-end gap-2 pb-4">
@@ -523,9 +547,13 @@
                                             'selectedReasonId' => old('future_customer_reason_id', $futureCustomerTypeEditData['future_customer_reason_id'] ?? ''),
                                             'selectedOptionId' => old('future_customer_reason_option_id', $futureCustomerTypeEditData['future_customer_reason_option_id'] ?? ''),
                                         ])
-                                        <div class="mb-0">
+                                        <div class="mb-3">
                                             <label class="form-label">{{ translate('Remarks') }}</label>
-                                            <textarea name="future_customer_remarks" class="form-control" rows="3">{{ old('future_customer_remarks', $futureCustomerTypeEditData['future_customer_remarks'] ?? '') }}</textarea>
+                                            <textarea name="future_customer_remarks" class="form-control" rows="3" minlength="20" required>{{ old('future_customer_remarks', $futureCustomerTypeEditData['future_customer_remarks'] ?? '') }}</textarea>
+                                        </div>
+                                        <div class="mb-0">
+                                            <label class="form-label">Follow-up date</label>
+                                            <input type="datetime-local" name="next_followup_at" class="form-control" required value="{{ old('next_followup_at', $lead->next_followup_at?->format('Y-m-d\\TH:i')) }}">
                                         </div>
                                     </div>
                                     <div class="modal-footer border-0 d-flex justify-content-end gap-2 pb-4">
@@ -579,6 +607,11 @@
                                     @endif
                                     <div class="modal-body pt-0">
                                         <div class="row g-3">
+                                            @if(!empty($customerJobStory))
+                                                <div class="col-12">
+                                                    <p class="text-muted small mb-0">AI read the call, chat, booking, or remarks on this lead and filled what it could. Change any field that looks wrong before you save.</p>
+                                                </div>
+                                            @endif
                                             <div class="col-md-6">
                                                 @include('leadmanagement::admin.leads.partials._lead-temperature-select', [
                                                     'selected' => $lead->lead_temperature ?: ($customerEditData['lead_temperature'] ?? ''),
@@ -587,9 +620,10 @@
                                             @if($lead->lead_type !== \Modules\LeadManagement\Entities\Lead::TYPE_CUSTOMER)
                                             <div class="col-md-6">
                                                 <label class="form-label">{{ translate('Customer_Lead_Status') }}</label>
-                                                <select name="customer_lead_status_id" class="form-select">
+                                                <select name="customer_lead_status_id" class="form-select js-select">
                                                     <option value="">{{ translate('Select_Status') }}</option>
                                                     @foreach($customerLeadStatuses as $status)
+                                                        @continue(\Modules\LeadManagement\Entities\CustomerLeadStatus::isBookedBaseType($status->base_type ?? null))
                                                         <option value="{{ $status->id }}"
                                                                 data-base-type="{{ $status->base_type ?? 'pending' }}"
                                                                 {{ ($customerEditData['customer_lead_status_id'] ?? '') == $status->id ? 'selected' : '' }}>{{ $status->name }}</option>
@@ -669,6 +703,15 @@
                                                        value="{{ isset($customerEditData['estimated_service_value']) && is_numeric($customerEditData['estimated_service_value']) ? $customerEditData['estimated_service_value'] : '' }}"
                                                        placeholder="{{ translate('Estimated_job_value_for_providers') }}">
                                             </div>
+                                            <div class="col-md-6">
+                                                <label class="form-label">{{ translate('Urgency') }}</label>
+                                                <select name="urgency" class="form-control js-select">
+                                                    <option value="">{{ translate('Select_Urgency') }}</option>
+                                                    @foreach(\Modules\LeadManagement\Support\LeadProgressCatalog::URGENCY as $value => $label)
+                                                        <option value="{{ $value }}" {{ ($customerSuggestedUrgency ?? '') === $value ? 'selected' : '' }}>{{ $label }}</option>
+                                                    @endforeach
+                                                </select>
+                                            </div>
                                             <div class="col-12">
                                                 <label class="form-label">{{ translate('Service_Additional_Details_(Optional)') }}</label>
                                                 <textarea name="service_description" class="form-control" rows="3" data-ai-focus="service_description" placeholder="{{ translate('Add_any_extra_information_or_requirements_for_this_service') }}">{{ $customerEditData['service_description'] ?? '' }}</textarea>
@@ -745,7 +788,7 @@
                                             </div>
                                             <div class="col-md-6">
                                                 <label class="form-label">{{ translate('District') }}</label>
-                                                <select name="district_id" class="form-select">
+                                                <select name="district_id" class="form-select js-select">
                                                     <option value="">{{ translate('Select_District') }}</option>
                                                     @foreach($districts as $district)
                                                         <option value="{{ $district->id }}" {{ ($providerEditData['district_id'] ?? '') == $district->id ? 'selected' : '' }}>{{ $district->name }}</option>
@@ -755,7 +798,7 @@
                                             @if($lead->lead_type !== \Modules\LeadManagement\Entities\Lead::TYPE_PROVIDER)
                                             <div class="col-md-6">
                                                 <label class="form-label">{{ translate('Provider_Lead_Status') }}</label>
-                                                <select name="provider_lead_status_id" class="form-select">
+                                                <select name="provider_lead_status_id" class="form-select js-select">
                                                     <option value="">{{ translate('Select_Status') }}</option>
                                                     @foreach($providerLeadStatuses as $status)
                                                         <option value="{{ $status->id }}"
@@ -928,7 +971,7 @@
                                                     <label class="form-label">{{ translate('Follow_up_Taken_on') }}</label>
                                                     <select name="contact_channel"
                                                             id="followup-contact-channel"
-                                                            class="form-control">
+                                                            class="form-control js-select">
                                                         <option value="{{ \Modules\LeadManagement\Entities\LeadFollowup::CHANNEL_CALL }}" {{ old('contact_channel', \Modules\LeadManagement\Entities\LeadFollowup::CHANNEL_CALL) === \Modules\LeadManagement\Entities\LeadFollowup::CHANNEL_CALL ? 'selected' : '' }}>
                                                             {{ translate('Call') }}
                                                         </option>
@@ -972,7 +1015,7 @@
                                             <p class="followup-modal-section-help">{{ translate('Schedule_and_priority_for_the_upcoming_follow_up') }}</p>
                                             <div class="mb-3">
                                                 <label class="form-label">{{ translate('Urgency') }}</label>
-                                                <select name="urgency" class="form-control">
+                                                <select name="urgency" class="form-control js-select">
                                                     <option value="high" {{ old('urgency') === 'high' ? 'selected' : '' }}>{{ translate('High') }}</option>
                                                     <option value="medium" {{ old('urgency', 'medium') === 'medium' ? 'selected' : '' }}>{{ translate('Medium') }}</option>
                                                     <option value="low" {{ old('urgency') === 'low' ? 'selected' : '' }}>{{ translate('Low') }}</option>
@@ -995,6 +1038,9 @@
                                                 <label class="form-label" id="next-followup-reason-label">
                                                     {{ translate('What_needs_to_be_done') }} <span class="text-danger">*</span>
                                                 </label>
+                                                @if(!empty($leadProgress))
+                                                    @include('leadmanagement::admin.leads.progress._action-picker', ['target' => 'next-followup-reason-input'])
+                                                @endif
                                                 <textarea name="next_followup_reason"
                                                           id="next-followup-reason-input"
                                                           class="form-control"
@@ -1096,7 +1142,7 @@
                                             <label class="form-label" for="deletion_reason_type">{{ translate('Deletion_reason_type') }}</label>
                                             <select name="deletion_reason_type"
                                                     id="deletion_reason_type"
-                                                    class="form-control @error('deletion_reason_type') is-invalid @enderror"
+                                                    class="form-control @error('deletion_reason_type') is-invalid @enderror js-select"
                                                     required>
                                                 <option value="">{{ translate('Select') }}</option>
                                                 @foreach(\Modules\LeadManagement\Entities\Lead::deletionReasonTypes() as $typeKey => $typeLabel)
@@ -1114,7 +1160,7 @@
                                             <label class="form-label" for="deletion_linked_provider_id">{{ translate('Provider') }}</label>
                                             <select name="deletion_linked_provider_id"
                                                     id="deletion_linked_provider_id"
-                                                    class="form-control @error('deletion_linked_provider_id') is-invalid @enderror"
+                                                    class="form-control @error('deletion_linked_provider_id') is-invalid @enderror js-select"
                                                     data-placeholder="{{ translate('Search_and_select_provider') }}">
                                                 @if(old('deletion_linked_provider_id'))
                                                     <option value="{{ old('deletion_linked_provider_id') }}" selected></option>
@@ -1129,7 +1175,7 @@
                                             <label class="form-label" for="deletion_linked_lead_id">{{ translate('Lead') }}</label>
                                             <select name="deletion_linked_lead_id"
                                                     id="deletion_linked_lead_id"
-                                                    class="form-control @error('deletion_linked_lead_id') is-invalid @enderror"
+                                                    class="form-control @error('deletion_linked_lead_id') is-invalid @enderror js-select"
                                                     data-placeholder="{{ translate('Search_and_select_lead') }}">
                                                 @if(old('deletion_linked_lead_id'))
                                                     <option value="{{ old('deletion_linked_lead_id') }}" selected></option>
@@ -1144,7 +1190,7 @@
                                             <label class="form-label" for="deletion_linked_booking_id">{{ translate('Booking') }}</label>
                                             <select name="deletion_linked_booking_id"
                                                     id="deletion_linked_booking_id"
-                                                    class="form-control @error('deletion_linked_booking_id') is-invalid @enderror"
+                                                    class="form-control @error('deletion_linked_booking_id') is-invalid @enderror js-select"
                                                     data-placeholder="{{ translate('Search_and_select_booking') }}">
                                                 @if(old('deletion_linked_booking_id'))
                                                     <option value="{{ old('deletion_linked_booking_id') }}" selected></option>
@@ -1198,75 +1244,11 @@
         </div>
     </div>
 
-    @if($lead->lead_type === \Modules\LeadManagement\Entities\Lead::TYPE_CUSTOMER)
-        <div class="modal fade" id="customerCancelModal" tabindex="-1" aria-labelledby="customerCancelModalLabel" aria-hidden="true">
-            <div class="modal-dialog">
-                <div class="modal-content">
-                    <div class="modal-header border-0">
-                        <h5 class="modal-title" id="customerCancelModalLabel">{{ translate('Customer_cancellation_reasons') }}</h5>
-                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ translate('Close') }}"></button>
-                    </div>
-                    <div class="modal-body pt-0">
-                        @include('leadmanagement::admin.leads.partials._future-customer-reason-fields', [
-                            'selectId' => 'customer-cancel-reason-id',
-                            'reasons' => $cancellationReasons,
-                            'reasonField' => 'cancellation_reason_id',
-                            'optionField' => 'cancellation_reason_option_id',
-                            'reasonLabel' => translate('Customer_cancellation_reasons'),
-                        ])
-                        <div class="mb-0">
-                            <label class="form-label">{{ translate('Remarks') }} ({{ translate('Optional') }})</label>
-                            <textarea id="customer-cancel-remarks" class="form-control" rows="3" placeholder="{{ translate('Enter_cancellation_remarks') }}"></textarea>
-                        </div>
-                    </div>
-                    <div class="modal-footer border-0 d-flex justify-content-end gap-2 pb-4">
-                        <button type="button" class="btn btn--secondary" data-bs-dismiss="modal">
-                            {{ translate('Cancel') }}
-                        </button>
-                        <button type="button" class="btn btn--primary" id="customer-cancel-save-btn">
-                            {{ translate('Save_changes') }}
-                        </button>
-                    </div>
-                </div>
-            </div>
-        </div>
-    @endif
+    @include('leadmanagement::admin.leads.partials._lead-status-modals')
 
-    @if($lead->lead_type === \Modules\LeadManagement\Entities\Lead::TYPE_PROVIDER)
-        <div class="modal fade" id="providerCancelModal" tabindex="-1" aria-labelledby="providerCancelModalLabel" aria-hidden="true">
-            <div class="modal-dialog">
-                <div class="modal-content">
-                    <div class="modal-header border-0">
-                        <h5 class="modal-title" id="providerCancelModalLabel">{{ translate('Provider_cancellation_reasons') }}</h5>
-                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ translate('Close') }}"></button>
-                    </div>
-                    <div class="modal-body pt-0">
-                        @include('leadmanagement::admin.leads.partials._future-customer-reason-fields', [
-                            'selectId' => 'provider-cancel-reason-id',
-                            'reasons' => $providerCancellationReasons,
-                            'reasonField' => 'provider_cancellation_reason_id',
-                            'optionField' => 'provider_cancellation_reason_option_id',
-                            'reasonLabel' => translate('Provider_cancellation_reasons'),
-                        ])
-                        <div class="mb-0">
-                            <label class="form-label">{{ translate('Remarks') }} ({{ translate('Optional') }})</label>
-                            <textarea id="provider-cancel-remarks" class="form-control" rows="3" placeholder="{{ translate('Enter_cancellation_remarks') }}"></textarea>
-                        </div>
-                    </div>
-                    <div class="modal-footer border-0 d-flex justify-content-end gap-2 pb-4">
-                        <button type="button" class="btn btn--secondary" data-bs-dismiss="modal">
-                            {{ translate('Cancel') }}
-                        </button>
-                        <button type="button" class="btn btn--primary" id="provider-cancel-save-btn">
-                            {{ translate('Save_changes') }}
-                        </button>
-                    </div>
-                </div>
-            </div>
-        </div>
-    @endif
-
+    @if(empty($leadProgress))
     @include('adminmodule::admin.workflow.partials._next-step-fab', ['workflowContext' => $workflowContext ?? [], 'wfCanEdit' => auth()->user()?->can('lead_update')])
+    @endif
     @include('adminmodule::admin.workflow.partials._confirm-modal')
     @include('adminmodule::admin.workflow.partials._scripts', ['workflowContext' => $workflowContext ?? [], 'wfEntityType' => 'lead', 'wfEntityId' => (int) $lead->id])
 @endsection
@@ -1274,7 +1256,7 @@
 @push('css_or_js')
     @include('zonemanagement::admin.partials._zone-select2-assets')
     <link rel="stylesheet" href="{{ asset('assets/chatting-module/css/staff-chat-entity-badges.css') }}?v={{ @filemtime(public_path('assets/chatting-module/css/staff-chat-entity-badges.css')) ?: time() }}">
-    <link rel="stylesheet" href="{{ asset('assets/admin-module/css/lead-detail-redesign.css') }}?v={{ (@filemtime(public_path('assets/admin-module/css/lead-detail-redesign.css')) ?: time()) }}-h5">
+    <link rel="stylesheet" href="{{ asset('assets/admin-module/css/lead-detail-redesign.css') }}?v={{ (@filemtime(public_path('assets/admin-module/css/lead-detail-redesign.css')) ?: time()) }}-h9">
     @include('leadmanagement::admin.leads.partials._comment-attachments-styles')
     <style>
         .lead-detail-v2 .lead-name {
@@ -1742,7 +1724,8 @@
                             width: '100%',
                             tags: true,
                             placeholder: placeholder,
-                            allowClear: true
+                            allowClear: true,
+                            minimumResultsForSearch: 0
                         };
                         var $modal = $select.closest('.modal');
                         if ($modal.length) {
@@ -1757,7 +1740,8 @@
                         width: '100%',
                         tags: true,
                         placeholder: $el.data('placeholder') || '',
-                        allowClear: true
+                        allowClear: true,
+                        minimumResultsForSearch: 0
                     };
                     var $modal = $el.closest('.modal');
                     if ($modal.length) {
@@ -2713,272 +2697,1028 @@
             });
         })();
 
+        window.__leadBookingQuestions = @json($leadBookingQuestions ?? $leadBookedRequirements ?? null);
         (function () {
-            var $view = $('#provider-header-status-view');
-            var $edit = $('#provider-header-status-edit');
-            var $text = $('#provider-header-status-text');
-            var $select = $('#provider-header-status-select');
-            var $updateBtn = $('#provider-header-status-update-btn');
-            var $cancelBtn = $('#provider-header-status-cancel-btn');
-            var $cancelModal = $('#providerCancelModal');
-            var $cancelReason = $('#provider-cancel-reason-id');
-            var $cancelRemarks = $('#provider-cancel-remarks');
-            var $cancelSaveBtn = $('#provider-cancel-save-btn');
-            if (!$view.length) return;
-            var initialValue = '';
-            var statusUpdateUrl = '{{ route('admin.lead.provider-status.update', $lead->id) }}';
+            var $actions = $('#lead-status-actions');
+            var $confirmModal = $('#leadStatusConfirmModal');
+            var $confirmDialog = $('#lead-status-confirm-dialog');
+            var $confirmHead = $confirmModal.find('.lead-status-modal__head');
+            var $confirmIcon = $('#lead-status-confirm-icon');
+            var $confirmTitle = $('#leadStatusConfirmModalLabel');
+            var $confirmSub = $('#lead-status-confirm-sub');
+            var $confirmTo = $('#lead-status-confirm-to');
+            var $confirmWarning = $('#lead-status-confirm-warning');
+            var $confirmText = $('#lead-status-confirm-text');
+            var $confirmBtn = $('#lead-status-confirm-btn');
+            if (!$actions.length) return;
+
+            var kind = ($actions.data('kind') || '').toString();
+            var isCustomer = kind === 'customer';
+            var isProvider = kind === 'provider';
+            if (!isCustomer && !isProvider) return;
+
+            var $cancelModal = isCustomer ? $('#customerCancelModal') : $('#providerCancelModal');
+            var $cancelReason = isCustomer ? $('#customer-cancel-reason-id') : $('#provider-cancel-reason-id');
+            var $cancelRemarks = isCustomer ? $('#customer-cancel-remarks') : $('#provider-cancel-remarks');
+            var $cancelSaveBtn = isCustomer ? $('#customer-cancel-save-btn') : $('#provider-cancel-save-btn');
+            var $holdModal = isCustomer ? $('#customerHoldModal') : $('#providerHoldModal');
+            var $holdReason = isCustomer ? $('#customer-hold-reason-id') : $('#provider-hold-reason-id');
+            var $holdSaveBtn = isCustomer ? $('#customer-hold-save-btn') : $('#provider-hold-save-btn');
+            var statusUpdateUrl = isCustomer
+                ? '{{ route('admin.lead.customer-status.update', $lead->id) }}'
+                : '{{ route('admin.lead.provider-status.update', $lead->id) }}';
             var csrfToken = $('meta[name="csrf-token"]').attr('content') || $('input[name="_token"]').val();
+            var currentStatusName = @json($statusCurrentName ?? '');
+            var pendingStatus = null;
+            var saving = false;
 
-            $('#provider-header-status-edit-btn').on('click', function () {
-                initialValue = $select.val() || '';
-                $updateBtn.addClass('d-none');
-                $view.addClass('d-none');
-                $edit.removeClass('d-none');
-            });
-
-            function getSelectedBaseType() {
-                var option = $select.find('option:selected');
-                return (option.data('base-type') || 'pending').toString();
+            function toastError(message) {
+                if (typeof toastr !== 'undefined') toastr.error(message);
             }
 
-            $select.on('change', function () {
-                if (($select.val() || '') !== initialValue) {
-                    $updateBtn.removeClass('d-none');
-                } else {
-                    $updateBtn.addClass('d-none');
+            function toastSuccess(message) {
+                if (typeof toastr !== 'undefined') toastr.success(message);
+            }
+
+            function isHoldName(name) {
+                return String(name || '').toLowerCase().indexOf('hold') !== -1;
+            }
+
+            function initStatusSelect($el, $modal, extra) {
+                if (!$el || !$el.length || !$.fn.select2) return;
+                extra = extra || {};
+                if ($el.data('select2')) {
+                    $el.select2('destroy');
                 }
-            });
+                var opts = $.extend({
+                    width: '100%',
+                    minimumResultsForSearch: 0,
+                    dropdownParent: $modal
+                }, extra);
+                $el.select2(opts);
+            }
 
-            $cancelBtn.on('click', function () {
-                $select.val(initialValue);
-                $updateBtn.addClass('d-none');
-                $edit.addClass('d-none');
-                $view.removeClass('d-none');
-            });
+            function initModalSelects($modal) {
+                if (!$modal || !$modal.length) return;
+                $modal.find('select.js-select, select.js-future-customer-reason, select.js-reason-followup-option').each(function () {
+                    var $el = $(this);
+                    if ($el.hasClass('js-select-manual') || $el.hasClass('zone-tree-select') || $el.hasClass('lead-area-select')) {
+                        return;
+                    }
+                    if ($el.prop('disabled') && !$el.hasClass('js-reason-followup-option')) {
+                        return;
+                    }
+                    initStatusSelect($el, $modal, {
+                        placeholder: $el.data('placeholder') || undefined,
+                        allowClear: !!$el.data('allow-clear')
+                    });
+                });
+            }
 
-            function performProviderStatusUpdate(statusId, cancelReasonId, cancelRemarks, cancelOptionId) {
-                var baseType = getSelectedBaseType();
-                $updateBtn.prop('disabled', true);
+            function applyConfirmChrome(status) {
+                var baseType = (status.baseType || 'pending').toString();
+                var hold = isHoldName(status.name);
+                $confirmHead.removeClass('lead-status-modal__head--danger lead-status-modal__head--hold lead-status-modal__head--success');
+                $confirmDialog.removeClass('modal-lg modal-dialog-scrollable');
+                $confirmText.removeClass('d-none');
+                $confirmTo.text(status.name ? ' → ' + status.name : '');
+
+                if (hold) {
+                    $confirmHead.addClass('lead-status-modal__head--hold');
+                    $confirmIcon.text('pause_circle');
+                    $confirmTitle.text('Put on hold');
+                    $confirmSub.text('Pause this lead until it is ready to continue');
+                    $confirmWarning.text('The lead stays open, but it will leave the active pending queue.');
+                    $confirmText.text('Put this lead on hold?');
+                    $confirmBtn.text('Put on hold');
+                    return;
+                }
+                $confirmIcon.text(baseType === 'pending' ? 'restart_alt' : 'task_alt');
+                $confirmTitle.text(status.name ? ('Mark as ' + status.name) : '{{ translate('are_you_sure') }}?');
+                $confirmSub.text('Review this status change before saving');
+                $confirmWarning.text('');
+                $confirmText.text('{{ translate('want_to_update_status') }}' + (status.name ? ' — ' + status.name : ''));
+                $confirmBtn.text(status.name ? ('Mark as ' + status.name) : '{{ translate('Yes') }}');
+            }
+
+            function providerCancelNeedsService() {
+                var reasonText = $cancelReason.length ? $.trim($cancelReason.find('option:selected').text()) : '';
+                return reasonText === 'Service not provided by us';
+            }
+
+            function syncProviderCancelServiceField() {
+                var needsService = providerCancelNeedsService();
+                $('#provider-cancel-service-wrap').toggleClass('d-none', !needsService);
+                if (!needsService) $('#provider-cancel-service').val('');
+            }
+
+            function syncProviderCancelSave() {
+                if (!isProvider || !$cancelSaveBtn.length) return;
+                var reasonId = $cancelReason.length ? ($cancelReason.val() || '').toString().trim() : '';
+                var optionEl = document.getElementById('provider-cancel-reason-id-option');
+                var needsOption = !!(optionEl && !optionEl.disabled);
+                var optionId = optionEl ? (optionEl.value || '').toString().trim() : '';
+                var serviceOk = !providerCancelNeedsService() || !!$.trim($('#provider-cancel-service').val() || '');
+                $cancelSaveBtn.prop('disabled', !(reasonId && (!needsOption || optionId) && serviceOk));
+            }
+
+            function openHoldModal() {
+                if (isCustomer && typeof window.resetCustomerHoldForm === 'function') {
+                    window.resetCustomerHoldForm();
+                }
+                if (!isCustomer && typeof window.resetProviderHoldForm === 'function') {
+                    window.resetProviderHoldForm();
+                }
+                if ($holdReason.length) {
+                    $holdReason.val('');
+                    if ($holdReason.data('select2')) $holdReason.trigger('change.select2');
+                    if (window.applyFutureCustomerReasonFollowup) {
+                        window.applyFutureCustomerReasonFollowup($holdReason.get(0));
+                    }
+                }
+                if ($holdModal.length) {
+                    leadShowModal($holdModal);
+                }
+            }
+
+            function openCancelModal() {
+                if (typeof window.resetCustomerCancelForm === 'function') {
+                    window.resetCustomerCancelForm();
+                }
+                if ($cancelReason.length) {
+                    $cancelReason.val('');
+                    if ($cancelReason.data('select2')) $cancelReason.trigger('change.select2');
+                    if (window.applyFutureCustomerReasonFollowup) {
+                        window.applyFutureCustomerReasonFollowup($cancelReason.get(0));
+                    }
+                }
+                if ($cancelRemarks.length) {
+                    $cancelRemarks.val('');
+                }
+                if (isProvider) {
+                    $('#provider-cancel-service').val('');
+                    syncProviderCancelServiceField();
+                    syncProviderCancelSave();
+                } else if (typeof window.syncCustomerCancelSave === 'function') {
+                    window.syncCustomerCancelSave();
+                }
+                if ($cancelModal.length) {
+                    leadShowModal($cancelModal);
+                }
+            }
+
+            function performStatusUpdate(status, cancelReasonId, cancelRemarks, workflowConfirmed, cancelOptionId, holdPayload) {
+                if (!status || saving) return;
+                var baseType = (status.baseType || 'pending').toString();
+                var hold = isHoldName(status.name);
+                saving = true;
+                $confirmBtn.prop('disabled', true);
+                if ($cancelSaveBtn.length) $cancelSaveBtn.prop('disabled', true);
+                if ($holdSaveBtn.length) $holdSaveBtn.prop('disabled', true);
+
+                var data = { _token: csrfToken };
+                holdPayload = holdPayload || {};
+                if (isCustomer) {
+                    data.customer_lead_status_id = status.id || null;
+                    data.cancellation_reason_id = baseType === 'cancel' ? (cancelReasonId || null) : null;
+                    data.cancellation_reason_option_id = baseType === 'cancel' ? (cancelOptionId || null) : null;
+                    data.cancellation_remarks = baseType === 'cancel' ? (cancelRemarks || null) : null;
+                    if (hold) {
+                        data.hold_reason_id = holdPayload.reasonId || null;
+                        data.hold_reason_option_id = holdPayload.optionId || null;
+                        data.hold_remarks = holdPayload.remarks || null;
+                        data.hold_followup_at = holdPayload.followupAt || null;
+                        data.hold_answers = holdPayload.answers || null;
+                    }
+                    data.progress_quoted_price = baseType === 'cancel' ? ($('#lp-cancel-quote').val() || null) : null;
+                    data.progress_customer_budget = baseType === 'cancel' ? ($('#lp-cancel-budget').val() || null) : null;
+                    data.progress_budget_unknown = baseType === 'cancel' && $('#lp-cancel-budget-unknown').is(':checked') ? 1 : 0;
+                    data.progress_discussion_mode = baseType === 'cancel' ? ($('#lp-cancel-discussion').val() || null) : null;
+                    data.progress_quoted_by = baseType === 'cancel' ? ($('#lp-cancel-quoted-by').val() || null) : null;
+                    data.progress_second_provider_checked = baseType === 'cancel' ? ($('#lp-cancel-second-provider').val() || null) : null;
+                    data.progress_fee_type = baseType === 'cancel' ? ($('#lp-cancel-fee-type').val() || null) : null;
+                    data.progress_fee_amount = baseType === 'cancel' ? ($('#lp-cancel-fee-amount').val() || null) : null;
+                    data.progress_competitor_name = baseType === 'cancel' ? ($('#lp-cancel-competitor').val() || null) : null;
+                    data.progress_cancel_detail = baseType === 'cancel' ? ($('#lp-cancel-parts').val() || null) : null;
+                    data.progress_customer_needed_at = baseType === 'cancel' ? ($('#lp-cancel-needed-at').val() || null) : null;
+                    data.progress_slot_offered_at = baseType === 'cancel' ? ($('#lp-cancel-slot-at').val() || null) : null;
+                    if (baseType === 'cancel' && typeof window.collectCustomerCancelCapture === 'function') {
+                        var extraCancel = window.collectCustomerCancelCapture();
+                        if (extraCancel.progress_quoted_price) data.progress_quoted_price = extraCancel.progress_quoted_price;
+                        data.progress_cancel_answers = extraCancel.progress_cancel_answers;
+                        data.progress_provider_attempts = extraCancel.progress_provider_attempts;
+                    }
+                    data.workflow_confirmed = workflowConfirmed ? 1 : 0;
+                } else {
+                    data.provider_lead_status_id = status.id || null;
+                    data.provider_cancellation_reason_id = baseType === 'cancel' ? (cancelReasonId || null) : null;
+                    data.provider_cancellation_reason_option_id = baseType === 'cancel' ? (cancelOptionId || null) : null;
+                    data.provider_cancellation_remarks = baseType === 'cancel' ? (cancelRemarks || null) : null;
+                    data.provider_cancellation_service = baseType === 'cancel' ? ($.trim($('#provider-cancel-service').val() || '') || null) : null;
+                    if (hold) {
+                        data.provider_hold_reason_id = holdPayload.reasonId || null;
+                        data.provider_hold_reason_option_id = holdPayload.optionId || null;
+                        data.provider_hold_remarks = holdPayload.remarks || null;
+                        data.hold_followup_at = holdPayload.followupAt || null;
+                        data.hold_answers = holdPayload.answers || null;
+                    }
+                }
+
                 $.ajax({
                     url: statusUpdateUrl,
                     type: 'PUT',
-                    data: {
-                        _token: csrfToken,
-                        provider_lead_status_id: statusId || null,
-                        provider_cancellation_reason_id: baseType === 'cancel' ? (cancelReasonId || null) : null,
-                        provider_cancellation_reason_option_id: baseType === 'cancel' ? (cancelOptionId || null) : null,
-                        provider_cancellation_remarks: baseType === 'cancel' ? (cancelRemarks || null) : null
-                    },
+                    data: data,
                     success: function (res) {
                         if (res && res.success) {
-                            $text.text(res.status_name || '—');
-                            if (res.status_color) {
-                                $text.css({ 'background-color': res.status_color, 'color': '#fff' });
-                            }
-                            initialValue = statusId;
-                            $updateBtn.addClass('d-none').prop('disabled', false);
-                            $edit.addClass('d-none');
-                            $view.removeClass('d-none');
-                            if ($cancelModal.length) {
-                                leadHideModal($cancelModal);
-                            }
-                            if (typeof toastr !== 'undefined') toastr.success('{{ translate('Provider_lead_information_updated_successfully') }}');
+                            if ($cancelModal.length) leadHideModal($cancelModal);
+                            if ($holdModal.length) leadHideModal($holdModal);
+                            if ($confirmModal.length) leadHideModal($confirmModal);
+                            window.location.reload();
+                            return;
                         }
+                        saving = false;
+                        $confirmBtn.prop('disabled', false);
+                        if ($cancelSaveBtn.length) {
+                            if (typeof window.syncCustomerCancelSave === 'function') window.syncCustomerCancelSave();
+                            else $cancelSaveBtn.prop('disabled', false);
+                        }
+                        if ($holdSaveBtn.length) $holdSaveBtn.prop('disabled', false);
                     },
-                    error: function () {
-                        $updateBtn.prop('disabled', false);
-                        if (typeof toastr !== 'undefined') toastr.error('{{ translate('Failed_to_update') }}');
+                    error: function (xhr) {
+                        saving = false;
+                        $confirmBtn.prop('disabled', false);
+                        if ($cancelSaveBtn.length) {
+                            if (typeof window.syncCustomerCancelSave === 'function') window.syncCustomerCancelSave();
+                            else $cancelSaveBtn.prop('disabled', false);
+                        }
+                        if ($holdSaveBtn.length) $holdSaveBtn.prop('disabled', false);
+                        var res = xhr.responseJSON || {};
+                        toastError(res.message || '{{ translate('Failed_to_update') }}');
                     }
                 });
             }
 
-            $updateBtn.on('click', function () {
-                var statusId = $select.val() || '';
-                var baseType = getSelectedBaseType();
+            function maybeGateStatusUpdate(status, cancelReasonId, cancelRemarks, cancelOptionId, holdPayload) {
+                performStatusUpdate(status, cancelReasonId, cancelRemarks, false, cancelOptionId, holdPayload);
+            }
 
-                if (baseType === 'cancel') {
-                    if ($cancelReason.length) {
-                        $cancelReason.val('');
-                        if (window.applyFutureCustomerReasonFollowup) {
-                            window.applyFutureCustomerReasonFollowup($cancelReason.get(0));
-                        }
-                    }
-                    if ($cancelRemarks.length) {
-                        $cancelRemarks.val('');
-                    }
-                    if ($cancelModal.length) {
-                        leadShowModal($cancelModal);
-                    }
+            $actions.on('click', '.lead-status-pill', function () {
+                var $btn = $(this);
+                pendingStatus = {
+                    id: ($btn.data('status-id') || '').toString(),
+                    name: ($btn.data('status-name') || '').toString(),
+                    baseType: ($btn.data('base-type') || 'pending').toString()
+                };
+                if (pendingStatus.baseType === 'cancel') {
+                    openCancelModal();
                     return;
                 }
-
-                performProviderStatusUpdate(statusId, null, null, null);
+                if (isHoldName(pendingStatus.name)) {
+                    openHoldModal();
+                    return;
+                }
+                applyConfirmChrome(pendingStatus);
+                if ($confirmModal.length) {
+                    leadShowModal($confirmModal);
+                }
             });
 
-            if ($cancelSaveBtn && $cancelSaveBtn.length) {
-                $cancelSaveBtn.on('click', function () {
-                    var reasonId = ($cancelReason.val() || '').toString().trim();
-                    if (!reasonId) {
-                        if (typeof toastr !== 'undefined') toastr.error('{{ translate('Provider_cancellation_reasons') }} {{ translate('is_required') }}');
-                        return;
-                    }
-                    var optionEl = document.getElementById('provider-cancel-reason-id-option');
-                    var optionId = optionEl && !optionEl.disabled ? (optionEl.value || '').toString().trim() : '';
-                    if (optionEl && !optionEl.disabled && !optionId) {
-                        if (typeof toastr !== 'undefined') toastr.error('{{ translate('Select_the_follow_up_for_this_reason') }}');
-                        return;
-                    }
-                    var remarks = ($cancelRemarks.val() || '').toString();
-                    var statusId = $select.val() || '';
-                    performProviderStatusUpdate(statusId, reasonId, remarks, optionId);
+            if ($confirmBtn.length) {
+                $confirmBtn.on('click', function () {
+                    if (!pendingStatus) return;
+                    maybeGateStatusUpdate(pendingStatus, null, null, null);
                 });
             }
+
+            if ($holdSaveBtn.length) {
+                $holdSaveBtn.on('click', function () {
+                    if (!pendingStatus || !isHoldName(pendingStatus.name)) return;
+                    var reasonId = $holdReason.length ? ($holdReason.val() || '').toString().trim() : '';
+                    if (!reasonId) {
+                        toastError('Choose why this lead is being put on hold.');
+                        return;
+                    }
+                    var optionEl = document.getElementById(isCustomer ? 'customer-hold-reason-id-option' : 'provider-hold-reason-id-option');
+                    var optionId = optionEl && !optionEl.disabled ? (optionEl.value || '').toString().trim() : '';
+                    if (optionEl && !optionEl.disabled && !optionId) {
+                        toastError('Choose which of these happened.');
+                        return;
+                    }
+                    var capture = isCustomer
+                        ? (typeof window.collectCustomerHoldCapture === 'function' ? window.collectCustomerHoldCapture() : {})
+                        : (typeof window.collectProviderHoldCapture === 'function' ? window.collectProviderHoldCapture() : {});
+                    maybeGateStatusUpdate(pendingStatus, null, null, null, {
+                        reasonId: reasonId,
+                        optionId: optionId,
+                        remarks: capture.remarks || '',
+                        followupAt: capture.hold_followup_at || '',
+                        answers: capture.hold_answers || ''
+                    });
+                });
+            }
+
+            if ($cancelSaveBtn.length) {
+                $cancelSaveBtn.on('click', function () {
+                    if (!pendingStatus || pendingStatus.baseType !== 'cancel') return;
+                    var reasonId = $cancelReason.length ? ($cancelReason.val() || '').toString().trim() : '';
+                    if (!reasonId) {
+                        toastError((isCustomer ? '{{ translate('Customer_cancellation_reasons') }}' : '{{ translate('Provider_cancellation_reasons') }}') + ' {{ translate('is_required') }}');
+                        return;
+                    }
+                    var optionEl = document.getElementById(isCustomer ? 'customer-cancel-reason-id-option' : 'provider-cancel-reason-id-option');
+                    var optionId = optionEl && !optionEl.disabled ? (optionEl.value || '').toString().trim() : '';
+                    if (optionEl && !optionEl.disabled && !optionId) {
+                        toastError('{{ translate('Select_the_follow_up_for_this_reason') }}');
+                        return;
+                    }
+                    var remarks = $cancelRemarks.length ? ($cancelRemarks.val() || '').toString() : '';
+                    maybeGateStatusUpdate(pendingStatus, reasonId, remarks, optionId);
+                });
+            }
+
+            $holdModal.on('shown.bs.modal', function () {
+                initModalSelects($holdModal);
+                var optionEl = document.getElementById(isCustomer ? 'customer-hold-reason-id-option' : 'provider-hold-reason-id-option');
+                if (optionEl && !optionEl.disabled) {
+                    initStatusSelect($(optionEl), $holdModal, { placeholder: optionEl.getAttribute('data-placeholder') || 'Select' });
+                }
+            });
+            $(document).on('change select2:select select2:clear', isCustomer ? '#customer-hold-reason-id' : '#provider-hold-reason-id', function () {
+                var optionEl = document.getElementById(isCustomer ? 'customer-hold-reason-id-option' : 'provider-hold-reason-id-option');
+                setTimeout(function () {
+                    if (optionEl && !optionEl.disabled) {
+                        initStatusSelect($(optionEl), $holdModal, { placeholder: optionEl.getAttribute('data-placeholder') || 'Select' });
+                    }
+                }, 0);
+            });
+
+            $cancelModal.on('shown.bs.modal', function () {
+                initModalSelects($cancelModal);
+                var optionEl = document.getElementById(isCustomer ? 'customer-cancel-reason-id-option' : 'provider-cancel-reason-id-option');
+                if (optionEl && !optionEl.disabled) {
+                    initStatusSelect($(optionEl), $cancelModal, { placeholder: optionEl.getAttribute('data-placeholder') || 'Select' });
+                }
+                if (isProvider) {
+                    syncProviderCancelServiceField();
+                    syncProviderCancelSave();
+                }
+            });
+            $(document).on('change select2:select select2:clear', isCustomer ? '#customer-cancel-reason-id' : '#provider-cancel-reason-id', function () {
+                var optionEl = document.getElementById(isCustomer ? 'customer-cancel-reason-id-option' : 'provider-cancel-reason-id-option');
+                setTimeout(function () {
+                    if (optionEl && !optionEl.disabled) {
+                        initStatusSelect($(optionEl), $cancelModal, { placeholder: optionEl.getAttribute('data-placeholder') || 'Select' });
+                    }
+                    if (isProvider) {
+                        syncProviderCancelServiceField();
+                        syncProviderCancelSave();
+                    }
+                }, 0);
+            });
+            $(document).on('input change', '#provider-cancel-service', function () {
+                if (isProvider) syncProviderCancelSave();
+            });
+            $(document).on('change select2:select select2:clear', isCustomer ? '#customer-cancel-reason-id-option' : '#provider-cancel-reason-id-option', function () {
+                if (isProvider) syncProviderCancelSave();
+            });
         })();
 
         (function () {
-            var $view = $('#customer-header-status-view');
-            var $edit = $('#customer-header-status-edit');
-            var $text = $('#customer-header-status-text');
-            var $select = $('#customer-header-status-select');
-            var $updateBtn = $('#customer-header-status-update-btn');
-            var $cancelBtn = $('#customer-header-status-cancel-btn');
-            var $cancelModal = $('#customerCancelModal');
-            var $cancelReason = $('#customer-cancel-reason-id');
-            var $cancelRemarks = $('#customer-cancel-remarks');
-            var $cancelSaveBtn = $('#customer-cancel-save-btn');
-            if (!$view.length) return;
-            var initialValue = '';
-            var statusUpdateUrl = '{{ route('admin.lead.customer-status.update', $lead->id) }}';
+            var $modal = $('#leadCreateBookingModal');
+            var $continueBtn = $('#lead-create-booking-continue-btn');
+            if (!$modal.length) return;
+
             var csrfToken = $('meta[name="csrf-token"]').attr('content') || $('input[name="_token"]').val();
+            var saveUrl = '{{ route('admin.lead.booking-questions.update', $lead->id) }}';
+            var createContext = @json(!empty($inModal) ? 'lead_modal' : 'lead');
+            var questions = window.__leadBookingQuestions || { items: [], missing: [], values: {} };
+            var askedFields = {};
+            var prefilling = false;
+            var saving = false;
+            var pendingCreateUrl = null;
+            var pendingTargetTop = false;
+            var focusedOnce = false;
 
-            $('#customer-header-status-edit-btn').on('click', function () {
-                initialValue = $select.val() || '';
-                $updateBtn.addClass('d-none');
-                $view.addClass('d-none');
-                $edit.removeClass('d-none');
-            });
-
-            function getSelectedBaseType() {
-                var option = $select.find('option:selected');
-                return (option.data('base-type') || 'pending').toString();
+            function toastError(message) {
+                if (typeof toastr !== 'undefined') toastr.error(message);
             }
 
-            $select.on('change', function () {
-                if (($select.val() || '') !== initialValue) {
-                    $updateBtn.removeClass('d-none');
-                } else {
-                    $updateBtn.addClass('d-none');
+            function values() {
+                return questions.values || {};
+            }
+
+            function missingKeys() {
+                return (questions.missing || []).map(function (item) { return item.key; });
+            }
+
+            function quoteEntered() {
+                return (($('#lead-booked-quote').val() || '').toString().trim() !== '');
+            }
+
+            function priceQuotedYes() {
+                return !$('#lead-booked-price-quoted-no').is(':checked');
+            }
+
+            function providerSelected() {
+                return (($('#lead-booked-provider').val() || '').toString().trim() !== '');
+            }
+
+            function providerName() {
+                var $select = $('#lead-booked-provider');
+                if ($select.data('select2')) {
+                    var data = $select.select2('data')[0];
+                    if (data) return (data.name || data.text || '').toString().trim();
                 }
+                return (($('#lead-booked-provider-name').val() || $select.find('option:selected').text() || '')).toString().trim();
+            }
 
-            });
+            function initSelect($el, extra) {
+                if (!$el || !$el.length || !$.fn.select2) return;
+                extra = extra || {};
+                if ($el.data('select2')) $el.select2('destroy');
+                $el.select2($.extend({
+                    width: '100%',
+                    minimumResultsForSearch: 0,
+                    dropdownParent: $modal
+                }, extra));
+            }
 
-            $cancelBtn.on('click', function () {
-                $select.val(initialValue);
-                $updateBtn.addClass('d-none');
-                $edit.addClass('d-none');
-                $view.removeClass('d-none');
-            });
-
-            function performCustomerStatusUpdate(statusId, cancelReasonId, cancelRemarks, workflowConfirmed, cancelOptionId) {
-                var baseType = getSelectedBaseType();
-                $updateBtn.prop('disabled', true);
-                $.ajax({
-                    url: statusUpdateUrl,
-                    type: 'PUT',
-                    data: {
-                        _token: csrfToken,
-                        customer_lead_status_id: statusId || null,
-                        cancellation_reason_id: baseType === 'cancel' ? (cancelReasonId || null) : null,
-                        cancellation_reason_option_id: baseType === 'cancel' ? (cancelOptionId || null) : null,
-                        cancellation_remarks: baseType === 'cancel' ? (cancelRemarks || null) : null,
-                        workflow_confirmed: workflowConfirmed ? 1 : 0
-                    },
-                    success: function (res) {
-                        if (res && res.success) {
-                            $text.text(res.status_name || '—');
-                            if (res.status_color) {
-                                $text.css({ 'background-color': res.status_color, 'color': '#fff' });
-                            }
-                            initialValue = statusId;
-                            $updateBtn.addClass('d-none').prop('disabled', false);
-                            $edit.addClass('d-none');
-                            $view.removeClass('d-none');
-                            if ($cancelModal.length) {
-                                leadHideModal($cancelModal);
-                            }
-                            if (typeof toastr !== 'undefined') toastr.success('{{ translate('Customer_lead_information_updated_successfully') }}');
-                        }
-                    },
-                    error: function (xhr) {
-                        $updateBtn.prop('disabled', false);
-                        var res = xhr.responseJSON || {};
-                        if (res.workflow_gate && window.WorkflowGate) {
-                            window.WorkflowGate.showConfirmModal(res.workflow_gate, @json(\Modules\AdminModule\Support\WorkflowStepDefinitions::ACTION_LEAD_STATUS_BOOKED), function () {
-                                performCustomerStatusUpdate(statusId, cancelReasonId, cancelRemarks, true);
-                            });
-                            return;
-                        }
-                        if (typeof toastr !== 'undefined') toastr.error(res.message || '{{ translate('Failed_to_update') }}');
-                    }
+            function initModalSelects() {
+                $modal.find('select.js-select').each(function () {
+                    var $el = $(this);
+                    if ($el.hasClass('js-select-manual') || $el.hasClass('zone-tree-select') || $el.hasClass('lead-area-select')) return;
+                    initSelect($el);
                 });
             }
 
-            function maybeGateCustomerStatusUpdate(statusId, cancelReasonId, cancelRemarks, cancelOptionId) {
-                var baseType = getSelectedBaseType();
-                if ((baseType === 'booked' || baseType === 'completed') && window.WorkflowGate) {
-                    window.WorkflowGate.check(@json(\Modules\AdminModule\Support\WorkflowStepDefinitions::ACTION_LEAD_STATUS_BOOKED), function () {
-                        performCustomerStatusUpdate(statusId, cancelReasonId, cancelRemarks, true, cancelOptionId);
+            function fillableMissingItems() {
+                return (questions.missing || []).filter(function (item) {
+                    return item && item.fillable;
+                });
+            }
+
+            function captureAskedFields() {
+                askedFields = {};
+                var items = questions.items || [];
+                if (!items.length) {
+                    ['zone', 'area', 'category', 'subcategory', 'datetime', 'job_text', 'urgency', 'discussion_mode'].forEach(function (key) {
+                        askedFields[key] = true;
                     });
                     return;
                 }
-                performCustomerStatusUpdate(statusId, cancelReasonId, cancelRemarks, false, cancelOptionId);
+                items.forEach(function (item) {
+                    if (item && !item.ok) askedFields[item.key] = true;
+                });
+                if (askedFields.zone) askedFields.area = true;
+                if (askedFields.category) askedFields.subcategory = true;
+                if (questions.progress_ready) askedFields.price_quoted = true;
+                if (askedFields.price_quoted || askedFields.quoted_price || askedFields.customer_budget || askedFields.price_agreed) {
+                    askedFields.quoted_price = true;
+                }
             }
 
-            $updateBtn.on('click', function () {
-                var statusId = $select.val() || '';
-                var baseType = getSelectedBaseType();
+            function fieldVisible(key) {
+                if (key === 'price_quoted') {
+                    return !!questions.progress_ready;
+                }
+                if (key === 'quoted_price') {
+                    return !!questions.progress_ready && priceQuotedYes();
+                }
+                if (key === 'customer_budget' || key === 'price_agreed') {
+                    return priceQuotedYes() && quoteEntered() && (!!askedFields[key] || !!questions.progress_ready);
+                }
+                if (key === 'urgency' || key === 'discussion_mode' || key === 'available_provider') {
+                    return !!askedFields[key] && !!questions.progress_ready;
+                }
+                return !!askedFields[key];
+            }
 
-                if (baseType === 'cancel') {
-                    if ($cancelReason.length) {
-                        $cancelReason.val('');
-                        if (window.applyFutureCustomerReasonFollowup) {
-                            window.applyFutureCustomerReasonFollowup($cancelReason.get(0));
+            function syncFieldVisibility() {
+                $('#lead-booked-fields [data-booked-field]').each(function () {
+                    var key = $(this).attr('data-booked-field');
+                    $(this).toggleClass('d-none', !fieldVisible(key));
+                });
+                $('#lead-booked-fields [data-booked-field]:not(.d-none) select').each(function () {
+                    var $el = $(this);
+                    if ($el.data('select2')) $el.next('.select2-container').css('width', '100%');
+                });
+                var $areaLabel = $('#lead-booked-fields [data-booked-field="area"] .form-label').first();
+                if ($areaLabel.length && !$areaLabel.find('.text-danger').length) {
+                    $areaLabel.append(' <span class="text-danger">*</span>');
+                }
+            }
+
+            function hideCreateBookingModal() {
+                var modalEl = document.getElementById('leadCreateBookingModal');
+                if (!modalEl || typeof bootstrap === 'undefined') return;
+                var instance = bootstrap.Modal.getInstance(modalEl);
+                if (instance) instance.hide();
+            }
+
+            function scrollPageTo(el) {
+                if (!el) return;
+                var top = el.getBoundingClientRect().top + (window.pageYOffset || document.documentElement.scrollTop || 0) - 90;
+                window.scrollTo(0, Math.max(0, top));
+                document.documentElement.scrollTop = Math.max(0, top);
+            }
+
+            function goToAvailableProviderField() {
+                var modalEl = document.getElementById('leadCreateBookingModal');
+                var openProvider = function () {
+                    var root = document.getElementById('lead-progress');
+                    var stepBtn = root ? root.querySelector('[data-lp-step="find_provider"]') : null;
+                    if (stepBtn) stepBtn.click();
+                    var form = document.getElementById('lp-add-provider') || root;
+                    scrollPageTo(form);
+                    window.setTimeout(function () {
+                        var select = document.querySelector('#lp-add-provider [data-lp-provider-select]');
+                        if (!select) return;
+                        if (window.jQuery && window.jQuery(select).data('select2')) {
+                            window.jQuery(select).select2('open');
+                            return;
                         }
-                    }
-                    if ($cancelRemarks.length) {
-                        $cancelRemarks.val('');
-                    }
-                    if ($cancelModal.length) {
-                        leadShowModal($cancelModal);
-                    }
+                        select.focus();
+                    }, 180);
+                };
+                if (modalEl && modalEl.classList.contains('show')) {
+                    modalEl.addEventListener('hidden.bs.modal', openProvider, { once: true });
+                    hideCreateBookingModal();
                     return;
                 }
+                openProvider();
+            }
 
-                maybeGateCustomerStatusUpdate(statusId, null, null, null);
-            });
+            function focusFirstAskedField() {
+                if (focusedOnce) return;
+                var $wrap = $('#lead-booked-fields [data-booked-field]').not('.d-none').first();
+                if (!$wrap.length) return;
+                focusedOnce = true;
+                var $choice = $wrap.find('input[type="checkbox"]').first();
+                if ($choice.length) {
+                    $choice.trigger('focus');
+                    return;
+                }
+                var $input = $wrap.find('input:not([type="hidden"]):not([type="checkbox"]), textarea').filter(':visible').first();
+                if ($input.length) {
+                    $input.trigger('focus');
+                    return;
+                }
+                var select = $wrap.find('select').get(0);
+                if (select) select.focus();
+            }
 
-            if ($cancelModal.length) {
-                $cancelModal.on('hidden.bs.modal', function () {
-                    $updateBtn.prop('disabled', false);
-                });
-
-                $cancelSaveBtn.on('click', function () {
-                    var reasonId = $cancelReason.length ? ($cancelReason.val() || '') : '';
-                    var remarks = $cancelRemarks.length ? ($cancelRemarks.val() || '') : '';
-                    if (!reasonId) {
-                        if (typeof toastr !== 'undefined') toastr.error('{{ translate('Customer_cancellation_reasons') }} {{ translate('is_required') }}');
-                        return;
+            function formIncomplete() {
+                if (!($('#lead-booked-zone').val() || '').toString().trim()) return 'Zone';
+                if (!($('#lead-booked-area').val() || '').toString().trim()) return 'Area';
+                if (!($('#lead-booked-category').val() || '').toString().trim()) return 'Category';
+                if (!($('#lead-booked-subcategory').val() || '').toString().trim()) return 'Sub Category';
+                if (!($('#lead-booked-datetime').val() || '').toString().trim()) return 'Estimated Date Time of Service';
+                if (!($('#lead-booked-job').val() || '').toString().trim()) return 'Job details';
+                if (questions.progress_ready) {
+                    if (!($('#lead-booked-urgency').val() || '').toString().trim()) return 'Urgency';
+                    if (!($('#lead-booked-discussion').val() || '').toString().trim()) return 'How the customer and provider discussed the job';
+                    if (!$('#lead-booked-price-quoted-yes').is(':checked') && !$('#lead-booked-price-quoted-no').is(':checked')) {
+                        return 'Has the price been quoted?';
                     }
-                    var optionEl = document.getElementById('customer-cancel-reason-id-option');
-                    var optionId = optionEl && !optionEl.disabled ? (optionEl.value || '').toString().trim() : '';
-                    if (optionEl && !optionEl.disabled && !optionId) {
-                        if (typeof toastr !== 'undefined') toastr.error('{{ translate('Select_the_follow_up_for_this_reason') }}');
-                        return;
+                    if (priceQuotedYes()) {
+                        if (!quoteEntered()) return 'Quoted price';
+                        if (!$('#lead-booked-budget-unknown').is(':checked') && !($('#lead-booked-budget').val() || '').toString().trim()) {
+                            return 'Customer budget';
+                        }
+                        if (!$('#lead-booked-price-agreed').is(':checked')) {
+                            return 'Customer agreed to the quoted price';
+                        }
                     }
-                    var statusId = $select.val() || '';
-                    maybeGateCustomerStatusUpdate(statusId, reasonId, remarks, optionId);
+                    if (missingKeys().indexOf('available_provider') !== -1) {
+                        return 'Available provider';
+                    }
+                }
+                return '';
+            }
+
+            function fillableIncomplete() {
+                var incomplete = formIncomplete();
+                return incomplete === 'Available provider' ? '' : incomplete;
+            }
+
+            function renderChecks() {
+                $continueBtn.prop('disabled', !!formIncomplete() || saving);
+                syncFieldVisibility();
+                syncProviderExtra();
+            }
+
+            function saveBookingQuestions(onSaved, options) {
+                options = options || {};
+                if (saving) return;
+                saving = true;
+                $continueBtn.prop('disabled', true);
+                var payload = collectDetails();
+                if (options.allowIncomplete) payload.allow_incomplete = 1;
+                $.ajax({
+                    url: saveUrl,
+                    type: 'PUT',
+                    data: payload,
+                    success: function (res) {
+                        saving = false;
+                        if (res && res.booking_questions) {
+                            questions = res.booking_questions;
+                            window.__leadBookingQuestions = res.booking_questions;
+                            captureAskedFields();
+                        }
+                        onSaved(res || {});
+                    },
+                    error: function (xhr) {
+                        saving = false;
+                        var res = xhr.responseJSON || {};
+                        if (res.booking_questions) {
+                            questions = res.booking_questions;
+                            window.__leadBookingQuestions = res.booking_questions;
+                            captureAskedFields();
+                        }
+                        renderChecks();
+                        toastError(res.message || 'Fill the missing booking details.');
+                    }
                 });
             }
+
+            function zoneId() {
+                return ($('#lead-booked-zone').val() || values().zone_id || '').toString().trim();
+            }
+
+            function categoryId() {
+                return ($('#lead-booked-category').val() || values().service_category || '').toString().trim();
+            }
+
+            function loadCategories(onLoaded) {
+                var $category = $('#lead-booked-category');
+                var $sub = $('#lead-booked-subcategory');
+                var selectedZone = zoneId();
+                if (!selectedZone) {
+                    $category.prop('disabled', true).empty().append(new Option('{{ translate('Select_Category') }}', '', true, true));
+                    $sub.prop('disabled', true).empty().append(new Option('{{ translate('Select_Sub_Category') }}', '', true, true));
+                    initSelect($category);
+                    initSelect($sub);
+                    if (onLoaded) onLoaded();
+                    return;
+                }
+                $category.prop('disabled', false).empty().append(new Option('{{ translate('Loading...') }}', '', true, true));
+                $.get('{{ route('admin.booking.service.ajax-get-categories') }}', { zone_id: selectedZone }, function (res) {
+                    $category.empty().append(new Option('{{ translate('Select_Category') }}', '', true, true));
+                    (res.content || []).forEach(function (c) {
+                        $category.append(new Option(c.name, c.id, false, false));
+                    });
+                    var selected = values().service_category || $category.data('selected') || '';
+                    if (selected) $category.val(String(selected));
+                    initSelect($category);
+                    if (onLoaded) onLoaded();
+                });
+            }
+
+            function loadSubcategories(onLoaded) {
+                var $sub = $('#lead-booked-subcategory');
+                var selectedCategory = categoryId();
+                if (!selectedCategory) {
+                    $sub.prop('disabled', true).empty().append(new Option('{{ translate('Select_Sub_Category') }}', '', true, true));
+                    initSelect($sub);
+                    if (onLoaded) onLoaded();
+                    return;
+                }
+                $sub.prop('disabled', false).empty().append(new Option('{{ translate('Loading...') }}', '', true, true));
+                $.get('{{ route('admin.booking.service.ajax-get-subcategories') }}', { category_id: selectedCategory }, function (res) {
+                    $sub.empty().append(new Option('{{ translate('Select_Sub_Category') }}', '', true, true));
+                    (res.content || []).forEach(function (c) {
+                        $sub.append(new Option(c.name, c.id, false, false));
+                    });
+                    var selected = values().service_subcategory || '';
+                    if (selected) $sub.val(String(selected));
+                    initSelect($sub);
+                    if (onLoaded) onLoaded();
+                });
+            }
+
+            function initProviderSelect() {
+                var $provider = $('#lead-booked-provider');
+                if (!$provider.length) return;
+                initSelect($provider, {
+                    tags: true,
+                    placeholder: $provider.data('placeholder') || 'Search or type a provider',
+                    allowClear: true,
+                    ajax: {
+                        url: '{{ route('admin.lead.search-providers') }}',
+                        dataType: 'json',
+                        delay: 200,
+                        data: function (params) { return { q: params.term || '' }; },
+                        processResults: function (data) {
+                            return {
+                                results: (data.results || []).map(function (row) {
+                                    return { id: row.id, text: row.text, name: row.name || row.text };
+                                })
+                            };
+                        }
+                    },
+                    createTag: function (params) {
+                        var term = (params.term || '').toString().trim();
+                        return term ? { id: term, text: term, name: term, newTag: true } : null;
+                    }
+                });
+            }
+
+            function filterBookedCallLogs() {
+                var select = document.getElementById('lead-booked-call-ref');
+                if (!select) return;
+                var id = ($('#lead-booked-provider').val() || '').toString();
+                var name = providerName();
+                if (id && !/^[0-9a-f-]{36}$/i.test(id)) {
+                    name = name || id;
+                    id = '';
+                }
+                var visible = 0;
+                Array.prototype.forEach.call(select.options, function (opt) {
+                    if (!opt.value) {
+                        opt.hidden = false;
+                        return;
+                    }
+                    var ids = String(opt.getAttribute('data-provider-id') || '').split(',').filter(Boolean);
+                    var optName = String(opt.getAttribute('data-provider-name') || '');
+                    var ok = (id && ids.indexOf(id) !== -1)
+                        || (name && optName && optName.toLowerCase() === name.toLowerCase());
+                    opt.hidden = !ok;
+                    opt.disabled = !ok;
+                    if (ok) visible += 1;
+                });
+                if (select.value && select.selectedOptions[0] && select.selectedOptions[0].hidden) {
+                    select.value = '';
+                }
+                $('#lead-booked-call-empty').toggleClass('d-none', visible > 0);
+                if ($('#lead-booked-call-ref').data('select2')) {
+                    $('#lead-booked-call-ref').trigger('change.select2');
+                }
+            }
+
+            function syncProviderExtra() {
+                var ready = providerSelected() && missingKeys().indexOf('available_provider') !== -1;
+                $('#lead-booked-provider-extra').toggleClass('d-none', !ready);
+                var method = ($('#lead-booked-contact-method').val() || '').toString();
+                $('#lead-booked-contact-call').toggleClass('d-none', method !== 'call');
+                $('#lead-booked-contact-other').toggleClass('d-none', method !== 'other');
+                var usingProof = !!($('#lead-booked-proof-id').val() || '').toString().trim();
+                $('#lead-booked-other-new').toggleClass('d-none', usingProof);
+                if (ready) filterBookedCallLogs();
+                $('#lead-booked-provider-name').val(providerName());
+            }
+
+            function providerFormIncomplete() {
+                if (missingKeys().indexOf('available_provider') === -1) return '';
+                if (!providerSelected()) return 'Available provider';
+                if (!($('#lead-booked-contact-method').val() || '').toString().trim()) return 'How they were contacted';
+                var method = ($('#lead-booked-contact-method').val() || '').toString();
+                if (method === 'call' && !($('#lead-booked-call-ref').val() || '').toString().trim()) return 'Call log';
+                if (method === 'other') {
+                    var proofId = ($('#lead-booked-proof-id').val() || '').toString().trim();
+                    if (!proofId) {
+                        if (!($('#lead-booked-other-channel').val() || '').toString().trim()) return 'How';
+                        var fileInput = document.getElementById('lead-booked-other-file');
+                        if (!fileInput || !fileInput.files || !fileInput.files.length) return 'Proof';
+                    }
+                }
+                if (!($('#lead-booked-next-available').val() || '').toString().trim()) return 'When can they come for this job?';
+                return '';
+            }
+
+            function saveAvailableProvider() {
+                var fd = new FormData();
+                var id = ($('#lead-booked-provider').val() || '').toString();
+                var name = providerName();
+                if (id && /^[0-9a-f-]{36}$/i.test(id)) fd.append('provider_id', id);
+                fd.append('provider_name', name || id);
+                fd.append('response', 'available');
+                fd.append('contact_method', ($('#lead-booked-contact-method').val() || '').toString());
+                fd.append('next_available_at', ($('#lead-booked-next-available').val() || '').toString());
+                if (($('#lead-booked-contact-method').val() || '') === 'call') {
+                    fd.append('call_ref', ($('#lead-booked-call-ref').val() || '').toString());
+                } else {
+                    var proofId = ($('#lead-booked-proof-id').val() || '').toString().trim();
+                    if (proofId) fd.append('proof_id', proofId);
+                    else {
+                        fd.append('channel', ($('#lead-booked-other-channel').val() || '').toString());
+                        fd.append('contacted_who', name || id);
+                        var fileInput = document.getElementById('lead-booked-other-file');
+                        if (fileInput && fileInput.files && fileInput.files[0]) fd.append('file', fileInput.files[0]);
+                    }
+                }
+                fd.append('_token', csrfToken);
+                saving = true;
+                $continueBtn.prop('disabled', true);
+                $.ajax({
+                    url: '{{ route('admin.lead.progress.attempts.store', $lead->id) }}',
+                    type: 'POST',
+                    data: fd,
+                    processData: false,
+                    contentType: false,
+                    success: function () {
+                        saving = false;
+                        if (questions.missing) {
+                            questions.missing = questions.missing.filter(function (item) { return item.key !== 'available_provider'; });
+                        }
+                        if (questions.items) {
+                            questions.items.forEach(function (item) {
+                                if (item.key === 'available_provider') item.ok = true;
+                            });
+                        }
+                        saveBookingQuestions(function (res) {
+                            if (typeof toastr !== 'undefined') toastr.success('Available provider saved.');
+                            renderChecks();
+                            if (res && res.booking_questions && res.booking_questions.ready) {
+                                $continueBtn.prop('disabled', false);
+                            }
+                        }, { allowIncomplete: true });
+                    },
+                    error: function (xhr) {
+                        saving = false;
+                        renderChecks();
+                        var res = xhr.responseJSON || {};
+                        toastError(res.message || 'Could not save the available provider.');
+                    }
+                });
+            }
+
+            function prepareModal() {
+                questions = window.__leadBookingQuestions || questions || { items: [], missing: [], values: {} };
+                captureAskedFields();
+                focusedOnce = false;
+                var current = values();
+                if (current.estimated_service_at) $('#lead-booked-datetime').val(current.estimated_service_at);
+                if (current.service_description) $('#lead-booked-job').val(current.service_description);
+                if (current.urgency) $('#lead-booked-urgency').val(current.urgency);
+                if (current.discussion_mode) $('#lead-booked-discussion').val(current.discussion_mode);
+                if (current.quoted_price) $('#lead-booked-quote').val(current.quoted_price);
+                else $('#lead-booked-quote').val('');
+                $('#lead-booked-price-quoted-yes').prop('checked', !current.no_quote);
+                $('#lead-booked-price-quoted-no').prop('checked', !!current.no_quote);
+                $('#lead-booked-budget').val(current.customer_budget || '');
+                $('#lead-booked-budget-unknown').prop('checked', !!current.budget_unknown);
+                $('#lead-booked-budget').prop('disabled', !!current.budget_unknown);
+                $('#lead-booked-price-agreed').prop('checked', !!current.price_agreed);
+                if (!$('#lead-booked-next-available').val() && current.estimated_service_at) {
+                    $('#lead-booked-next-available').val(current.estimated_service_at);
+                }
+
+                prefilling = true;
+                var $zone = $('#lead-booked-zone');
+                if ($zone.length && typeof window.initZoneTreeSelect2 === 'function') {
+                    window.initZoneTreeSelect2($zone, { dropdownParent: $modal, minimumResultsForSearch: 0 });
+                    if (current.zone_id) $zone.val(String(current.zone_id)).trigger('change.select2');
+                }
+                var $area = $('#lead-booked-area');
+                if ($area.length) {
+                    initSelect($area, {
+                        tags: true,
+                        placeholder: $area.data('placeholder') || '',
+                        allowClear: true
+                    });
+                    if (typeof window.loadZoneAreasForSelect === 'function' && zoneId()) {
+                        window.loadZoneAreasForSelect($area, [zoneId()]);
+                    }
+                    if (current.area_id) $area.val(String(current.area_id)).trigger('change.select2');
+                }
+                initModalSelects();
+                initProviderSelect();
+                loadCategories(function () {
+                    loadSubcategories(function () {
+                        prefilling = false;
+                        renderChecks();
+                        focusFirstAskedField();
+                    });
+                });
+            }
+
+            function collectDetails() {
+                var quotedYes = priceQuotedYes();
+                return {
+                    _token: csrfToken,
+                    zone_id: $('#lead-booked-zone').val() || null,
+                    area_id: $('#lead-booked-area').val() || null,
+                    service_category: $('#lead-booked-category').val() || null,
+                    service_subcategory: $('#lead-booked-subcategory').val() || null,
+                    estimated_service_at: $('#lead-booked-datetime').val() || null,
+                    service_description: ($('#lead-booked-job').val() || '').toString(),
+                    progress_urgency: $('#lead-booked-urgency').val() || null,
+                    progress_discussion_mode: $('#lead-booked-discussion').val() || null,
+                    progress_price_quoted: quotedYes ? 1 : 0,
+                    progress_no_quote: quotedYes ? 0 : 1,
+                    progress_quoted_price: quotedYes ? (($('#lead-booked-quote').val() || '').toString().trim() || null) : null,
+                    progress_budget_unknown: quotedYes && $('#lead-booked-budget-unknown').is(':checked') ? 1 : 0,
+                    progress_customer_budget: !quotedYes || $('#lead-booked-budget-unknown').is(':checked') ? null : ($('#lead-booked-budget').val() || null),
+                    progress_price_agreed: quotedYes && $('#lead-booked-price-agreed').is(':checked') ? 1 : 0,
+                    context: createContext,
+                    in_modal: createContext === 'lead_modal' ? 1 : 0
+                };
+            }
+
+            function goToCreate(url) {
+                if (pendingTargetTop) window.top.location.href = url;
+                else window.location.href = url;
+            }
+
+            window.openLeadBookingQuestions = function (url, targetTop) {
+                pendingCreateUrl = url || null;
+                pendingTargetTop = !!targetTop;
+                questions = window.__leadBookingQuestions || questions || { items: [], missing: [], values: {}, ready: false };
+                if (questions.ready) {
+                    goToCreate(url);
+                    return;
+                }
+                prepareModal();
+                if (typeof window.leadShowModal === 'function') window.leadShowModal($modal);
+            };
+
+            $('#lead-booked-record-provider').on('click', function () {
+                var incomplete = fillableIncomplete();
+                if (incomplete) {
+                    toastError(incomplete + ' is required.');
+                    focusedOnce = false;
+                    focusFirstAskedField();
+                    return;
+                }
+                var providerIncomplete = providerFormIncomplete();
+                if (providerIncomplete) {
+                    toastError(providerIncomplete + ' is required.');
+                    return;
+                }
+                saveBookingQuestions(function () {
+                    saveAvailableProvider();
+                }, { allowIncomplete: true });
+            });
+
+            $continueBtn.on('click', function () {
+                var incomplete = formIncomplete();
+                if (incomplete) {
+                    toastError(incomplete + ' is required.');
+                    renderChecks();
+                    focusedOnce = false;
+                    focusFirstAskedField();
+                    return;
+                }
+                saveBookingQuestions(function (res) {
+                    goToCreate((res && res.create_url) || pendingCreateUrl);
+                });
+            });
+
+            $modal.on('shown.bs.modal', prepareModal);
+            $modal.on('input change', 'input, textarea, select', function () {
+                if (prefilling) return;
+                renderChecks();
+            });
+            $('#lead-booked-zone').on('change', function () {
+                if (prefilling) return;
+                if (questions.values) questions.values.zone_id = $(this).val() || '';
+                if (typeof window.loadZoneAreasForSelect === 'function') {
+                    window.loadZoneAreasForSelect($('#lead-booked-area'), [$(this).val()]);
+                }
+                loadCategories(function () {
+                    loadSubcategories(renderChecks);
+                });
+            });
+            $('#lead-booked-category').on('change', function () {
+                if (prefilling) return;
+                if (questions.values) questions.values.service_category = $(this).val() || '';
+                if (questions.values) questions.values.service_subcategory = '';
+                loadSubcategories(renderChecks);
+            });
+            $('#lead-booked-budget-unknown').on('change', function () {
+                $('#lead-booked-budget').prop('disabled', this.checked);
+                if (this.checked) $('#lead-booked-budget').val('');
+                renderChecks();
+            });
+            $modal.on('change', 'input[name="lead_booked_price_quoted"]', function () {
+                if (prefilling) return;
+                renderChecks();
+            });
+            $('#lead-booked-provider').on('change select2:select select2:clear', function () {
+                if (prefilling) return;
+                syncProviderExtra();
+                renderChecks();
+            });
+            $('#lead-booked-contact-method, #lead-booked-proof-id, #lead-booked-call-ref').on('change select2:select select2:clear', function () {
+                if (prefilling) return;
+                syncProviderExtra();
+                renderChecks();
+            });
+
+            if (!window.WorkflowGate) {
+                document.querySelectorAll('.js-lead-create-booking').forEach(function (link) {
+                    link.addEventListener('click', function (e) {
+                        e.preventDefault();
+                        window.openLeadBookingQuestions(link.href, link.target === '_top');
+                    });
+                });
+            }
+
+            @if(session('open_booking_questions'))
+            $(function () {
+                window.openLeadBookingQuestions('{{ route('admin.booking.create-from-lead', ['lead' => $lead->id, 'context' => !empty($inModal) ? 'lead_modal' : 'lead', 'workflow_confirmed' => 1]) }}', {{ !empty($inModal) ? 'true' : 'false' }});
+            });
+            @endif
         })();
 
         @php
@@ -3614,6 +4354,7 @@
                     timeline: root.querySelector('#lead-activity-timeline'),
                     table: root.querySelector('#lead-activity-table'),
                     comments: root.querySelector('#lead-activity-comments'),
+                    proof: root.querySelector('#lead-activity-proof'),
                     followupSection: root.querySelector('.activity-table-section--followups'),
                     changeSection: root.querySelector('.activity-table-section--changes'),
                     callSection: root.querySelector('.activity-table-section--calls'),
@@ -3622,13 +4363,13 @@
 
             function filterTableSections(els, filter) {
                 if (els.followupSection) {
-                    els.followupSection.style.display = (filter === 'change' || filter === 'call') ? 'none' : '';
+                    els.followupSection.style.display = (filter === 'followup') ? '' : 'none';
                 }
                 if (els.changeSection) {
-                    els.changeSection.style.display = (filter === 'followup' || filter === 'call') ? 'none' : '';
+                    els.changeSection.style.display = (filter === 'change') ? '' : 'none';
                 }
                 if (els.callSection) {
-                    els.callSection.style.display = (filter === 'followup' || filter === 'change') ? 'none' : '';
+                    els.callSection.style.display = (filter === 'call') ? '' : 'none';
                 }
             }
 
@@ -3641,11 +4382,14 @@
             function getInitialActivityFilter(root) {
                 var params = new URLSearchParams(window.location.search);
                 var fromQuery = params.get('activity');
-                if (fromQuery === 'comment' || fromQuery === 'followup' || fromQuery === 'change' || fromQuery === 'call') {
+                if (fromQuery === 'comment' || fromQuery === 'followup' || fromQuery === 'change' || fromQuery === 'call' || fromQuery === 'proof') {
                     return fromQuery;
                 }
                 if (window.location.hash === '#lead-comments') {
                     return 'comment';
+                }
+                if (window.location.hash === '#lead-proof' || window.location.hash === '#lead-activity-proof') {
+                    return 'proof';
                 }
                 var active = root.querySelector('[data-activity-filter].is-active');
                 return active ? active.getAttribute('data-activity-filter') : 'comment';
@@ -3655,6 +4399,10 @@
                 filter = filter || 'comment';
                 var els = getEls(root);
                 setActivePill(root, filter);
+
+                if (els.proof) {
+                    els.proof.classList.toggle('is-visible', filter === 'proof');
+                }
 
                 if (filter === 'comment') {
                     if (els.timeline) {
@@ -3674,6 +4422,12 @@
                 }
                 if (els.timeline) {
                     els.timeline.classList.add('is-hidden');
+                }
+                if (filter === 'proof') {
+                    if (els.table) {
+                        els.table.classList.remove('is-visible');
+                    }
+                    return;
                 }
                 if (els.table) {
                     els.table.classList.add('is-visible');
@@ -3696,8 +4450,11 @@
                 var hash = window.location.hash;
                 if (
                     params.get('activity') === 'comment' ||
+                    params.get('activity') === 'proof' ||
                     hash === '#lead-activity' ||
-                    hash === '#lead-comments'
+                    hash === '#lead-comments' ||
+                    hash === '#lead-proof' ||
+                    hash === '#lead-activity-proof'
                 ) {
                     activityPanel.scrollIntoView({ behavior: 'smooth', block: 'start' });
                 }
@@ -3738,6 +4495,64 @@
             }
 
             window.__leadActivityFiltersBound = true;
+        })();
+    </script>
+    <script>
+        (function () {
+            if (window.__leadProofFormBound) {
+                return;
+            }
+            document.addEventListener('submit', function (event) {
+                var form = event.target.closest('#lead-proof-form');
+                if (!form) {
+                    return;
+                }
+                event.preventDefault();
+                var btn = form.querySelector('button[type=submit]');
+                var notice = document.getElementById('lead-proof-notice');
+                if (!form.checkValidity()) {
+                    form.reportValidity();
+                    return;
+                }
+                if (btn) btn.disabled = true;
+                fetch(form.action, {
+                    method: 'POST',
+                    body: new FormData(form),
+                    credentials: 'same-origin',
+                    headers: {
+                        'X-CSRF-TOKEN': @json(csrf_token()),
+                        'Accept': 'application/json',
+                        'X-Requested-With': 'XMLHttpRequest'
+                    }
+                }).then(function (r) {
+                    return r.json().catch(function () { return {}; }).then(function (j) { return { ok: r.ok, j: j }; });
+                }).then(function (res) {
+                    if (!res.ok || !res.j.success) {
+                        if (btn) btn.disabled = false;
+                        var errs = res.j.errors ? Object.values(res.j.errors).flat() : [];
+                        var msg = errs[0] || res.j.message || 'Could not save other contact.';
+                        if (notice) {
+                            notice.textContent = msg;
+                            notice.classList.remove('d-none', 'text-success');
+                            notice.classList.add('text-danger');
+                        }
+                        if (window.toastr) window.toastr.error(msg);
+                        return;
+                    }
+                    var url = new URL(window.location.href);
+                    url.searchParams.set('activity', 'proof');
+                    url.hash = 'lead-activity';
+                    window.location.href = url.toString();
+                }).catch(function () {
+                    if (btn) btn.disabled = false;
+                    if (notice) {
+                        notice.textContent = 'Network error. Try again.';
+                        notice.classList.remove('d-none', 'text-success');
+                        notice.classList.add('text-danger');
+                    }
+                });
+            });
+            window.__leadProofFormBound = true;
         })();
     </script>
     <script>
@@ -3920,6 +4735,10 @@
                     window.WorkflowGate.check(action, function () {
                         var url = new URL(link.href, window.location.origin);
                         url.searchParams.set('workflow_confirmed', '1');
+                        if (action === @json(\Modules\AdminModule\Support\WorkflowStepDefinitions::ACTION_LEAD_CREATE_BOOKING) && typeof window.openLeadBookingQuestions === 'function') {
+                            window.openLeadBookingQuestions(url.toString(), link.target === '_top');
+                            return;
+                        }
                         if (link.target === '_top') {
                             window.top.location.href = url.toString();
                         } else {
@@ -3955,9 +4774,22 @@
                 var gateData = @json(session('workflow_gate'));
                 if (!window.WorkflowGate || !gateAction) return;
 
+                var hardPending = gateData && Array.isArray(gateData.hard_pending) ? gateData.hard_pending : [];
+                if (!hardPending.length) {
+                    if (typeof toastr !== 'undefined' && gateData && gateData.message) {
+                        toastr.error(gateData.message);
+                    }
+                    return;
+                }
+
                 if (gateAction === @json(\Modules\AdminModule\Support\WorkflowStepDefinitions::ACTION_LEAD_CREATE_BOOKING)) {
                     window.WorkflowGate.showConfirmModal(gateData, gateAction, function () {
-                        window.location.href = '{{ route('admin.booking.create-from-lead', ['lead' => $lead->id, 'context' => !empty($inModal) ? 'lead_modal' : 'lead', 'workflow_confirmed' => 1]) }}';
+                        var createUrl = '{{ route('admin.booking.create-from-lead', ['lead' => $lead->id, 'context' => !empty($inModal) ? 'lead_modal' : 'lead', 'workflow_confirmed' => 1]) }}';
+                        if (typeof window.openLeadBookingQuestions === 'function') {
+                            window.openLeadBookingQuestions(createUrl, {{ !empty($inModal) ? 'true' : 'false' }});
+                            return;
+                        }
+                        window.location.href = createUrl;
                     });
                 } else if (gateAction === @json(\Modules\AdminModule\Support\WorkflowStepDefinitions::ACTION_LEAD_TYPE_CHANGE)) {
                     var oldTypeChangeInput = @json(old() ?: []);
@@ -3972,17 +4804,6 @@
             });
             @endif
 
-            @if(session('workflow_post_action'))
-            $(function () {
-                var postAction = @json(session('workflow_post_action_action'));
-                var postData = @json(session('workflow_post_action'));
-                if (!window.WorkflowGate || !postAction) return;
-
-                window.WorkflowGate.showConfirmModal(postData, postAction, function () {
-                    window.location.reload();
-                }, 'post');
-            });
-            @endif
         })();
     </script>
     @include('leadmanagement::admin.leads.partials._lead-edit-followup-scripts')

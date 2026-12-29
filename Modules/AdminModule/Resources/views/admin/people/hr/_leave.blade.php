@@ -52,7 +52,7 @@
                                 data-balance="{{ $type->tracks_balance ? '1' : '0' }}"
                                 data-future="{{ $type->allows_future ? '1' : '0' }}"
                             >Edit</button>
-                            <form method="post" action="{{ route('admin.hr.leave.types.destroy', $type) }}" onsubmit="return confirm(@json('Delete '.$type->name.'?'))">
+                            <form method="post" action="{{ route('admin.hr.leave.types.destroy', $type) }}" data-confirm-message="{{ 'Delete '.$type->name.'?' }}">
                                 @csrf
                                 @method('DELETE')
                                 <button class="btn-pw danger" type="submit" @if($policyCount > 0) title="Remove the policies that use this type before you delete it." @endif>Delete</button>
@@ -233,7 +233,7 @@
             <input type="hidden" name="policy_id" value="{{ $policyFocus->id }}">
             <div class="field">
                 <label for="assign_user">Employee</label>
-                <select id="assign_user" name="user_id" required>
+                <select class="js-select" id="assign_user" name="user_id" required>
                     <option value="">Choose an employee</option>
                     @foreach($staff as $person)
                         @php $profile = $profiles->get($person->id); @endphp
@@ -253,7 +253,7 @@
             <input type="hidden" name="policy_id" value="{{ $policyFocus->id }}">
             <div class="field">
                 <label for="assign_stage">Employee type</label>
-                <select id="assign_stage" name="employment_stage" required>
+                <select class="js-select" id="assign_stage" name="employment_stage" required>
                     <option value="">Choose a type</option>
                     @foreach(['probation' => 'Probation', 'permanent' => 'Permanent'] as $stage => $label)
                         @php $count = (int) ($stageCounts[$stage] ?? 0); @endphp
@@ -270,7 +270,7 @@
             <input type="hidden" name="policy_id" value="{{ $policyFocus->id }}">
             <div class="field">
                 <label for="assign_department">Department</label>
-                <select id="assign_department" name="department_id" required>
+                <select class="js-select" id="assign_department" name="department_id" required>
                     <option value="">Choose a department</option>
                     @foreach($departments as $department)
                         @php $count = (int) ($departmentCounts[$department->name] ?? 0); @endphp
@@ -300,7 +300,7 @@
                     <td>{{ $stageLabel }}</td>
                     <td>{{ $count }} {{ $count === 1 ? 'person' : 'people' }}</td>
                     <td>
-                        <form method="post" action="{{ route('admin.hr.leave.stages.detach', ['policy' => $policyFocus, 'stage' => $link->employment_stage]) }}" onsubmit="return confirm(@json('Remove this policy from '.$stageLabel.'? People who were also assigned it directly keep it.'))">
+                        <form method="post" action="{{ route('admin.hr.leave.stages.detach', ['policy' => $policyFocus, 'stage' => $link->employment_stage]) }}" data-confirm-message="{{ 'Remove this policy from '.$stageLabel.'? People who were also assigned it directly keep it.' }}">
                             @csrf
                             @method('DELETE')
                             <button class="btn-pw danger" type="submit">Remove</button>
@@ -332,7 +332,7 @@
                     <td>{{ $count }} {{ $count === 1 ? 'person' : 'people' }}</td>
                     <td>
                         @if($linked)
-                            <form method="post" action="{{ route('admin.hr.leave.departments.detach', ['policy' => $policyFocus, 'department' => $linked]) }}" onsubmit="return confirm(@json('Remove this policy from '.$linked->name.'? People who were also assigned it directly keep it.'))">
+                            <form method="post" action="{{ route('admin.hr.leave.departments.detach', ['policy' => $policyFocus, 'department' => $linked]) }}" data-confirm-message="{{ 'Remove this policy from '.$linked->name.'? People who were also assigned it directly keep it.' }}">
                                 @csrf
                                 @method('DELETE')
                                 <button class="btn-pw danger" type="submit">Remove</button>
@@ -378,7 +378,7 @@
                     <td>{{ $assignment->next_accrual_on ? $assignment->next_accrual_on->format('j M Y') : '—' }}</td>
                     <td>
                         @if($assignment->via_employee)
-                            <form method="post" action="{{ route('admin.hr.leave.assignments.destroy', $assignment) }}" onsubmit="return confirm(@json('Remove this direct assignment from '.($assignment->user ? $workspace->displayName($assignment->user) : 'this person').'?'))">
+                            <form method="post" action="{{ route('admin.hr.leave.assignments.destroy', $assignment) }}" data-confirm-message="{{ 'Remove this direct assignment from '.($assignment->user ? $workspace->displayName($assignment->user) : 'this person').'?' }}">
                                 @csrf
                                 @method('DELETE')
                                 <button class="btn-pw danger" type="submit">Remove</button>
@@ -438,7 +438,7 @@
                                 data-days="{{ $days((float) $policy->days) }}"
                                 data-carry="{{ $days((float) ($policy->carry_limit ?? 0)) }}"
                             >Edit</button>
-                            <form method="post" action="{{ route('admin.hr.leave.policies.destroy', $policy) }}" onsubmit="return confirm(@json('Delete '.$policy->name.'?'))">
+                            <form method="post" action="{{ route('admin.hr.leave.policies.destroy', $policy) }}" data-confirm-message="{{ 'Delete '.$policy->name.'?' }}">
                                 @csrf
                                 @method('DELETE')
                                 <button class="btn-pw danger" type="submit" @if($policy->assignments_count > 0) title="Take this policy off people before you delete it." @endif>Delete</button>
@@ -480,7 +480,7 @@
                         </div>
                         <div class="field">
                             <label for="policy_leave_type">Leave type</label>
-                            <select id="policy_leave_type" name="leave_type_id" required>
+                            <select class="js-select" id="policy_leave_type" name="leave_type_id" required>
                                 @forelse($paidTypes as $type)
                                     <option value="{{ $type->id }}" @selected(old('leave_type_id') === $type->id)>{{ $type->name }}</option>
                                 @empty
@@ -490,7 +490,7 @@
                         </div>
                         <div class="field">
                             <label for="accrual_type">Accrual</label>
-                            <select id="accrual_type" name="accrual_type" required>
+                            <select class="js-select" id="accrual_type" name="accrual_type" required>
                                 <option value="monthly" @selected(old('accrual_type', 'monthly') === 'monthly')>Monthly</option>
                                 <option value="yearly" @selected(old('accrual_type') === 'yearly')>Yearly</option>
                             </select>

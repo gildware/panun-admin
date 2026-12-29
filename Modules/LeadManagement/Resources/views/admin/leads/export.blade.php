@@ -732,7 +732,7 @@
                             </div>
                             <div class="lead-export-field">
                                 <label class="form-label">{{ translate('Lead_Source') }}</label>
-                                <select name="source_id[]" class="form-select" multiple>
+                                <select name="source_id[]" class="form-select js-select js-select-multi" multiple>
                                     @foreach($filterOptions['sources'] ?? [] as $source)
                                         <option value="{{ $source->id }}" @selected(in_array((string) $source->id, $selectedSourceIds, true))>{{ $source->name }}</option>
                                     @endforeach
@@ -740,7 +740,7 @@
                             </div>
                             <div class="lead-export-field">
                                 <label class="form-label">{{ translate('Ad_Source') }}</label>
-                                <select name="ad_source_id[]" class="form-select" multiple>
+                                <select name="ad_source_id[]" class="form-select js-select js-select-multi" multiple>
                                     @foreach($filterOptions['adSources'] ?? [] as $adSource)
                                         <option value="{{ $adSource->id }}" @selected(in_array((string) $adSource->id, $selectedAdSourceIds, true))>{{ $adSource->name }}</option>
                                     @endforeach
@@ -748,7 +748,7 @@
                             </div>
                             <div class="lead-export-field">
                                 <label class="form-label">{{ translate('Handled_By') }}</label>
-                                <select name="handled_by[]" class="form-select" multiple>
+                                <select name="handled_by[]" class="form-select js-select js-select-multi" multiple>
                                     <option value="{{ \Modules\LeadManagement\Entities\Lead::FILTER_UNASSIGNED_VALUE }}" @selected(in_array(\Modules\LeadManagement\Entities\Lead::FILTER_UNASSIGNED_VALUE, $selectedHandledBy, true))>{{ translate('Unassigned') }}</option>
                                     @foreach($filterOptions['employees'] ?? [] as $employee)
                                         @php $employeeName = trim(($employee->first_name ?? '').' '.($employee->last_name ?? '')); @endphp
@@ -758,7 +758,7 @@
                             </div>
                             <div class="lead-export-field">
                                 <label class="form-label" for="lead-export-status">{{ translate('Lead_Status') }}</label>
-                                <select id="lead-export-status" name="lead_status" class="form-select">
+                                <select id="lead-export-status" name="lead_status" class="form-select js-select">
                                     <option value="all" @selected($leadStatus === 'all')>{{ translate('All') }}</option>
                                     <option value="open" @selected($leadStatus === 'open')>{{ translate('Open') }}</option>
                                     <option value="closed" @selected($leadStatus === 'closed')>{{ translate('Closed') }}</option>
@@ -785,7 +785,7 @@
                             @if($showsTemperature)
                                 <div class="lead-export-field">
                                     <label class="form-label">{{ translate('Lead_Temperature') }}</label>
-                                    <select name="lead_temperature[]" class="form-select" multiple>
+                                    <select name="lead_temperature[]" class="form-select js-select js-select-multi" multiple>
                                         @foreach(\Modules\LeadManagement\Entities\Lead::leadTemperatures() as $value => $label)
                                             <option value="{{ $value }}" @selected(in_array($value, $selectedTemperatures, true))>{{ translate($label) }}</option>
                                         @endforeach
@@ -795,7 +795,7 @@
                             @if($scope === 'customer')
                                 <div class="lead-export-field">
                                     <label class="form-label">{{ translate('Status') }}</label>
-                                    <select name="customer_status_id[]" class="form-select" multiple>
+                                    <select name="customer_status_id[]" class="form-select js-select js-select-multi" multiple>
                                         @foreach($filterOptions['customerStatuses'] ?? [] as $status)
                                             <option value="{{ $status->id }}" @selected(in_array((string) $status->id, $selectedCustomerStatusIds, true))>{{ $status->name }}</option>
                                         @endforeach
@@ -803,7 +803,7 @@
                                 </div>
                                 <div class="lead-export-field">
                                     <label class="form-label">{{ translate('Zone') }}</label>
-                                    <select name="customer_zone_id[]" class="form-select" multiple>
+                                    <select name="customer_zone_id[]" class="form-select js-select js-select-multi" multiple>
                                         @foreach($filterOptions['zones'] ?? [] as $zone)
                                             <option value="{{ $zone->id }}" @selected(in_array((string) $zone->id, $selectedCustomerZoneIds, true))>{{ $zone->name }}</option>
                                         @endforeach
@@ -811,7 +811,7 @@
                                 </div>
                                 <div class="lead-export-field">
                                     <label class="form-label">{{ translate('Category') }}</label>
-                                    <select name="customer_category_id[]" class="form-select" multiple>
+                                    <select name="customer_category_id[]" class="form-select js-select js-select-multi" multiple>
                                         @foreach($filterOptions['categories'] ?? [] as $category)
                                             <option value="{{ $category->id }}" @selected(in_array((string) $category->id, $selectedCustomerCategoryIds, true))>{{ $category->name }}</option>
                                         @endforeach
@@ -819,7 +819,7 @@
                                 </div>
                                 <div class="lead-export-field">
                                     <label class="form-label">{{ translate('Sub_Category') }}</label>
-                                    <select name="customer_sub_category_id[]" class="form-select" multiple>
+                                    <select name="customer_sub_category_id[]" class="form-select js-select js-select-multi" multiple>
                                         @foreach($filterOptions['subcategories'] ?? [] as $category)
                                             <option value="{{ $category->id }}" @selected(in_array((string) $category->id, $selectedCustomerSubCategoryIds, true))>{{ $category->name }}</option>
                                         @endforeach
@@ -835,7 +835,7 @@
                                 </div>
                                 <div class="lead-export-field">
                                     <label class="form-label">{{ translate('Booking_ID') }}</label>
-                                    <select name="customer_has_booking" class="form-select">
+                                    <select name="customer_has_booking" class="form-select js-select">
                                         <option value="all" @selected($customerHasBooking === 'all')>{{ translate('All') }}</option>
                                         <option value="yes" @selected($customerHasBooking === 'yes')>{{ translate('Customer_lead_has_booking') }}</option>
                                         <option value="no" @selected($customerHasBooking === 'no')>{{ translate('Customer_lead_without_booking') }}</option>
@@ -845,7 +845,7 @@
                             @if($scope === 'provider')
                                 <div class="lead-export-field">
                                     <label class="form-label">{{ translate('Status') }}</label>
-                                    <select name="status_id[]" class="form-select" multiple>
+                                    <select name="status_id[]" class="form-select js-select js-select-multi" multiple>
                                         @foreach($filterOptions['providerStatuses'] ?? [] as $status)
                                             <option value="{{ $status->id }}" @selected(in_array((string) $status->id, $selectedProviderStatusIds, true))>{{ $status->name }}</option>
                                         @endforeach
@@ -853,7 +853,7 @@
                                 </div>
                                 <div class="lead-export-field">
                                     <label class="form-label">{{ translate('District') }}</label>
-                                    <select name="district_id[]" class="form-select" multiple>
+                                    <select name="district_id[]" class="form-select js-select js-select-multi" multiple>
                                         @foreach($filterOptions['districts'] ?? [] as $district)
                                             <option value="{{ $district->id }}" @selected(in_array((string) $district->id, $selectedDistrictIds, true))>{{ $district->name }}</option>
                                         @endforeach
@@ -861,7 +861,7 @@
                                 </div>
                                 <div class="lead-export-field">
                                     <label class="form-label">{{ translate('Zone') }}</label>
-                                    <select name="zone_id[]" class="form-select" multiple>
+                                    <select name="zone_id[]" class="form-select js-select js-select-multi" multiple>
                                         @foreach($filterOptions['zones'] ?? [] as $zone)
                                             <option value="{{ $zone->id }}" @selected(in_array((string) $zone->id, $selectedZoneIds, true))>{{ $zone->name }}</option>
                                         @endforeach
@@ -869,7 +869,7 @@
                                 </div>
                                 <div class="lead-export-field">
                                     <label class="form-label">{{ translate('Service_Category') }}</label>
-                                    <select name="category_id[]" class="form-select" multiple>
+                                    <select name="category_id[]" class="form-select js-select js-select-multi" multiple>
                                         @foreach($filterOptions['categories'] ?? [] as $category)
                                             <option value="{{ $category->id }}" @selected(in_array((string) $category->id, $selectedCategoryIds, true))>{{ $category->name }}</option>
                                         @endforeach
@@ -879,7 +879,7 @@
                             @if($scope === 'future_customer')
                                 <div class="lead-export-field">
                                     <label class="form-label">{{ translate('Reason') }}</label>
-                                    <select name="future_customer_reason_id[]" class="form-select" multiple>
+                                    <select name="future_customer_reason_id[]" class="form-select js-select js-select-multi" multiple>
                                         @foreach($filterOptions['futureCustomerReasons'] ?? [] as $reason)
                                             <option value="{{ $reason->id }}" @selected(in_array((string) $reason->id, $selectedFutureCustomerReasonIds, true))>{{ $reason->name }}</option>
                                         @endforeach
@@ -887,7 +887,7 @@
                                 </div>
                                 <div class="lead-export-field">
                                     <label class="form-label">{{ translate('Outbound_Enquiries') }}</label>
-                                    <select name="outbound_enquiry_filter" id="lead-export-outbound" class="form-select">
+                                    <select name="outbound_enquiry_filter" id="lead-export-outbound" class="form-select js-select">
                                         <option value="all" @selected($outboundEnquiryFilter === 'all')>{{ translate('All') }}</option>
                                         <option value="none" @selected($outboundEnquiryFilter === 'none')>{{ translate('No_enquiries') }}</option>
                                         <option value="exact" @selected($outboundEnquiryFilter === 'exact')>{{ translate('Exact_number') }}</option>
@@ -902,7 +902,7 @@
                             @if($scope === 'future_provider')
                                 <div class="lead-export-field">
                                     <label class="form-label">{{ translate('Reason') }}</label>
-                                    <select name="future_provider_reason_id[]" class="form-select" multiple>
+                                    <select name="future_provider_reason_id[]" class="form-select js-select js-select-multi" multiple>
                                         @foreach($filterOptions['futureProviderReasons'] ?? [] as $reason)
                                             <option value="{{ $reason->id }}" @selected(in_array((string) $reason->id, $selectedFutureProviderReasonIds, true))>{{ $reason->name }}</option>
                                         @endforeach
@@ -912,7 +912,7 @@
                             @if($scope === 'invalid')
                                 <div class="lead-export-field">
                                     <label class="form-label">{{ translate('Reason') }}</label>
-                                    <select name="invalid_reason_id[]" class="form-select" multiple>
+                                    <select name="invalid_reason_id[]" class="form-select js-select js-select-multi" multiple>
                                         @foreach($filterOptions['invalidReasons'] ?? [] as $reason)
                                             <option value="{{ $reason->id }}" @selected(in_array((string) $reason->id, $selectedInvalidReasonIds, true))>{{ $reason->name }}</option>
                                         @endforeach
@@ -921,7 +921,7 @@
                             @endif
                             <div class="lead-export-field">
                                 <label class="form-label" for="lead-export-sort">{{ translate('sort_by') }}</label>
-                                <select id="lead-export-sort" name="sort" class="form-select">
+                                <select id="lead-export-sort" name="sort" class="form-select js-select">
                                     <option value="latest" @selected($sort === 'latest')>{{ translate('Newest') }}</option>
                                     <option value="oldest" @selected($sort === 'oldest')>{{ translate('Oldest') }}</option>
                                     <option value="name_asc" @selected($sort === 'name_asc')>{{ translate('Name_A_Z') }}</option>

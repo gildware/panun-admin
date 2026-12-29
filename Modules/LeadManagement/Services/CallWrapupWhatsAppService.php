@@ -210,7 +210,7 @@ class CallWrapupWhatsAppService
         $rawPhone = $this->rawRecipientPhone($call);
         $applicable = $this->isCustomerCall($call);
 
-        return $this->contextForTarget([
+        return $this->withCustomerOtherPhones($this->contextForTarget([
             'applicable' => $applicable,
             'phone' => $rawPhone,
             'customer_name' => $this->customerDisplayName($call),
@@ -224,10 +224,10 @@ class CallWrapupWhatsAppService
             'outcome' => (string) ($call->outcome ?? ''),
             'lead_id' => $call->lead_id ? (int) $call->lead_id : null,
             'booking_id' => $call->booking_id ? (string) $call->booking_id : null,
-            'customer_id' => $call->customer_user_id ? (string) $call->customer_user_id : null,
+            'customer_id' => $call->customer_user_id ? (string) $call->customer_user_id : ($call->booking?->customer_id ? (string) $call->booking->customer_id : null),
             'provider_id' => $call->provider_id ? (string) $call->provider_id : null,
             'started_at' => $call->started_at,
-        ]);
+        ]));
     }
 
     /**
@@ -258,7 +258,7 @@ class CallWrapupWhatsAppService
             ? $lead->next_followup_at->format('d M, h:i A')
             : '';
 
-        return $this->contextForTarget([
+        return $this->withCustomerOtherPhones($this->contextForTarget([
             'applicable' => $applicable,
             'phone' => $rawPhone,
             'customer_name' => $customerName,
@@ -270,7 +270,7 @@ class CallWrapupWhatsAppService
             'customer_id' => null,
             'provider_id' => null,
             'started_at' => null,
-        ]);
+        ]));
     }
 
     /**
@@ -325,7 +325,7 @@ class CallWrapupWhatsAppService
             }
         }
 
-        return $this->contextForTarget([
+        return $this->withCustomerOtherPhones($this->contextForTarget([
             'applicable' => $applicable,
             'phone' => $resolvedPhone,
             'customer_name' => $resolvedName,
@@ -338,7 +338,7 @@ class CallWrapupWhatsAppService
             'customer_id' => $booking->customer_id ? (string) $booking->customer_id : null,
             'provider_id' => $booking->provider_id ? (string) $booking->provider_id : null,
             'started_at' => null,
-        ]);
+        ]));
     }
 
     /**
@@ -393,6 +393,15 @@ class CallWrapupWhatsAppService
                 'default_draft' => '',
                 'is_not_picked' => $isNotPicked,
                 'template_context' => null,
+                'customer_id' => ! empty($target['customer_id']) ? (string) $target['customer_id'] : null,
+                'lead_id' => ! empty($target['lead_id']) ? (int) $target['lead_id'] : null,
+                'booking_id' => ! empty($target['booking_id']) ? (string) $target['booking_id'] : null,
+                'can_send_other_phone' => false,
+                'other_phone_owner_type' => null,
+                'other_phone_owner_id' => null,
+                'other_phone_lead_id' => ! empty($target['lead_id']) ? (int) $target['lead_id'] : null,
+                'recipient_options' => [],
+                'started_at' => $target['started_at'] ?? null,
             ];
         }
 
@@ -445,6 +454,15 @@ class CallWrapupWhatsAppService
             'default_draft' => self::defaultDraftForCall($outcome, $customerName),
             'is_not_picked' => $isNotPicked,
             'template_context' => $templateContext,
+            'customer_id' => ! empty($target['customer_id']) ? (string) $target['customer_id'] : null,
+            'lead_id' => ! empty($target['lead_id']) ? (int) $target['lead_id'] : null,
+            'booking_id' => ! empty($target['booking_id']) ? (string) $target['booking_id'] : null,
+            'can_send_other_phone' => false,
+            'other_phone_owner_type' => null,
+            'other_phone_owner_id' => null,
+            'other_phone_lead_id' => ! empty($target['lead_id']) ? (int) $target['lead_id'] : null,
+            'recipient_options' => [],
+            'started_at' => $startedAt,
         ];
     }
 
@@ -495,6 +513,8 @@ class CallWrapupWhatsAppService
             throw new \InvalidArgumentException('Send a WhatsApp update to the customer or select a skip reason before finishing this call.');
         }
 
+        $ctx = $this->applyRecipientOverride($ctx, $input);
+
         if (! $ctx['cloud_configured']) {
             throw new \InvalidArgumentException('WhatsApp Cloud API is not configured. Select a skip reason to finish this call.');
         }
@@ -521,12 +541,12 @@ class CallWrapupWhatsAppService
                 throw new \InvalidArgumentException('Write a customer WhatsApp message of at least '.self::MIN_MESSAGE_LENGTH.' characters, switch to a template, or select a skip reason.');
             }
 
-            return [
+            return $this->withOtherPhonePlanMeta($ctx, [
                 'action' => 'send_text',
                 'raw_phone' => (string) $ctx['phone'],
                 'graph_to' => $graphTo,
                 'message' => $message,
-            ];
+            ]);
         }
 
         $templateName = trim((string) ($input['whatsapp_template_name'] ?? ''));
@@ -578,7 +598,7 @@ class CallWrapupWhatsAppService
             throw new \InvalidArgumentException('Provide a valid header media URL for this WhatsApp template, or choose a text-only template.');
         }
 
-        return [
+        return $this->withOtherPhonePlanMeta($ctx, [
             'action' => 'send_template',
             'raw_phone' => (string) $ctx['phone'],
             'graph_to' => $graphTo,
@@ -591,7 +611,7 @@ class CallWrapupWhatsAppService
             'header_text_strings' => $headerTextStrings,
             'header_media_url' => $headerMediaUrl !== '' ? $headerMediaUrl : null,
             'header_media_fmt' => $headerMediaFmt,
-        ];
+        ]);
     }
 
     /**
@@ -1778,5 +1798,222 @@ class CallWrapupWhatsAppService
         }
 
         return $line.' Reply here anytime if you need help.';
+    }
+
+    /**
+     * @param  array<string, mixed>  $ctx
+     * @return array<string, mixed>
+     */
+    public function withCustomerOtherPhones(array $ctx): array
+    {
+        $ctx['can_send_other_phone'] = false;
+        $ctx['other_phone_owner_type'] = $ctx['other_phone_owner_type'] ?? null;
+        $ctx['other_phone_owner_id'] = $ctx['other_phone_owner_id'] ?? null;
+        $ctx['other_phone_lead_id'] = $ctx['other_phone_lead_id'] ?? null;
+        $ctx['recipient_options'] = [];
+
+        if (empty($ctx['applicable'])) {
+            return $ctx;
+        }
+
+        try {
+            $phones = app(\Modules\CustomerModule\Services\CustomerOtherPhoneService::class);
+            $owner = $phones->resolveOwnerForCall(
+                ! empty($ctx['customer_id']) ? (string) $ctx['customer_id'] : null,
+                null,
+                ! empty($ctx['other_phone_lead_id']) ? (int) $ctx['other_phone_lead_id'] : (! empty($ctx['lead_id']) ? (int) $ctx['lead_id'] : null),
+                (string) ($ctx['phone'] ?? ''),
+            );
+            if ($owner === null) {
+                return $ctx;
+            }
+
+            $ctx['can_send_other_phone'] = true;
+            $ctx['other_phone_owner_type'] = $owner['owner_type'];
+            $ctx['other_phone_owner_id'] = $owner['owner_id'];
+            $ctx['recipient_options'] = $phones->recipientOptions(
+                $owner['owner_type'],
+                $owner['owner_id'],
+                (string) ($ctx['phone'] ?? ''),
+            );
+        } catch (\Throwable $e) {
+            Log::debug('CallWrapupWhatsAppService: other-phone options skipped', ['error' => $e->getMessage()]);
+        }
+
+        return $ctx;
+    }
+
+    /**
+     * Live 24h-window / already-sent status for a wrap-up WhatsApp recipient.
+     *
+     * @param  array<string, mixed>  $ctx
+     * @return array<string, mixed>
+     */
+    public function recipientStatusForContext(array $ctx, string $phone): array
+    {
+        $resolved = $this->resolveAlternateRecipient($ctx, $phone, false);
+        $rawPhone = $resolved['phone'];
+        $normalized = $this->cloud->normalizeRecipientPhone($rawPhone);
+        $window = $this->detectSessionWindow($rawPhone, $normalized);
+        $startedAt = $ctx['started_at'] ?? null;
+        $recentOut = $this->findRecentOutboundMessageSince(
+            $startedAt instanceof Carbon ? $startedAt : null,
+            $rawPhone,
+            $normalized,
+        );
+
+        return [
+            'ok' => true,
+            'phone' => $rawPhone,
+            'normalized_phone' => $normalized,
+            'session_open' => (bool) $window['session_open'],
+            'window_expires_at' => $window['window_expires_at'],
+            'already_sent' => $recentOut !== null,
+            'already_sent_at' => $recentOut['at_label'] ?? null,
+            'already_sent_snippet' => $recentOut['snippet'] ?? null,
+            'will_save' => $resolved['will_save'],
+        ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $plan
+     */
+    public function saveRecipientOtherPhoneFromPlan(array $plan, ?string $actorUserId = null): void
+    {
+        if (empty($plan['save_other_phone'])) {
+            return;
+        }
+
+        $ownerType = trim((string) ($plan['other_phone_owner_type'] ?? ''));
+        $ownerId = trim((string) ($plan['other_phone_owner_id'] ?? ''));
+        $phone = trim((string) ($plan['other_phone'] ?? $plan['raw_phone'] ?? ''));
+        if ($ownerType === '' || $ownerId === '' || $phone === '') {
+            return;
+        }
+
+        app(\Modules\CustomerModule\Services\CustomerOtherPhoneService::class)->ensureSaved(
+            $ownerType,
+            $ownerId,
+            $phone,
+            ! empty($plan['other_phone_lead_id']) ? (int) $plan['other_phone_lead_id'] : null,
+            $actorUserId,
+        );
+    }
+
+    /**
+     * @param  array<string, mixed>  $ctx
+     * @param  array<string, mixed>  $input
+     * @return array<string, mixed>
+     */
+    private function applyRecipientOverride(array $ctx, array $input): array
+    {
+        $requested = trim((string) ($input['whatsapp_recipient_phone'] ?? $input['whatsapp_other_phone'] ?? ''));
+        $sendToOther = strtolower(trim((string) ($input['whatsapp_send_to'] ?? ''))) === 'other';
+        if ($requested === '' && ! $sendToOther) {
+            return $ctx;
+        }
+        if ($requested === '') {
+            throw new \InvalidArgumentException(translate('Enter_the_other_customer_number') ?: 'Enter the other customer number.');
+        }
+
+        $defaultDigits = SuperfoneCallService::lastTenDigits((string) ($ctx['phone'] ?? ''));
+        $requestedDigits = SuperfoneCallService::lastTenDigits($requested);
+        if ($requestedDigits !== '' && $requestedDigits === $defaultDigits) {
+            return $ctx;
+        }
+
+        $resolved = $this->resolveAlternateRecipient($ctx, $requested, true);
+        $rawPhone = $resolved['phone'];
+        $normalized = $this->cloud->normalizeRecipientPhone($rawPhone);
+        if ($normalized === null || $normalized === '') {
+            throw new \InvalidArgumentException('This phone number cannot receive WhatsApp messages. Select a skip reason instead.');
+        }
+
+        $window = $this->detectSessionWindow($rawPhone, $normalized);
+        $startedAt = $ctx['started_at'] ?? null;
+        $recentOut = $this->findRecentOutboundMessageSince(
+            $startedAt instanceof Carbon ? $startedAt : null,
+            $rawPhone,
+            $normalized,
+        );
+
+        $ctx['phone'] = $rawPhone;
+        $ctx['normalized_phone'] = $normalized;
+        $ctx['session_open'] = (bool) $window['session_open'];
+        $ctx['window_expires_at'] = $window['window_expires_at'];
+        $ctx['already_sent'] = $recentOut !== null;
+        $ctx['already_sent_at'] = $recentOut['at_label'] ?? null;
+        $ctx['already_sent_snippet'] = $recentOut['snippet'] ?? null;
+        $ctx['save_other_phone'] = $resolved['will_save'];
+        $ctx['other_phone'] = $rawPhone;
+
+        return $ctx;
+    }
+
+    /**
+     * @param  array<string, mixed>  $ctx
+     * @return array{phone: string, will_save: bool}
+     */
+    private function resolveAlternateRecipient(array $ctx, string $phone, bool $requireOwner): array
+    {
+        $digits = PartyPhoneDirectory::normalizeDigits($phone);
+        if ($digits === null) {
+            throw new \InvalidArgumentException(translate('Invalid_phone_number') ?: 'Invalid phone number');
+        }
+
+        $ownerType = trim((string) ($ctx['other_phone_owner_type'] ?? ''));
+        $ownerId = trim((string) ($ctx['other_phone_owner_id'] ?? ''));
+        if ($ownerType === '' || $ownerId === '') {
+            throw new \InvalidArgumentException('Link this call to a customer or lead before sending WhatsApp to another number.');
+        }
+
+        $phones = app(\Modules\CustomerModule\Services\CustomerOtherPhoneService::class);
+        $defaultDigits = PartyPhoneDirectory::normalizeDigits((string) ($ctx['phone'] ?? ''));
+        if ($defaultDigits !== null && $digits === $defaultDigits) {
+            return ['phone' => $phone, 'will_save' => false];
+        }
+
+        if ($phones->ownsPhone($ownerType, $ownerId, $digits)) {
+            return [
+                'phone' => app(PartyPhoneDirectory::class)->formatDigitsDisplay($digits),
+                'will_save' => false,
+            ];
+        }
+
+        $existing = app(PartyPhoneDirectory::class)->findOwner($digits);
+        if ($existing
+            && ($existing['owner_type'] !== $ownerType || (string) $existing['owner_id'] !== $ownerId)
+        ) {
+            $who = match ($existing['owner_type']) {
+                \Modules\LeadManagement\Entities\PartyAlternatePhone::OWNER_CUSTOMER => translate('Customer'),
+                \Modules\LeadManagement\Entities\PartyAlternatePhone::OWNER_PROVIDER_LEAD => translate('Provider_lead') ?: 'Provider lead',
+                \Modules\LeadManagement\Entities\PartyAlternatePhone::OWNER_CUSTOMER_LEAD => translate('Customer_lead') ?: 'Customer lead',
+                default => translate('Provider'),
+            };
+            throw new \InvalidArgumentException(
+                (translate('Phone_already_belongs_to') ?: 'This number already belongs to').' '.$who.' '.$existing['label']
+            );
+        }
+
+        return [
+            'phone' => app(PartyPhoneDirectory::class)->formatDigitsDisplay($digits),
+            'will_save' => true,
+        ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $ctx
+     * @param  array<string, mixed>  $plan
+     * @return array<string, mixed>
+     */
+    private function withOtherPhonePlanMeta(array $ctx, array $plan): array
+    {
+        $plan['save_other_phone'] = ! empty($ctx['save_other_phone']);
+        $plan['other_phone'] = (string) ($ctx['other_phone'] ?? $plan['raw_phone'] ?? '');
+        $plan['other_phone_owner_type'] = $ctx['other_phone_owner_type'] ?? null;
+        $plan['other_phone_owner_id'] = $ctx['other_phone_owner_id'] ?? null;
+        $plan['other_phone_lead_id'] = $ctx['other_phone_lead_id'] ?? null;
+
+        return $plan;
     }
 }

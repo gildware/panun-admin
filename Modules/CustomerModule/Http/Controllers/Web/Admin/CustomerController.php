@@ -842,27 +842,21 @@ class CustomerController extends Controller
                 ->get();
 
             $status = ['pending', 'accepted', 'ongoing', 'completed', 'canceled'];
-            $total = [];
+            $bookingStatusCounts = [];
             foreach ($status as $item) {
-                if ($booking_overview->where('booking_status', $item)->first() !== null) {
-                    $total[] = $booking_overview->where('booking_status', $item)->first()->total;
-                } else {
-                    $total[] = 0;
-                }
+                $bookingStatusCounts[$item] = (int) ($booking_overview->where('booking_status', $item)->first()->total ?? 0);
             }
 
-            $bookingOverviewStatuses = ['pending', 'accepted', 'ongoing', 'completed', 'canceled'];
-            $bookingOverviewChartLabels = [];
-            foreach ($bookingOverviewStatuses as $idx => $statusKey) {
-                $bookingOverviewChartLabels[] = translate($statusKey).' ('.(int) ($total[$idx] ?? 0).')';
-            }
+            $customerOtherPhones = $customer
+                ? app(\Modules\CustomerModule\Services\CustomerOtherPhoneService::class)->displayForCustomer((string) $customer->id)
+                : [];
 
             return view('customermodule::admin.detail.overview', compact(
                 'customer',
                 'totalBookingAmount',
                 'webPage',
-                'total',
-                'bookingOverviewChartLabels'
+                'bookingStatusCounts',
+                'customerOtherPhones'
             ));
 
         } elseif ($webPage == 'bookings') {
@@ -1349,12 +1343,17 @@ class CustomerController extends Controller
         return $query
             ->when($request->filled('search'), function ($query) use ($request) {
                 $keys = explode(' ', (string) $request['search']);
-                return $query->where(function ($query) use ($keys) {
+                return $query->where(function ($query) use ($keys, $request) {
                     foreach ($keys as $key) {
                         $query->orWhere('first_name', 'LIKE', '%' . $key . '%')
                             ->orWhere('last_name', 'LIKE', '%' . $key . '%')
                             ->orWhere('phone', 'LIKE', '%' . $key . '%')
                             ->orWhere('email', 'LIKE', '%' . $key . '%');
+                    }
+                    $otherPhoneCustomerIds = app(\Modules\CustomerModule\Services\CustomerOtherPhoneService::class)
+                        ->customerIdsMatchingSearch((string) $request['search']);
+                    if ($otherPhoneCustomerIds !== []) {
+                        $query->orWhereIn('id', $otherPhoneCustomerIds);
                     }
                 });
             })
@@ -1429,6 +1428,71 @@ class CustomerController extends Controller
             ->when($sortBy === 'descending', function ($query) {
                 return $query->orderBy('first_name', 'desc');
             });
+    }
+
+    public function storeOtherPhone(string $id, Request $request): RedirectResponse|JsonResponse
+    {
+        $this->authorize('customer_update');
+        $request->validate([
+            'phone' => 'required|string|max:32',
+        ]);
+
+        if (! $this->user->inCustomerDirectory()->whereKey($id)->exists()) {
+            if ($request->expectsJson() || $request->ajax()) {
+                return response()->json(['message' => translate('Customer_not_found')], 404);
+            }
+            Toastr::error(translate('Customer_not_found'));
+
+            return redirect()->route('admin.customer.index');
+        }
+
+        try {
+            app(\Modules\CustomerModule\Services\CustomerOtherPhoneService::class)->add($id, (string) $request->input('phone'));
+        } catch (\InvalidArgumentException $e) {
+            if ($request->expectsJson() || $request->ajax()) {
+                return response()->json(['message' => $e->getMessage()], 422);
+            }
+            Toastr::error($e->getMessage());
+
+            return back()->withInput();
+        }
+
+        $message = translate('Other_phone_added_to_customer') ?: 'Other phone added.';
+        if ($request->expectsJson() || $request->ajax()) {
+            return response()->json(['message' => $message]);
+        }
+
+        Toastr::success($message);
+
+        return redirect()->route('admin.customer.detail', [$id, 'web_page' => 'overview']);
+    }
+
+    public function destroyOtherPhone(string $id, Request $request): RedirectResponse|JsonResponse
+    {
+        $this->authorize('customer_update');
+        $request->validate([
+            'phone' => 'required|string|max:32',
+        ]);
+
+        try {
+            app(\Modules\CustomerModule\Services\CustomerOtherPhoneService::class)->remove($id, (string) $request->input('phone'));
+        } catch (\InvalidArgumentException $e) {
+            if ($request->expectsJson() || $request->ajax()) {
+                return response()->json(['message' => $e->getMessage()], 422);
+            }
+            Toastr::error($e->getMessage());
+
+            return back();
+        }
+
+        $message = translate('Other_phone_removed') ?: 'Other phone removed.';
+        if ($request->expectsJson() || $request->ajax()) {
+            return response()->json(['message' => $message]);
+        }
+
+        Toastr::success($message);
+
+        return redirect()->route('admin.customer.detail', [$id, 'web_page' => 'overview']);
     }
 
 }

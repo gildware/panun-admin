@@ -12,7 +12,7 @@
                     <div class="col-md-6 col-lg-4">
                         <div class="mb-30" data-bs-toggle="tooltip" data-bs-placement="top"
                              title="{{translate('Can not change Category')}}">
-                            <select class="theme-input-style w-100 disabled" id="category_selector__select"
+                            <select class="theme-input-style w-100 disabled js-select" id="category_selector__select"
                                     name="category_id" readonly disabled>
                                 <option value="{{$category?->id}}" selected>{{$category?->name}}</option>
                             </select>
@@ -22,7 +22,7 @@
                     <div class="col-md-6 col-lg-4">
                         <div class="mb-30" data-bs-toggle="tooltip" data-bs-placement="top"
                              title="{{translate('Can not change Sub Category')}}">
-                            <select class="theme-input-style w-100 disabled" id="sub_category_selector__select"
+                            <select class="theme-input-style w-100 disabled js-select" id="sub_category_selector__select"
                                     name="sub_category_id" readonly disabled>
                                 <option value="{{$subCategory?->id}}" selected>{{$subCategory?->name}}</option>
                             </select>
@@ -31,7 +31,7 @@
 
                     <div class="col-md-6 col-lg-4">
                         <div class="mb-30">
-                            <select class="theme-input-style w-100" id="service_selector__select" name="service_id"
+                            <select class="theme-input-style w-100 js-select" id="service_selector__select" name="service_id"
                                     required>
                                 <option value="" selected disabled>{{translate('Select Service')}}</option>
                                 @foreach($services as $service)
@@ -43,7 +43,7 @@
 
                     <div class="col-md-6 col-lg-4">
                         <div class="mb-30">
-                            <select class="theme-input-style w-100" id="service_variation_selector__select"
+                            <select class="theme-input-style w-100 js-select" id="service_variation_selector__select"
                                     name="variant_key" required>
                                 <option selected disabled>{{translate('Select Service Variant')}}</option>
                             </select>

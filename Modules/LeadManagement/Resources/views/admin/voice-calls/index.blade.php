@@ -3888,7 +3888,7 @@
                         const checked = root.querySelectorAll('.voice-cron-dispatch-check:checked');
                         if (checked.length === 0) {
                             e.preventDefault();
-                            alert(strVoiceCronSelectAtLeastOne);
+                            if (typeof window.adminAlert === 'function') window.adminAlert(strVoiceCronSelectAtLeastOne);
                         }
                     });
                 }
@@ -3896,8 +3896,14 @@
                 updateVoiceCronDispatchSelectedCount(root);
             }
 
-            function submitVoiceCronRejectRun(runId) {
-                if (!runId || !window.confirm(strVoiceCronRejectConfirm)) {
+            async function submitVoiceCronRejectRun(runId) {
+                if (!runId) {
+                    return;
+                }
+                var rejectOk = typeof window.adminConfirm === 'function'
+                    ? await window.adminConfirm(strVoiceCronRejectConfirm, { danger: true })
+                    : false;
+                if (!rejectOk) {
                     return;
                 }
 

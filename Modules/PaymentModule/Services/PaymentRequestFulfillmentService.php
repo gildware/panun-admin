@@ -50,6 +50,16 @@ final class PaymentRequestFulfillmentService
             return ! empty($fresh->transaction_id);
         }
 
+        if ($hook === 'staff_payment_link_success') {
+            $link = \Modules\PaymentModule\Entities\PaymentLink::query()
+                ->where('payment_request_id', $fresh->id)
+                ->first();
+
+            return $link
+                && $link->status === \Modules\PaymentModule\Entities\PaymentLink::STATUS_PAID
+                && ! empty($fresh->transaction_id);
+        }
+
         return ! empty($fresh->transaction_id);
     }
 

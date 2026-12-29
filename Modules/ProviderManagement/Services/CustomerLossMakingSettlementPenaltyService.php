@@ -49,6 +49,7 @@ class CustomerLossMakingSettlementPenaltyService
                 'booking_id' => $booking->id,
                 'action_type' => $actionType,
                 'incident_type' => ProviderPerformanceService::INCIDENT_NON_COMPLAINT,
+                'source' => BookingAdminFeedbackService::SOURCE_SYSTEM,
                 'tags' => ['loss_making_booking'],
                 'score_delta' => self::LOSS_MAKING_SCORE_DELTA,
                 'notes' => self::AUTO_NOTES,

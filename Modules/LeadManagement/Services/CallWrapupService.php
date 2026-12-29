@@ -30,6 +30,28 @@ class CallWrapupService
 
     public const SNOOZE_MINUTES = 15;
 
+    public const LOCK_SNOOZE_MINUTES = 5;
+
+    public const LOCK_SNOOZE_LIMIT = 2;
+
+    public const LOCK_SNOOZE_MAX_MINUTES = 10;
+
+    public const LOCK_SNOOZE_CONCURRENT_DEFAULT = 2;
+
+    public const LOCK_SNOOZE_SETTINGS_TYPE = 'call_wrapup_setup';
+
+    public const LOCK_SNOOZE_MINUTES_KEY = 'call_wrapup_snooze_minutes';
+
+    public const LOCK_SNOOZE_CONCURRENT_KEY = 'call_wrapup_max_concurrent_snooze';
+
+    public const LOCK_SNOOZE_MINUTES_MIN = 1;
+
+    public const LOCK_SNOOZE_MINUTES_MAX = 30;
+
+    public const LOCK_SNOOZE_CONCURRENT_MIN = 1;
+
+    public const LOCK_SNOOZE_CONCURRENT_MAX = 10;
+
     public const SKIP_DETAILS_MIN = 8;
 
     public const SKIP_DETAILS_MIN_CONFIRM = 20;
@@ -730,8 +752,227 @@ class CallWrapupService
 
     public function pendingLockFor(?User $user): ?SuperfoneCall
     {
-        if (! $user || ! $this->tablesReady()) {
+        if (! $user) {
             return null;
+        }
+
+        $pending = $this->pendingCallsFor($user);
+        foreach ($pending as $call) {
+            if ($this->lockSnoozeIsOpenFor($user, (int) $call->id)) {
+                return $call;
+            }
+        }
+
+        foreach ($pending as $call) {
+            if (! $this->lockSnoozeIsHiddenFor($user, (int) $call->id)) {
+                return $call;
+            }
+        }
+
+        return null;
+    }
+
+    public function lockSnoozeKey(User $user, int $callId): string
+    {
+        return 'superfone.wrapup.lock-snooze.'.(string) $user->id.'.'.$callId;
+    }
+
+    /**
+     * Pause the blocking wrap-up modal for one call so the employee can check details.
+     * Each call may be snoozed twice. Duration and concurrent cap come from admin settings.
+     * Other unfinished calls stay visible and can open their own wrap-up.
+     */
+    public function lockSnoozeMinutes(): int
+    {
+        return $this->lockSnoozeSettingInt(
+            self::LOCK_SNOOZE_MINUTES_KEY,
+            self::LOCK_SNOOZE_MINUTES,
+            self::LOCK_SNOOZE_MINUTES_MIN,
+            self::LOCK_SNOOZE_MINUTES_MAX
+        );
+    }
+
+    public function lockSnoozeMaxConcurrent(): int
+    {
+        return $this->lockSnoozeSettingInt(
+            self::LOCK_SNOOZE_CONCURRENT_KEY,
+            self::LOCK_SNOOZE_CONCURRENT_DEFAULT,
+            self::LOCK_SNOOZE_CONCURRENT_MIN,
+            self::LOCK_SNOOZE_CONCURRENT_MAX
+        );
+    }
+
+    public function saveLockSnoozeSettings(int $minutes, int $maxConcurrent): void
+    {
+        $minutes = max(self::LOCK_SNOOZE_MINUTES_MIN, min(self::LOCK_SNOOZE_MINUTES_MAX, $minutes));
+        $maxConcurrent = max(self::LOCK_SNOOZE_CONCURRENT_MIN, min(self::LOCK_SNOOZE_CONCURRENT_MAX, $maxConcurrent));
+
+        $this->putLockSnoozeSetting(self::LOCK_SNOOZE_MINUTES_KEY, $minutes);
+        $this->putLockSnoozeSetting(self::LOCK_SNOOZE_CONCURRENT_KEY, $maxConcurrent);
+
+        if (class_exists(\Modules\BusinessSettingsModule\Services\BusinessConfigCache::class)) {
+            \Modules\BusinessSettingsModule\Services\BusinessConfigCache::forgetAll();
+        }
+    }
+
+    public function snoozeLockFor(User $user, SuperfoneCall $call, ?int $minutes = null): int
+    {
+        $callId = (int) $call->id;
+        if (! $this->canSnoozeLockFor($user, $callId)) {
+            return $this->lockSnoozeRemainingFor($user, $callId);
+        }
+
+        $configured = $this->lockSnoozeMinutes();
+        $minutes = $minutes === null ? $configured : min($configured, max(1, $minutes));
+        $record = $this->lockSnoozeRecord($user, $callId);
+
+        $this->putLockSnoozeRecord($user, $callId, [
+            'until' => now()->addMinutes($minutes)->getTimestamp(),
+            'count' => $record['count'] + 1,
+            'open' => false,
+        ]);
+
+        return $this->lockSnoozeRemainingFor($user, $callId);
+    }
+
+    public function lockSnoozeRemainingFor(User $user, int $callId): int
+    {
+        $until = $this->lockSnoozeRecord($user, $callId)['until'];
+
+        return max(0, $until - now()->getTimestamp());
+    }
+
+    public function lockSnoozeCountFor(User $user, int $callId): int
+    {
+        return $this->lockSnoozeRecord($user, $callId)['count'];
+    }
+
+    public function canSnoozeLockFor(User $user, int $callId): bool
+    {
+        if ($this->lockSnoozeCountFor($user, $callId) >= self::LOCK_SNOOZE_LIMIT) {
+            return false;
+        }
+
+        if ($this->lockSnoozeIsHiddenFor($user, $callId)) {
+            return true;
+        }
+
+        return $this->hiddenLockSnoozeCountFor($user) < $this->lockSnoozeMaxConcurrent();
+    }
+
+    public function hiddenLockSnoozeCountFor(User $user): int
+    {
+        $count = 0;
+        foreach ($this->pendingCallsFor($user) as $call) {
+            if ($this->lockSnoozeIsHiddenFor($user, (int) $call->id)) {
+                $count++;
+            }
+        }
+
+        return $count;
+    }
+
+    public function lockSnoozeDeniedMessageFor(User $user, int $callId): string
+    {
+        if ($this->lockSnoozeCountFor($user, $callId) >= self::LOCK_SNOOZE_LIMIT) {
+            return 'This call has already been snoozed twice.';
+        }
+
+        $maxConcurrent = $this->lockSnoozeMaxConcurrent();
+
+        return 'You can snooze at most '.$maxConcurrent.' '.($maxConcurrent === 1 ? 'call' : 'calls').' at a time.';
+    }
+
+    public function lockSnoozeIsOpenFor(User $user, int $callId): bool
+    {
+        $record = $this->lockSnoozeRecord($user, $callId);
+
+        return $record['open'] && $record['until'] > now()->getTimestamp();
+    }
+
+    public function lockSnoozeIsHiddenFor(User $user, int $callId): bool
+    {
+        return $this->lockSnoozeRemainingFor($user, $callId) > 0
+            && ! $this->lockSnoozeIsOpenFor($user, $callId);
+    }
+
+    public function resumeLockFor(User $user, ?int $callId = null): void
+    {
+        if ($callId === null) {
+            foreach ($this->pendingCallsFor($user) as $call) {
+                Cache::forget($this->lockSnoozeKey($user, (int) $call->id));
+            }
+            Cache::forget('superfone.wrapup.lock-snooze.'.(string) $user->id);
+
+            return;
+        }
+
+        Cache::forget($this->lockSnoozeKey($user, $callId));
+    }
+
+    public function openLockSnoozeFor(User $user, int $callId): void
+    {
+        $record = $this->lockSnoozeRecord($user, $callId);
+        if ($record['until'] <= now()->getTimestamp()) {
+            if ($record['count'] > 0) {
+                $record['until'] = 0;
+                $record['open'] = false;
+                $this->putLockSnoozeRecord($user, $callId, $record);
+            }
+
+            return;
+        }
+
+        $record['open'] = true;
+        $this->putLockSnoozeRecord($user, $callId, $record);
+    }
+
+    public function clearLockSnoozeFor(User $user, int $callId): void
+    {
+        Cache::forget($this->lockSnoozeKey($user, $callId));
+    }
+
+    /**
+     * @return list<array{call_id: int, phone: string, remaining_seconds: int, resume_url: string, modal_url: string}>
+     */
+    public function lockSnoozeStatesFor(User $user): array
+    {
+        Cache::forget('superfone.wrapup.lock-snooze.'.(string) $user->id);
+
+        $states = [];
+        foreach ($this->pendingCallsFor($user) as $call) {
+            $callId = (int) $call->id;
+            if (! $this->lockSnoozeIsHiddenFor($user, $callId)) {
+                continue;
+            }
+
+            $states[] = [
+                'call_id' => $callId,
+                'phone' => (string) ($call->customer_phone ?: '—'),
+                'remaining_seconds' => $this->lockSnoozeRemainingFor($user, $callId),
+                'resume_url' => route('admin.calls.wrap-up.resume', $call),
+                'modal_url' => route('admin.calls.wrap-up.modal', $call),
+            ];
+        }
+
+        return $states;
+    }
+
+    /**
+     * @return ?array{call_id: int, phone: string, remaining_seconds: int, resume_url: string, modal_url: string}
+     */
+    public function lockSnoozeStateFor(User $user): ?array
+    {
+        return $this->lockSnoozeStatesFor($user)[0] ?? null;
+    }
+
+    /**
+     * @return Collection<int, SuperfoneCall>
+     */
+    private function pendingCallsFor(User $user): Collection
+    {
+        if (! $this->tablesReady()) {
+            return collect();
         }
 
         $calls = SuperfoneCall::query()
@@ -743,14 +984,79 @@ class CallWrapupService
             ->limit(20)
             ->get();
 
-        foreach ($calls as $call) {
-            $fresh = $this->refreshCompletion($call);
-            if (! $fresh->wrapup_completed_at) {
-                return $fresh;
-            }
+        return $calls
+            ->map(fn (SuperfoneCall $call) => $this->refreshCompletion($call))
+            ->filter(fn (SuperfoneCall $call) => ! $call->wrapup_completed_at)
+            ->values();
+    }
+
+    /**
+     * @return array{until: int, count: int, open: bool}
+     */
+    private function lockSnoozeRecord(User $user, int $callId): array
+    {
+        $raw = Cache::get($this->lockSnoozeKey($user, $callId));
+        if (! is_array($raw)) {
+            return ['until' => 0, 'count' => 0, 'open' => false];
         }
 
-        return null;
+        $record = [
+            'until' => (int) ($raw['until'] ?? 0),
+            'count' => max(0, (int) ($raw['count'] ?? 0)),
+            'open' => (bool) ($raw['open'] ?? false),
+        ];
+
+        $maxUntil = now()->addMinutes($this->lockSnoozeMinutes())->getTimestamp();
+        if ($record['until'] > $maxUntil) {
+            $record['until'] = $maxUntil;
+            $this->putLockSnoozeRecord($user, $callId, $record);
+        }
+
+        return $record;
+    }
+
+    private function lockSnoozeSettingInt(string $key, int $default, int $min, int $max): int
+    {
+        $raw = function_exists('business_config_scalar')
+            ? business_config_scalar($key, self::LOCK_SNOOZE_SETTINGS_TYPE, (string) $default)
+            : (string) $default;
+        if ($raw === '' || ! is_numeric($raw)) {
+            return $default;
+        }
+
+        return max($min, min($max, (int) $raw));
+    }
+
+    private function putLockSnoozeSetting(string $key, int $value): void
+    {
+        if (! Schema::hasTable('business_settings') || ! class_exists(\Modules\BusinessSettingsModule\Entities\BusinessSettings::class)) {
+            return;
+        }
+
+        \Modules\BusinessSettingsModule\Entities\BusinessSettings::query()->updateOrCreate(
+            [
+                'key_name' => $key,
+                'settings_type' => self::LOCK_SNOOZE_SETTINGS_TYPE,
+            ],
+            [
+                'live_values' => $value,
+                'test_values' => $value,
+                'mode' => 'live',
+                'is_active' => 1,
+            ]
+        );
+    }
+
+    /**
+     * @param  array{until: int, count: int, open: bool}  $record
+     */
+    private function putLockSnoozeRecord(User $user, int $callId, array $record): void
+    {
+        Cache::put(
+            $this->lockSnoozeKey($user, $callId),
+            $record,
+            now()->addDays(2)
+        );
     }
 
     public function snoozeKey(User $user, int $callId): string
@@ -1504,6 +1810,9 @@ class CallWrapupService
             }
 
             $whatsappPlan = $whatsapp->preparePlan($call, $input);
+            if (is_array($whatsappPlan)) {
+                $whatsapp->saveRecipientOtherPhoneFromPlan($whatsappPlan, (string) $user->id);
+            }
 
             if (! $call->wrapup_required_at) {
                 $call->wrapup_required_at = now();
@@ -1519,8 +1828,14 @@ class CallWrapupService
             }
             $call->save();
 
+            if ($call->lead_followup_id && Schema::hasColumn('lead_followups', 'call_status')) {
+                LeadFollowup::query()->whereKey($call->lead_followup_id)->update(['call_status' => $callStatus]);
+            }
+
             return $call->fresh() ?? $call;
         });
+
+        $this->clearLockSnoozeFor($user, (int) $completed->id);
 
         if (is_array($whatsappPlan)) {
             $result = $whatsapp->executePlan($completed, $user, $whatsappPlan);
@@ -1530,6 +1845,21 @@ class CallWrapupService
         }
 
         if (empty($input['not_relevant'])) {
+            try {
+                app(LeadProgressService::class)->recordTriedProviderFromCall($completed);
+            } catch (\Throwable $e) {
+                report($e);
+            }
+
+            try {
+                $completed->loadMissing('lead');
+                if ($completed->lead) {
+                    app(LeadCreateJobFillService::class)->applyStoryToRemarks($completed->lead);
+                }
+            } catch (\Throwable $e) {
+                report($e);
+            }
+
             $changeLog = app(SuperfoneCallChangeLogService::class);
             $completed->loadMissing(['lead', 'booking']);
             $linkedTo = $changeLog->linkLabel($completed->lead, $completed->booking);
@@ -1555,6 +1885,43 @@ class CallWrapupService
         }
 
         return $completed;
+    }
+
+    /**
+     * Linked record pages to open after a call is wrapped, best match first.
+     *
+     * @return list<string>
+     */
+    public function linkedRecordUrls(SuperfoneCall $call, User $user): array
+    {
+        if (filled($call->wrapup_skip_reason)) {
+            return [];
+        }
+
+        $call->loadMissing(['lead', 'booking']);
+
+        $leadUrl = $call->lead && $user->can('lead_view')
+            ? route('admin.lead.show', $call->lead->id)
+            : null;
+        $bookingUrl = $call->booking && $user->can('booking_view')
+            ? admin_booking_details_url($call->booking)
+            : null;
+
+        $leadIsOpen = $leadUrl !== null && $bookingUrl !== null && $this->openLeads->isLeadOpen($call->lead);
+
+        return self::orderLinkedRecordUrls($leadUrl, $bookingUrl, $leadIsOpen);
+    }
+
+    /**
+     * An open lead comes first; once the lead is booked or closed, the booking does.
+     *
+     * @return list<string>
+     */
+    public static function orderLinkedRecordUrls(?string $leadUrl, ?string $bookingUrl, bool $leadIsOpen): array
+    {
+        $urls = $leadIsOpen ? [$leadUrl, $bookingUrl] : [$bookingUrl, $leadUrl];
+
+        return array_values(array_filter($urls));
     }
 
     public function revertNotRelevant(SuperfoneCall $call, ?User $actor = null, string $reason = ''): SuperfoneCall
@@ -1633,6 +2000,8 @@ class CallWrapupService
             'admin.calls.wrap-up.pick',
             'admin.calls.wrap-up.dismiss',
             'admin.calls.wrap-up.dismiss-all',
+            'admin.calls.wrap-up.snooze',
+            'admin.calls.wrap-up.resume',
             'admin.calls.wrap-up.whatsapp-templates',
             'admin.calls.wrap-up.whatsapp-draft',
             'admin.calls.link',

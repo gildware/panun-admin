@@ -8,12 +8,15 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controller;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Modules\AdminModule\Entities\AiManagerDigest;
 use Modules\AdminModule\Entities\AiManagerFinding;
 use Modules\AdminModule\Services\AiManager\AiManagerAuditService;
 use Modules\AdminModule\Services\AiManager\AiManagerDashboardService;
 use Modules\AdminModule\Services\AiManager\AiManagerDigestService;
 use Modules\AdminModule\Services\AiManager\AiManagerFindingService;
+use Modules\AdminModule\Services\AiManager\AiManagerIssuePresenter;
 use Modules\AdminModule\Services\Assistant\AdminAssistantAccess;
 use Modules\UserManagement\Entities\User;
 
@@ -43,6 +46,7 @@ class AiManagerController extends Controller
     public function __construct(
         private readonly AiManagerFindingService $findings,
         private readonly AiManagerDigestService $digests,
+        private readonly AiManagerIssuePresenter $issues,
     ) {}
 
     public function myIssues(Request $request): Renderable
@@ -76,6 +80,7 @@ class AiManagerController extends Controller
 
         return view('adminmodule::admin.ai-manager.my-issues', [
             'findings' => $findings,
+            'issueDetails' => $this->issues->forFindings($findings),
             'isSuper' => $isSuper,
             'filters' => $filters,
             'summary' => $summary,
@@ -176,6 +181,20 @@ class AiManagerController extends Controller
         $this->findings->dismiss($user, $finding, (string) $data['reason']);
 
         return $this->actionResponse($request, 'Issue dismissed.');
+    }
+
+    public function recheck(Request $request, AiManagerFinding $finding, AiManagerAuditService $audit): RedirectResponse
+    {
+        /** @var User $user */
+        $user = auth()->user();
+        abort_unless($this->findings->canAct($user, $finding) || $user->user_type === 'super-admin', 403);
+
+        $visible = $this->visibleQuery($user, $user->user_type === 'super-admin')->whereKey($finding->id)->exists();
+        abort_unless($visible, 403);
+
+        $result = $audit->recheckFinding($finding);
+
+        return back()->with('success', $result['message']);
     }
 
     private function actionResponse(Request $request, string $message): JsonResponse|RedirectResponse
@@ -297,15 +316,77 @@ class AiManagerController extends Controller
                     $inner->where('entity_id', $filters['q'])
                         ->orWhere('title', 'like', '%#'.addcslashes($filters['q'], '%_\\').'%')
                         ->orWhere('problem', 'like', '%#'.addcslashes($filters['q'], '%_\\').'%');
-
-                    return;
+                } else {
+                    $inner->where('title', 'like', $like)
+                        ->orWhere('problem', 'like', $like)
+                        ->orWhere('entity_id', 'like', $like)
+                        ->orWhere('rule_key', 'like', $like);
                 }
 
-                $inner->where('title', 'like', $like)
-                    ->orWhere('problem', 'like', $like)
-                    ->orWhere('entity_id', 'like', $like)
-                    ->orWhere('rule_key', 'like', $like);
+                $this->orWhereRelatedSearch($inner, $like);
             });
+        }
+    }
+
+    private function orWhereRelatedSearch(Builder $query, string $like): void
+    {
+        if (Schema::hasTable('leads')) {
+            $leadIds = DB::table('leads')
+                ->where(function ($inner) use ($like) {
+                    $inner->where('name', 'like', $like)->orWhere('phone_number', 'like', $like);
+                })
+                ->limit(200)
+                ->pluck('id')
+                ->map(fn ($id) => (string) $id)
+                ->all();
+            if ($leadIds !== []) {
+                $query->orWhere(function (Builder $inner) use ($leadIds) {
+                    $inner->where('entity_type', 'lead')->whereIn('entity_id', $leadIds);
+                });
+            }
+        }
+
+        if (Schema::hasTable('whatsapp_users')) {
+            $whatsapp = DB::table('whatsapp_users')
+                ->where(function ($inner) use ($like) {
+                    $inner->where('name', 'like', $like)->orWhere('phone', 'like', $like);
+                })
+                ->limit(200)
+                ->get(['id', 'phone']);
+            $whatsappIds = $whatsapp->pluck('id')->map(fn ($id) => (string) $id)->all();
+            $whatsappPhones = $whatsapp->pluck('phone')->filter()->map(fn ($phone) => (string) $phone)->all();
+            $whatsappKeys = array_values(array_unique(array_merge($whatsappIds, $whatsappPhones)));
+            if ($whatsappKeys !== []) {
+                $query->orWhere(function (Builder $inner) use ($whatsappKeys) {
+                    $inner->where('entity_type', 'whatsapp_user')->whereIn('entity_id', $whatsappKeys);
+                });
+            }
+        }
+
+        if (Schema::hasTable('bookings')) {
+            $bookingIds = DB::table('bookings')->where('readable_id', 'like', $like)->limit(200)->pluck('id')->map(fn ($id) => (string) $id)->all();
+            if (Schema::hasTable('users')) {
+                $customerIds = DB::table('users')
+                    ->where(function ($inner) use ($like) {
+                        $inner->where('first_name', 'like', $like)
+                            ->orWhere('last_name', 'like', $like)
+                            ->orWhere('phone', 'like', $like);
+                    })
+                    ->limit(200)
+                    ->pluck('id')
+                    ->all();
+                if ($customerIds !== []) {
+                    $bookingIds = array_values(array_unique(array_merge(
+                        $bookingIds,
+                        DB::table('bookings')->whereIn('customer_id', $customerIds)->limit(200)->pluck('id')->map(fn ($id) => (string) $id)->all()
+                    )));
+                }
+            }
+            if ($bookingIds !== []) {
+                $query->orWhere(function (Builder $inner) use ($bookingIds) {
+                    $inner->where('entity_type', 'booking')->whereIn('entity_id', $bookingIds);
+                });
+            }
         }
     }
 

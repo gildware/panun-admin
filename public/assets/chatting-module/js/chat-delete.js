@@ -32,8 +32,12 @@
                     }
                 });
             }
-        } else if (window.confirm(message)) {
-            onConfirm();
+        } else if (typeof window.adminConfirm === "function") {
+            window.adminConfirm(message, { danger: true }).then(function (ok) {
+                if (ok) {
+                    onConfirm();
+                }
+            });
         }
     }
 

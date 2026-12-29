@@ -79,6 +79,7 @@ final class AdminChromeViewData
             'customer_cart_not_contacted_count' => $menuCounts['customer_cart_not_contacted'] ?? 0,
             'new_service_requests_count' => $menuCounts['new_service_requests'] ?? 0,
             'missed_calls_menu_count' => $menuCounts['missed_calls'] ?? 0,
+            'ai_manager_open_count' => self::aiManagerOpenCount($user),
             'max_booking_amount' => $maxBookingAmount,
             'adminBreadcrumbs' => AdminBreadcrumb::resolve(),
             'adminNavMatch' => AdminNavRegistry::match(),
@@ -91,5 +92,14 @@ final class AdminChromeViewData
         ];
 
         return self::$payload;
+    }
+
+    private static function aiManagerOpenCount($user): int
+    {
+        if (! $user) {
+            return 0;
+        }
+
+        return app(\Modules\AdminModule\Services\AiManager\AiManagerFindingService::class)->openCount($user);
     }
 }

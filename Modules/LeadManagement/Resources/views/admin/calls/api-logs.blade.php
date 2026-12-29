@@ -135,7 +135,7 @@
                             </div>
                             <div>
                                 <label class="form-label" for="log-result">{{ translate('Result') }}</label>
-                                <select id="log-result" name="result" class="form-select">
+                                <select id="log-result" name="result" class="form-select js-select">
                                     <option value="">{{ translate('All') }}</option>
                                     @foreach(['received', 'success', 'ignored', 'empty', 'unauthorized', 'failed'] as $resultOption)
                                         <option value="{{ $resultOption }}" @selected(request('result') === $resultOption)>{{ translate(ucfirst($resultOption)) }}</option>

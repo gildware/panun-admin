@@ -81,7 +81,7 @@
                                                     </div>
                                                     <div class="col-md-6 mb-30">
                                                         <div class="input-wrap">
-                                                            <select class="select-identity theme-input-style role-btn"
+                                                            <select class="select-identity theme-input-style role-btn js-select"
                                                                     name="role_id" required>
                                                                 <option selected
                                                                         disabled>{{translate('Select_role')}}</option>
@@ -141,7 +141,7 @@
                                         <div class="row">
                                             <div class="col-lg-6 mb-30">
                                                 <div class="input-wrap">
-                                                    <select class="select-identity theme-input-style"
+                                                    <select class="select-identity theme-input-style js-select"
                                                             name="identity_type">
                                                         <option value="" {{ $identityUnset ? 'selected' : '' }}>{{translate('Optional')}}</option>
                                                         @foreach($id_types as $type)

@@ -91,7 +91,7 @@
                         <input type="hidden" name="date_to" value="{{ $dateTo }}">
                     @endif
                     <label class="visually-hidden" for="progress-employee">{{ translate('Select_employee') }}</label>
-                    <select id="progress-employee" name="employee_id" class="form-select form-select-sm" onchange="this.form.submit()">
+                    <select id="progress-employee" name="employee_id" class="form-select form-select-sm js-select" onchange="this.form.submit()">
                         @foreach($employeeOptions as $option)
                             <option value="{{ $option['id'] }}"
                                 @selected(

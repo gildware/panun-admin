@@ -15,7 +15,7 @@
                             <div class="overview-process-card__fields">
                                 <div class="row g-2">
                                     <div class="col-md-4">
-                                        <select class="form-select form-select-sm overview-item-icon">
+                                        <select class="form-select form-select-sm overview-item-icon js-select">
                                             <option value="">{{ translate('select_icon') }}</option>
                                             @foreach($overviewIconOptions ?? [] as $opt)
                                                 <option value="{{ $opt['key'] }}" {{ ($item['icon'] ?? '') === $opt['key'] ? 'selected' : '' }}>{{ $opt['label'] }}</option>
@@ -34,7 +34,7 @@
                     @elseif($itemType === 'icon_title')
                         <div class="row g-2">
                             <div class="col-md-4">
-                                <select class="form-select form-select-sm overview-item-icon">
+                                <select class="form-select form-select-sm overview-item-icon js-select">
                                     <option value="">{{ translate('select_icon') }}</option>
                                     @foreach($overviewIconOptions ?? [] as $opt)
                                         <option value="{{ $opt['key'] }}" {{ ($item['icon'] ?? '') === $opt['key'] ? 'selected' : '' }}>{{ $opt['label'] }}</option>
@@ -56,7 +56,7 @@
                             <div class="overview-process-card__fields">
                                 <div class="row g-2">
                                     <div class="col-md-4">
-                                        <select class="form-select form-select-sm overview-item-icon">
+                                        <select class="form-select form-select-sm overview-item-icon js-select">
                                             <option value="">{{ translate('select_icon') }}</option>
                                             @foreach($overviewIconOptions ?? [] as $opt)
                                                 <option value="{{ $opt['key'] }}" {{ ($item['icon'] ?? '') === $opt['key'] ? 'selected' : '' }}>{{ $opt['label'] }}</option>
@@ -72,14 +72,14 @@
                     @elseif($itemType === 'top_icon')
                         <div class="row g-2">
                             <div class="col-md-3">
-                                <select class="form-select form-select-sm overview-item-icon">
+                                <select class="form-select form-select-sm overview-item-icon js-select">
                                     @foreach($overviewIconOptions ?? [] as $opt)
                                         <option value="{{ $opt['key'] }}" {{ ($item['icon'] ?? '') === $opt['key'] ? 'selected' : '' }}>{{ $opt['label'] }}</option>
                                     @endforeach
                                 </select>
                             </div>
                             <div class="col-md-3">
-                                <select class="form-select form-select-sm overview-item-color">
+                                <select class="form-select form-select-sm overview-item-color js-select">
                                     @foreach(['green', 'blue', 'purple', 'orange'] as $color)
                                         <option value="{{ $color }}" {{ ($item['color'] ?? 'green') === $color ? 'selected' : '' }}>{{ $color }}</option>
                                     @endforeach
@@ -92,14 +92,14 @@
                     @elseif($itemType === 'why_choose')
                         <div class="row g-2">
                             <div class="col-md-3">
-                                <select class="form-select form-select-sm overview-item-icon">
+                                <select class="form-select form-select-sm overview-item-icon js-select">
                                     @foreach($overviewIconOptions ?? [] as $opt)
                                         <option value="{{ $opt['key'] }}" {{ ($item['icon'] ?? '') === $opt['key'] ? 'selected' : '' }}>{{ $opt['label'] }}</option>
                                     @endforeach
                                 </select>
                             </div>
                             <div class="col-md-3">
-                                <select class="form-select form-select-sm overview-item-color">
+                                <select class="form-select form-select-sm overview-item-color js-select">
                                     @foreach(['green', 'blue', 'purple', 'orange'] as $color)
                                         <option value="{{ $color }}" {{ ($item['color'] ?? 'green') === $color ? 'selected' : '' }}>{{ $color }}</option>
                                     @endforeach

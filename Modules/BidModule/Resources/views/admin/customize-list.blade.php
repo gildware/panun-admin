@@ -20,7 +20,7 @@
                 <div class="filter-aside__category_select">
                     <h4 class="fw-normal mb-2">{{translate('Select_Categories')}}</h4>
                     <div class="mb-30">
-                        <select class="category-select theme-input-style w-100" name="category_id" id="category_selector__select">
+                        <select class="category-select theme-input-style w-100 js-select" name="category_id" id="category_selector__select">
                             <option value="">{{ translate('select_category') }}</option>
                             @foreach($categories as $category)
                                 <option value="{{ $category->id }}" {{ ($category->id == ($queryParams['category_id'] ?? '')) ? 'selected' : '' }}>
@@ -34,7 +34,7 @@
                     <div class="filter-aside__zone_select">
                         <h4 class="mb-2 fw-normal">{{translate('Select_Date_Range')}}</h4>
                         <div class="mb-30">
-                            <select class="date-select theme-input-style w-100" name="select_date" id="select_date">
+                            <select class="date-select theme-input-style w-100 js-select" name="select_date" id="select_date">
                                 <option value="">{{translate('Select date')}}</option>
                                 <option value="today" {{ (isset($queryParams['select_date']) && $queryParams['select_date'] == 'today') ? 'selected' : '' }}> {{translate('Today')}}</option>
                                 <option value="this_week" {{ (isset($queryParams['select_date']) && $queryParams['select_date'] == 'this_week') ? 'selected' : '' }}> {{translate('This week')}}</option>

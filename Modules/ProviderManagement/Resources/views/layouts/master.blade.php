@@ -31,6 +31,7 @@
 
     <link rel="stylesheet" href="{{asset('assets/provider-module')}}/plugins/apex/apexcharts.css"/>
     <link rel="stylesheet" href="{{asset('assets/provider-module')}}/plugins/select2/select2.min.css"/>
+    @include('adminmodule::layouts.partials._admin-ui-controls-assets')
 
     <link rel="stylesheet" href="{{asset('assets/provider-module')}}/css/toastr.css">
 
@@ -141,7 +142,17 @@ $serviceLocations = getProviderSettings(providerId: auth()->user()->provider->id
     "use strict";
 
     $(document).ready(function () {
-        $('.js-select').select2();
+        $('.js-select').select2({ width: '100%', minimumResultsForSearch: 0 });
+        $('select').each(function () {
+            var $el = $(this);
+            if ($el.hasClass('select2-hidden-accessible') || $el.hasClass('js-select-manual') || $el.closest('.dataTables_length, .daterangepicker').length) {
+                return;
+            }
+            if ($el.attr('size') && parseInt($el.attr('size'), 10) > 1) {
+                $el.removeAttr('size');
+            }
+            $el.addClass('js-select').select2({ width: '100%', minimumResultsForSearch: 0 });
+        });
     });
 
     function checkDemoResetTime() {
@@ -667,6 +678,9 @@ $serviceLocations = getProviderSettings(providerId: auth()->user()->provider->id
     </script>
 @endif
 
+
+@include('adminmodule::layouts.partials._admin-ui-dialog')
+@include('adminmodule::layouts.partials._admin-ui-controls-scripts')
 
 @stack('script')
 

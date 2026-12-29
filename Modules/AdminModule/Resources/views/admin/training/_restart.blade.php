@@ -1,5 +1,5 @@
 @if($assignment->progress?->canRestart())
-    <form class="d-inline" method="POST" action="{{ route('admin.training.restart', $assignment) }}" onsubmit="return confirm({{ \Illuminate\Support\Js::from('Restart '.$assignment->program->name.'? This attempt is saved in the training record, then the course starts again from the first lesson.') }})">
+    <form class="d-inline" method="POST" action="{{ route('admin.training.restart', $assignment) }}" data-confirm-message={{ \Illuminate\Support\Js::from('Restart '.$assignment->program->name.'? This attempt is saved in the training record, then the course starts again from the first lesson.') }}>
         @csrf
         <button class="btn btn-outline-secondary btn-sm" type="submit">Restart</button>
     </form>

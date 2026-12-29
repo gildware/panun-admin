@@ -47,7 +47,7 @@
                 <div class="row g-3">
                     <div class="col-12 col-lg-3">
                         <label class="form-label small mb-0">{{ translate('Template_button_kind') }}</label>
-                        <select name="{{ $prefix }}[{{ $i }}][kind]" class="form-select form-select-sm wa-ai-tpl-btn-kind wa-ai-msg-watch w-100">
+                        <select name="{{ $prefix }}[{{ $i }}][kind]" class="form-select form-select-sm wa-ai-tpl-btn-kind wa-ai-msg-watch w-100 js-select">
                             <option value="">—</option>
                             <option value="QUICK_REPLY" {{ $ok === 'QUICK_REPLY' ? 'selected' : '' }}>{{ translate('Template_button_quick_reply') }}</option>
                             <option value="URL" {{ $ok === 'URL' ? 'selected' : '' }}>{{ translate('Template_button_url') }}</option>
@@ -91,7 +91,7 @@
             <div class="row g-3">
                 <div class="col-12 col-lg-3">
                     <label class="form-label small mb-0">{{ translate('Template_button_kind') }}</label>
-                    <select name="__PREFIX__[__INDEX__][kind]" class="form-select form-select-sm wa-ai-tpl-btn-kind wa-ai-msg-watch w-100">
+                    <select name="__PREFIX__[__INDEX__][kind]" class="form-select form-select-sm wa-ai-tpl-btn-kind wa-ai-msg-watch w-100 js-select">
                         <option value="">—</option>
                         <option value="QUICK_REPLY">{{ translate('Template_button_quick_reply') }}</option>
                         <option value="URL">{{ translate('Template_button_url') }}</option>

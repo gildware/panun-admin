@@ -77,7 +77,7 @@
                                 <label class="form-label">{{ translate('Follow_up_Taken_on') }}</label>
                                 <select name="contact_channel"
                                         id="booking-followup-contact-channel"
-                                        class="form-control">
+                                        class="form-control js-select">
                                     <option value="{{ \Modules\BookingModule\Entities\BookingFollowup::CHANNEL_CALL }}" {{ $oldContactChannel === \Modules\BookingModule\Entities\BookingFollowup::CHANNEL_CALL ? 'selected' : '' }}>{{ translate('Call') }}</option>
                                     <option value="{{ \Modules\BookingModule\Entities\BookingFollowup::CHANNEL_WHATSAPP }}" {{ $oldContactChannel === \Modules\BookingModule\Entities\BookingFollowup::CHANNEL_WHATSAPP ? 'selected' : '' }}>{{ translate('WhatsApp') }}</option>
                                 </select>
@@ -119,7 +119,7 @@
                         @endif
                         <div class="mb-3" id="booking-followup-urgency-group">
                             <label class="form-label">{{ translate('Urgency') }}</label>
-                            <select name="urgency" class="form-control" id="booking-followup-urgency-select">
+                            <select name="urgency" class="form-control js-select" id="booking-followup-urgency-select">
                                 <option value="high" {{ $oldUrgency === 'high' ? 'selected' : '' }}>{{ translate('High') }}</option>
                                 <option value="medium" {{ $oldUrgency === 'medium' ? 'selected' : '' }}>{{ translate('Medium') }}</option>
                                 <option value="low" {{ $oldUrgency === 'low' ? 'selected' : '' }}>{{ translate('Low') }}</option>

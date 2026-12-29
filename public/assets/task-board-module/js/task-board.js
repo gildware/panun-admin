@@ -851,8 +851,12 @@
     });
 
     $(document).on("click", ".btn-delete-column", function () {
-        if (!confirm("Delete this column and all its tickets?")) return;
         var id = $(this).data("id");
+        var ask = typeof window.adminConfirm === "function"
+            ? window.adminConfirm("Delete this column and all its tickets?", { danger: true })
+            : Promise.resolve(false);
+        ask.then(function (ok) {
+        if (!ok) return;
         $.ajax({
             url: routes.columnsDestroy + "/" + id,
             method: "POST",
@@ -865,6 +869,7 @@
             error: function (xhr) {
                 toastError(ajaxErrorMessage(xhr, "Failed to delete column"));
             },
+        });
         });
     });
 
@@ -905,7 +910,12 @@
 
     $(document).on("click", "#btnDeleteTicket", function () {
         var id = $(this).data("id");
-        if (!id || !confirm("Delete this ticket?")) return;
+        if (!id) return;
+        var ask = typeof window.adminConfirm === "function"
+            ? window.adminConfirm("Delete this ticket?", { danger: true })
+            : Promise.resolve(false);
+        ask.then(function (ok) {
+        if (!ok) return;
         $.ajax({
             url: routes.ticketsDestroy + "/" + id,
             method: "POST",
@@ -918,6 +928,7 @@
             error: function (xhr) {
                 toastError(ajaxErrorMessage(xhr, "Failed to delete ticket"));
             },
+        });
         });
     });
 

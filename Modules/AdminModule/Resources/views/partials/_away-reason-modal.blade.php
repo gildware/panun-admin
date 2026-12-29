@@ -265,7 +265,7 @@ textarea.pk-gap-note{resize:vertical;min-height:54px;line-height:1.4;display:blo
         </div>
         <div style="display:grid;grid-template-columns:1fr 118px;gap:8px;margin-bottom:8px">
             <input type="text" id="pk-break-duration-value" class="pk-away-input" inputmode="decimal" value="15" placeholder="e.g. 15, 1.5, or 1h 30m" autocomplete="off">
-            <select id="pk-break-duration-unit" class="pk-away-input" aria-label="Duration unit">
+            <select id="pk-break-duration-unit" class="pk-away-input js-select" aria-label="Duration unit">
                 <option value="minutes" selected>Minutes</option>
                 <option value="hours">Hours</option>
             </select>

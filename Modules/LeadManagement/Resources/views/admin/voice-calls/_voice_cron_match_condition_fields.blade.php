@@ -103,7 +103,7 @@
                 ? translate('Voice_field_hint_cron_include_lead_open')
                 : translate('Voice_field_hint_cron_exclude_lead_open'),
         ])
-        <select class="form-select" name="{{ $fieldPrefix }}lead_open">
+        <select class="form-select js-select" name="{{ $fieldPrefix }}lead_open">
             <option value="">{{ translate('Any') }}</option>
             <option value="open">{{ translate('Open') }}</option>
             <option value="closed">{{ translate('Closed') }}</option>
@@ -116,7 +116,7 @@
                 ? translate('Voice_field_hint_cron_include_wa_bucket')
                 : translate('Voice_field_hint_cron_exclude_wa_bucket'),
         ])
-        <select class="form-select" name="{{ $fieldPrefix }}wa_chat_bucket">
+        <select class="form-select js-select" name="{{ $fieldPrefix }}wa_chat_bucket">
             <option value="">{{ translate('Any') }}</option>
             <option value="open">{{ translate('whatsapp_bucket_open') }}</option>
             <option value="closed">{{ translate('whatsapp_bucket_closed') }}</option>
@@ -129,7 +129,7 @@
                 ? translate('Voice_field_hint_cron_include_handled_by')
                 : translate('Voice_field_hint_cron_exclude_handled_by'),
         ])
-        <select class="form-select"
+        <select class="form-select js-select"
                 name="{{ $fieldPrefix }}handled_by"
                 id="{{ $handledById }}"
                 data-employee-wrap="{{ $employeeWrapId }}">
@@ -150,7 +150,7 @@
                 'label' => translate('Human_support'),
                 'hint' => translate('Voice_field_hint_cron_include_human_support'),
             ])
-            <select class="form-select" name="human_support">
+            <select class="form-select js-select" name="human_support">
                 <option value="">{{ translate('Any') }}</option>
                 <option value="only">{{ translate('Human_support_only') }}</option>
             </select>
@@ -161,7 +161,7 @@
                 'label' => translate('Human_support'),
                 'hint' => translate('Voice_field_hint_cron_exclude_human_support'),
             ])
-            <select class="form-select" name="exclude_human_support">
+            <select class="form-select js-select" name="exclude_human_support">
                 <option value="">{{ translate('Any') }}</option>
                 <option value="exclude">{{ translate('Exclude_human_support') }}</option>
             </select>

@@ -82,7 +82,7 @@
         <form class="people-att-pick" method="get" action="{{ route('admin.hr.attendance') }}">
             <input type="hidden" name="period" value="{{ $period }}">
             <label class="people-ws-note" for="attendance_person">Employee</label>
-            <select id="attendance_person" name="person" onchange="this.form.submit()">
+            <select class="js-select" id="attendance_person" name="person" onchange="this.form.submit()">
                 <option value="">Everyone</option>
                 @foreach($rows as $row)
                     <option value="{{ $row['user_id'] }}" @selected($personId === (string) $row['user_id'])>{{ $row['name'] }}@if($row['code'] !== '') ({{ $row['code'] }})@endif</option>

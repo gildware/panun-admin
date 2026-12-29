@@ -1,56 +1,5 @@
 <aside class="lead-sidebar">
 
-    <div class="action-card">
-        <div class="action-card__head">
-            <span class="action-card__title">
-                <span class="material-icons">bolt</span>
-                {{ translate('Quick_Actions') }}
-            </span>
-        </div>
-        <ul class="quick-links">
-            @if(!empty($whatsappChatUrl) && empty($linkedWhatsAppBooking))
-                <li><a href="{{ $whatsappChatUrl }}" target="_blank" rel="noopener noreferrer"><span class="material-icons">chat</span> {{ translate('View_AI_chat') }}</a></li>
-            @endif
-            @if($lead->lead_type === \Modules\LeadManagement\Entities\Lead::TYPE_CUSTOMER && !empty($isPendingCustomerStatus) && empty($linkedWhatsAppBooking))
-                <li><a href="{{ route('admin.booking.create-from-lead', ['lead' => $lead->id, 'context' => !empty($inModal) ? 'lead_modal' : 'lead']) }}" class="workflow-gated-link" data-workflow-action="{{ \Modules\AdminModule\Support\WorkflowStepDefinitions::ACTION_LEAD_CREATE_BOOKING }}" data-ai-focus="create_booking" @if(!empty($inModal)) target="_top" rel="noopener" @endif><span class="material-icons">add_circle</span> {{ translate('Create_Booking_for_this_Lead') }}</a></li>
-            @endif
-            @if($lead->lead_type === \Modules\LeadManagement\Entities\Lead::TYPE_FUTURE_CUSTOMER)
-                @can('lead_outbound_enquiry_add')
-                    <li>
-                        <button type="button"
-                                class="quick-link-btn"
-                                data-bs-toggle="modal"
-                                data-bs-target="#addOutboundEnquiryModal">
-                            <span class="material-icons">add</span> {{ translate('Add_Outbound_Enquiry') }}
-                        </button>
-                    </li>
-                @endcan
-            @endif
-            @if(!empty($hasScheduledFollowup))
-                <li>
-                    <button type="button"
-                            class="quick-link-btn"
-                            data-bs-toggle="modal"
-                            data-bs-target="#addFollowupModal"
-                            data-followup-mode="take">
-                        <span class="material-icons">event_available</span> {{ translate('Take_Follow_up') }}
-                    </button>
-                </li>
-            @elseif(empty($hasPendingFollowup))
-                <li>
-                    <button type="button"
-                            class="quick-link-btn"
-                            data-bs-toggle="modal"
-                            data-bs-target="#addFollowupModal"
-                            data-followup-mode="add"
-                            data-ai-focus="add_followup">
-                        <span class="material-icons">event</span> {{ translate('Add_Follow_up') }}
-                    </button>
-                </li>
-            @endif
-        </ul>
-    </div>
-
     <div class="action-card" id="lead-other-phone-card">
         <div class="action-card__head">
             <span class="action-card__title">
@@ -90,7 +39,7 @@
                                   class="mt-2"
                                   data-turbo="false"
                                   data-once-submit
-                                  onsubmit="return confirm(@json($finishMergeConfirm));">
+                                  data-confirm-message="{{ $finishMergeConfirm }}">
                                 @csrf
                                 @if(!empty($inModal))
                                     <input type="hidden" name="in_modal" value="1">
@@ -111,7 +60,7 @@
                                   class="mt-2"
                                   data-turbo="false"
                                   data-once-submit
-                                  onsubmit="return confirm(@json($delinkConfirm));">
+                                  data-confirm-message="{{ $delinkConfirm }}">
                                 @csrf
                                 <input type="hidden" name="phone" value="{{ $linkedAsDigits }}">
                                 @if(!empty($inModal))
@@ -163,7 +112,7 @@
                                               action="{{ route('admin.lead.other-phone.unlink', $lead->id) }}"
                                               data-turbo="false"
                                               data-once-submit
-                                              onsubmit="return confirm(@json($delinkConfirm));">
+                                              data-confirm-message="{{ $delinkConfirm }}">
                                             @csrf
                                             <input type="hidden" name="phone" value="{{ $otherPhone['phone_digits'] }}">
                                             @if(!empty($inModal))
@@ -300,7 +249,7 @@
                             <label class="form-label small text-muted mb-1" for="lead-temporary-provider-select">{{ translate('Temporary_Provider') }}</label>
                             <select name="temporary_provider_id"
                                     id="lead-temporary-provider-select"
-                                    class="form-select form-select-sm mb-2"
+                                    class="form-select form-select-sm mb-2 js-select"
                                     data-placeholder="{{ translate('Search_provider_by_name_or_phone') }}"
                                     data-selected="{{ $customerHistoryData['temporary_provider_id'] ?? '' }}">
                                 <option value="">{{ translate('Select_Provider') }}</option>
@@ -425,7 +374,7 @@
                     <span class="schedule-mini__value {{ !empty($followupNeedsAttention) ? (!empty($pendingFollowupIsOverdue) ? 'text-danger' : 'text-warning') : '' }}">
                         {{ $lead->next_followup_at?->format('d M Y, h:i A') ?? '—' }}
                         @if(!empty($followupNeedsAttention))
-                            <span class="chip chip--{{ !empty($pendingFollowupIsOverdue) ? 'danger' : 'warning' }} ms-1">{{ !empty($pendingFollowupIsOverdue) ? translate('Missed') : translate('Follow_up_due') }}</span>
+                            <span class="chip chip--{{ !empty($pendingFollowupIsOverdue) ? 'danger' : 'warning' }} ms-1">{{ !empty($pendingFollowupIsOverdue) ? translate('Missed_Follow_up') : translate('Follow_up_due') }}</span>
                         @endif
                     </span>
                 </div>

@@ -37,6 +37,7 @@ class CallWrapupController extends Controller
     {
         $user = Auth::user();
         $this->wrapup->remapUnmappedEmployeesCached();
+        $snoozes = $user instanceof User ? $this->wrapup->lockSnoozeStatesFor($user) : [];
         $call = $user instanceof User ? $this->wrapup->pendingLockFor($user) : null;
         $alert = ($user instanceof User && $call === null)
             ? $this->wrapup->pendingAlertFor($user)
@@ -48,6 +49,58 @@ class CallWrapupController extends Controller
             'url' => $call ? route('admin.calls.wrap-up.modal', $call) : null,
             'modal_url' => $call ? route('admin.calls.wrap-up.modal', $call) : null,
             'alert' => $alert,
+            'snooze' => $snoozes[0] ?? null,
+            'snoozes' => $snoozes,
+        ]);
+    }
+
+    public function snooze(SuperfoneCall $call): JsonResponse
+    {
+        $user = Auth::user();
+        if (! $user instanceof User) {
+            abort(403);
+        }
+
+        $ownsCall = (string) $call->employee_user_id === (string) $user->id
+            || (function_exists('is_super_admin') && is_super_admin());
+        if (! $ownsCall || $call->wrapup_completed_at || ! $call->wrapup_required_at) {
+            return response()->json([
+                'ok' => false,
+                'message' => 'This call is no longer waiting to be finished.',
+            ], 409);
+        }
+
+        if (! $this->wrapup->canSnoozeLockFor($user, (int) $call->id)) {
+            return response()->json([
+                'ok' => false,
+                'message' => $this->wrapup->lockSnoozeDeniedMessageFor($user, (int) $call->id),
+            ], 409);
+        }
+
+        $this->wrapup->snoozeLockFor($user, $call);
+        $snoozes = $this->wrapup->lockSnoozeStatesFor($user);
+
+        return response()->json([
+            'ok' => true,
+            'snoozed_minutes' => $this->wrapup->lockSnoozeMinutes(),
+            'snooze' => $snoozes[0] ?? null,
+            'snoozes' => $snoozes,
+        ]);
+    }
+
+    public function resume(SuperfoneCall $call): JsonResponse
+    {
+        $user = Auth::user();
+        if (! $user instanceof User) {
+            abort(403);
+        }
+
+        $this->wrapup->openLockSnoozeFor($user, (int) $call->id);
+
+        return response()->json([
+            'ok' => true,
+            'call_id' => $call->id,
+            'modal_url' => route('admin.calls.wrap-up.modal', $call),
         ]);
     }
 
@@ -133,6 +186,10 @@ class CallWrapupController extends Controller
             $call->save();
         }
 
+        if ($this->wrapup->lockSnoozeIsHiddenFor($user, (int) $call->id)) {
+            $this->wrapup->openLockSnoozeFor($user, (int) $call->id);
+        }
+
         $locked = $this->wrapup->pendingLockFor($user);
         if ($locked && (int) $locked->id !== (int) $call->id) {
             $call = $locked;
@@ -168,7 +225,7 @@ class CallWrapupController extends Controller
         }
 
         $existing = (! $call->lead_id && ! $call->booking_id)
-            ? $this->calls->existingLinks($call)
+            ? $this->calls->existingLinks($call, includeClosed: true)
             : ['leads' => collect(), 'bookings' => collect()];
 
         $linkGuard = app(CallLinkGuardService::class);
@@ -185,6 +242,24 @@ class CallWrapupController extends Controller
                 fn (Booking $b) => ($linkGuard->evaluateBooking($call, $b, $callerCtx)['status'] ?? '') === CallLinkGuardService::STATUS_DIRECT
             )->values()
             : collect();
+        $closedLeads = $callerCtx
+            ? $existing['leads']->filter(function (Lead $lead) use ($linkGuard, $call, $callerCtx) {
+                $guard = $linkGuard->evaluateLead($call, $lead, $callerCtx);
+
+                return ($guard['status'] ?? '') === CallLinkGuardService::STATUS_CONFIRM
+                    && ($guard['default_reason'] ?? '') === CallLinkGuardService::REASON_CLOSED_RECORD;
+            })->values()
+            : collect();
+        $closedBookings = $callerCtx
+            ? $existing['bookings']->filter(function (Booking $booking) use ($linkGuard, $call, $callerCtx) {
+                $guard = $linkGuard->evaluateBooking($call, $booking, $callerCtx);
+
+                return ($guard['status'] ?? '') === CallLinkGuardService::STATUS_CONFIRM
+                    && ($guard['default_reason'] ?? '') === CallLinkGuardService::REASON_CLOSED_RECORD;
+            })->values()
+            : collect();
+        $suggestedLeads = $directLeads->isNotEmpty() ? $directLeads : $closedLeads;
+        $suggestedBookings = $directBookings->isNotEmpty() ? $directBookings : $closedBookings;
 
         $callHistory = $this->buildPreviousCalls($call);
 
@@ -204,11 +279,16 @@ class CallWrapupController extends Controller
             'previousCalls' => $callHistory['items'],
             'previousCallsTotal' => $callHistory['total'],
             'reopenLead' => $reopenLead,
-            'suggestedLeads' => $call->lead_id ? collect() : $directLeads->take(2)->values(),
-            'suggestedBookings' => $call->booking_id ? collect() : $directBookings->take(2)->values(),
-            'suggestedLeadTotal' => $directLeads->count(),
-            'suggestedBookingTotal' => $directBookings->count(),
+            'suggestedLeads' => $call->lead_id ? collect() : $suggestedLeads->take(2)->values(),
+            'suggestedBookings' => $call->booking_id ? collect() : $suggestedBookings->take(2)->values(),
+            'suggestedLeadTotal' => $suggestedLeads->count(),
+            'suggestedBookingTotal' => $suggestedBookings->count(),
             'locked' => $locked !== null && (int) $locked->id === (int) $call->id,
+            'lockSnoozeRemaining' => $this->wrapup->lockSnoozeRemainingFor($user, (int) $call->id),
+            'lockSnoozeCount' => $this->wrapup->lockSnoozeCountFor($user, (int) $call->id),
+            'lockSnoozeMinutes' => $this->wrapup->lockSnoozeMinutes(),
+            'lockSnoozeMaxConcurrent' => $this->wrapup->lockSnoozeMaxConcurrent(),
+            'canSnoozeLock' => $this->wrapup->canSnoozeLockFor($user, (int) $call->id),
         ]);
     }
 
@@ -227,7 +307,7 @@ class CallWrapupController extends Controller
         }
 
         try {
-            $this->wrapup->complete($call, $user, $request->all());
+            $completed = $this->wrapup->complete($call, $user, $request->all());
         } catch (\InvalidArgumentException $e) {
             if ($request->expectsJson()) {
                 return response()->json(['ok' => false, 'message' => $e->getMessage()], 422);
@@ -254,12 +334,22 @@ class CallWrapupController extends Controller
             $successMessage = 'Call wrapped and WhatsApp update sent.';
         }
 
+        $linkedUrls = [];
+        try {
+            $linkedUrls = $this->wrapup->linkedRecordUrls($completed, $user);
+        } catch (\Throwable $e) {
+            // The wrap-up is already saved; fall back to staying on the current page.
+            report($e);
+        }
+
         if ($request->expectsJson()) {
             return response()->json([
                 'ok' => true,
                 'message' => $successMessage,
                 'whatsapp_status' => $whatsappStatus,
                 'whatsapp_warning' => $whatsappWarning,
+                'redirect_url' => $linkedUrls[0] ?? null,
+                'linked_urls' => $linkedUrls,
             ]);
         }
 
@@ -269,7 +359,7 @@ class CallWrapupController extends Controller
             toastr()->success($successMessage);
         }
 
-        return back();
+        return $linkedUrls !== [] ? redirect()->to($linkedUrls[0]) : back();
     }
 
     public function revert(Request $request, SuperfoneCall $call): RedirectResponse|JsonResponse
@@ -378,6 +468,35 @@ class CallWrapupController extends Controller
             'draft' => $result['draft'],
             'used_ai' => $result['used_ai'],
         ]);
+    }
+
+    public function whatsappRecipient(Request $request, SuperfoneCall $call): JsonResponse
+    {
+        $user = Auth::user();
+        if (! $user instanceof User) {
+            abort(403);
+        }
+
+        $ownsCall = (string) $call->employee_user_id === (string) $user->id
+            || $call->employee_user_id === null
+            || (function_exists('is_super_admin') && is_super_admin());
+        if (! $ownsCall) {
+            abort(403);
+        }
+
+        try {
+            $status = $this->whatsapp->recipientStatusForContext(
+                $this->whatsapp->contextFor($call),
+                (string) $request->query('phone', ''),
+            );
+        } catch (\InvalidArgumentException $e) {
+            return response()->json([
+                'ok' => false,
+                'message' => $e->getMessage(),
+            ], 422);
+        }
+
+        return response()->json($status);
     }
 
     /**

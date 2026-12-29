@@ -62,7 +62,7 @@
                                     </div>
                                     <div class="col-lg-3 col-sm-6">
                                         <label class="mb-2">{{ translate('Assignee') }}</label>
-                                        <select name="assignee_id" class="form-select">
+                                        <select name="assignee_id" class="form-select js-select">
                                             <option value="">{{ translate('All') }}</option>
                                             @foreach($assignees ?? [] as $assignee)
                                                 @php
@@ -77,7 +77,7 @@
                                     </div>
                                     <div class="col-lg-3 col-sm-6">
                                         <label class="mb-2">{{ translate('Follow_up_for') }}</label>
-                                        <select name="for" class="form-select">
+                                        <select name="for" class="form-select js-select">
                                             <option value="">{{ translate('All') }}</option>
                                             @foreach($followUpForOptions ?? [] as $followUpFor)
                                                 <option value="{{ $followUpFor }}" {{ (string) $followUpFor === (string) ($selectedFollowUpFor ?? '') ? 'selected' : '' }}>
@@ -88,7 +88,7 @@
                                     </div>
                                     <div class="col-lg-3 col-sm-6">
                                         <label class="mb-2">{{ translate('Booking_Status') }}</label>
-                                        <select name="booking_status" class="form-select">
+                                        <select name="booking_status" class="form-select js-select">
                                             <option value="">{{ translate('All') }}</option>
                                             @foreach($bookingStatusOptions ?? [] as $bookingStatus)
                                                 <option value="{{ $bookingStatus }}" {{ (string) $bookingStatus === (string) ($selectedBookingStatus ?? '') ? 'selected' : '' }}>
@@ -99,7 +99,7 @@
                                     </div>
                                     <div class="col-lg-3 col-sm-6">
                                         <label class="mb-2">{{ translate('Urgency') }}</label>
-                                        <select name="urgency" class="form-select">
+                                        <select name="urgency" class="form-select js-select">
                                             <option value="">{{ translate('All') }}</option>
                                             @foreach($urgencyOptions ?? [] as $urgency)
                                                 <option value="{{ $urgency }}" {{ (string) $urgency === (string) ($selectedUrgency ?? '') ? 'selected' : '' }}>

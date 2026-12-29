@@ -87,7 +87,7 @@
                                 <h4 class="mb-20">{{translate('Business_Information')}}</h4>
 
                                 @php($id_types=['passport','driving_license','nid','trade_license'])
-                                <select class="select-identity theme-input-style w-100 mb-30"
+                                <select class="select-identity theme-input-style w-100 mb-30 js-select"
                                         name="identity_type" required>
                                     <option selected disabled>{{translate('Select_Identity_Type')}}</option>
                                     @foreach($id_types as $type)

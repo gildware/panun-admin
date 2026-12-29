@@ -189,11 +189,12 @@
                     onAllowed();
                     return;
                 }
-                if (!data || (!Array.isArray(data.pending) && !Array.isArray(data.hard_pending))) {
-                    window.toastr && toastr.error((data && data.message) ? data.message : @json(translate('Something went wrong. Please try again.')));
+                const hardPending = data && Array.isArray(data.hard_pending) ? data.hard_pending : [];
+                if (hardPending.length) {
+                    self.showConfirmModal(data, action, onAllowed);
                     return;
                 }
-                self.showConfirmModal(data, action, onAllowed);
+                window.toastr && toastr.error((data && data.message) ? data.message : @json(translate('Something went wrong. Please try again.')));
             }).catch(function () {
                 window.toastr && toastr.error(@json(translate('Something went wrong. Please try again.')));
             });
@@ -204,8 +205,12 @@
             if (!modalEl || !window.bootstrap?.Modal) {
                 if ((data.hard_pending || []).length) {
                     window.toastr && toastr.error(data.message || 'Complete required steps first');
-                } else if (confirm(data.message || 'Continue?')) {
-                    onAllowed();
+                } else if (typeof window.adminConfirm === 'function') {
+                    window.adminConfirm(data.message || 'Continue?').then(function (ok) {
+                        if (ok) {
+                            onAllowed();
+                        }
+                    });
                 }
                 return;
             }
@@ -224,13 +229,11 @@
             const stepsToShow = pending.length ? pending : hardPending;
             const hasHard = hardPending.length > 0;
 
-            if (introPre) introPre.classList.toggle('d-none', isPost || hasHard);
-            if (introPost) introPost.classList.toggle('d-none', !isPost);
-            if (introHard) introHard.classList.toggle('d-none', !hasHard || isPost);
+            if (introPre) introPre.classList.add('d-none');
+            if (introPost) introPost.classList.add('d-none');
+            if (introHard) introHard.classList.remove('d-none');
             if (modalTitle) {
-                modalTitle.innerHTML = hasHard
-                    ? '<span class="material-icons align-middle me-1">block</span> ' + @json(translate('Action_blocked_complete_steps_first'))
-                    : '<span class="material-icons align-middle me-1">help_outline</span> ' + @json(translate('Confirm_previous_steps'));
+                modalTitle.innerHTML = '<span class="material-icons align-middle me-1">block</span> ' + @json(translate('Action_blocked_complete_steps_first'));
             }
 
             stepsEl.innerHTML = '';

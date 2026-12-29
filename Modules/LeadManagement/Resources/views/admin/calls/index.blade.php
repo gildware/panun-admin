@@ -839,7 +839,7 @@
                 @if(is_super_admin())
                     <div class="calls-filter-field">
                         <label for="call-status">{{ translate('Status') }}</label>
-                        <select id="call-status" name="status" class="form-select">
+                        <select id="call-status" name="status" class="form-select js-select">
                             <option value="">{{ translate('Active') }}</option>
                             <option value="deleted" @selected($showingDeleted)>{{ translate('Deleted_calls') }}</option>
                         </select>
@@ -847,7 +847,7 @@
                 @endif
                 <div class="calls-filter-field">
                     <label for="call-outcome">{{ translate('Call_result') }}</label>
-                    <select id="call-outcome" name="outcome" class="form-select">
+                    <select id="call-outcome" name="outcome" class="form-select js-select">
                         <option value="">{{ translate('All') }}</option>
                         <option value="answered" @selected(request('outcome') === 'answered')>{{ translate('Answered') }}</option>
                         <option value="missed" @selected(request('outcome') === 'missed')>{{ translate('Missed') }}</option>
@@ -860,7 +860,7 @@
                 </div>
                 <div class="calls-filter-field">
                     <label for="call-agent">{{ translate('Employee') }}</label>
-                    <select id="call-agent" name="agent" class="form-select">
+                    <select id="call-agent" name="agent" class="form-select js-select">
                         <option value="">{{ translate('All') }}</option>
                         @foreach($agents as $agent)
                             <option value="{{ $agent }}" @selected(request('agent') === $agent)>{{ $agent }}</option>
@@ -869,7 +869,7 @@
                 </div>
                 <div class="calls-filter-field">
                     <label for="call-matched">{{ translate('Match_type') }}</label>
-                    <select id="call-matched" name="matched" class="form-select">
+                    <select id="call-matched" name="matched" class="form-select js-select">
                         <option value="">{{ translate('All') }}</option>
                         <option value="yes" @selected(request('matched') === 'yes')>{{ translate('Matched') }}</option>
                         <option value="no" @selected(request('matched') === 'no')>{{ translate('Unmatched') }}</option>
@@ -877,7 +877,7 @@
                 </div>
                 <div class="calls-filter-field">
                     <label for="call-wrapup">{{ translate('Wrap_up') }}</label>
-                    <select id="call-wrapup" name="wrapup" class="form-select">
+                    <select id="call-wrapup" name="wrapup" class="form-select js-select">
                         <option value="">{{ translate('All') }}</option>
                         <option value="pending" @selected(request('wrapup') === 'pending')>{{ translate('Pending') }}</option>
                         <option value="wrapped" @selected(request('wrapup') === 'wrapped')>{{ translate('Wrapped') }}</option>

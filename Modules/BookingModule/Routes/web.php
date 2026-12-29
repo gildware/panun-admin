@@ -57,6 +57,7 @@ Route::group(['prefix' => 'admin', 'as' => 'admin.', 'namespace' => 'Web\Admin',
         Route::any('list/offline-payment', [BookingController::class, 'bookingOfflinePaymentList'])->name('offline.payment');
         Route::get('check', [BookingController::class, 'checkBooking'])->name('check');
         Route::any('details/{id}', [BookingController::class, 'details'])->name('details');
+        Route::post('{id}/ai-review', [\Modules\LeadManagement\Http\Controllers\Web\Admin\RecordAiReviewController::class, 'booking'])->middleware(['can:booking_view', 'throttle:6,1'])->name('ai-review');
         Route::post('{booking}/comments', [BookingCommentController::class, 'store'])->middleware(['can:booking_view'])->name('comments.store');
         Route::put('comments/{comment}/pin', [BookingCommentController::class, 'togglePin'])->middleware(['can:booking_view'])->name('comments.pin');
         Route::delete('comments/{comment}', [BookingCommentController::class, 'destroy'])->middleware(['can:booking_view'])->name('comments.destroy');

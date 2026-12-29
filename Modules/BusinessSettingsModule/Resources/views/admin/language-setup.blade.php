@@ -462,7 +462,7 @@
                                     <div class="form-group">
                                         <input type="hidden" name="code" value="{{ $data['code'] }}">
                                         <label for="message-text" class="col-form-label">{{translate('language')}}</label>
-                                        <select disabled id="lang_code" class="form-control js-select2-custom">
+                                        <select disabled id="lang_code" class="form-control js-select2-custom js-select">
                                             @foreach($options as $value => $label)
                                                 <option
                                                     value="{{$value}}" {{ $data['code'] == $value?'selected':'' }}>{{$label}}</option>
@@ -473,7 +473,7 @@
                                 <div class="col-12">
                                     <div class="form-group">
                                         <label class="col-form-label">{{translate('direction')}} :</label>
-                                        <select class="form-control" name="direction">
+                                        <select class="form-control js-select" name="direction">
                                             <option
                                                 value="ltr" {{isset($data['direction'])?$data['direction']=='ltr'?'selected':'':''}}>
                                                 {{translate('LTR')}}

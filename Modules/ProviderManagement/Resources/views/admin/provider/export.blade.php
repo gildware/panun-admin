@@ -698,7 +698,7 @@
                             @if($requestStatusFilter)
                                 <div class="provider-export-field">
                                     <label class="form-label" for="provider-export-request-status">{{ translate('Request_status') }}</label>
-                                    <select id="provider-export-request-status" name="request_status" class="form-select">
+                                    <select id="provider-export-request-status" name="request_status" class="form-select js-select">
                                         <option value="all" @selected($requestStatus === 'all')>{{ translate('all') }}</option>
                                         <option value="onboarding" @selected($requestStatus === 'onboarding')>{{ translate('Onboarding_Requests') }}</option>
                                         <option value="denied" @selected($requestStatus === 'denied')>{{ translate('Denied_Requests') }}</option>
@@ -712,7 +712,7 @@
                             </div>
                             <div class="provider-export-field">
                                 <label class="form-label" for="provider-export-type">{{ translate('Provider_Type') }}</label>
-                                <select id="provider-export-type" name="provider_type" class="form-select">
+                                <select id="provider-export-type" name="provider_type" class="form-select js-select">
                                     <option value="all" @selected($providerType === 'all')>{{ translate('all') }}</option>
                                     <option value="individual" @selected($providerType === 'individual')>{{ translate('Individual') }}</option>
                                     <option value="company" @selected($providerType === 'company')>{{ translate('Company') }}</option>
@@ -720,7 +720,7 @@
                             </div>
                             <div class="provider-export-field">
                                 <label class="form-label" for="provider-export-status">{{ translate('status') }}</label>
-                                <select id="provider-export-status" name="status" class="form-select">
+                                <select id="provider-export-status" name="status" class="form-select js-select">
                                     <option value="all" @selected($status === 'all')>{{ translate('all') }}</option>
                                     <option value="active" @selected($status === 'active')>{{ translate('active') }}</option>
                                     <option value="inactive" @selected($status === 'inactive')>{{ translate('inactive') }}</option>
@@ -728,7 +728,7 @@
                             </div>
                             <div class="provider-export-field">
                                 <label class="form-label" for="provider-export-service">{{ translate('Service_Availability') }}</label>
-                                <select id="provider-export-service" name="service_availability" class="form-select">
+                                <select id="provider-export-service" name="service_availability" class="form-select js-select">
                                     <option value="all" @selected($serviceAvailability === 'all')>{{ translate('all') }}</option>
                                     <option value="on" @selected($serviceAvailability === 'on')>{{ translate('active') }}</option>
                                     <option value="off" @selected($serviceAvailability === 'off')>{{ translate('inactive') }}</option>
@@ -736,7 +736,7 @@
                             </div>
                             <div class="provider-export-field">
                                 <label class="form-label" for="provider-export-app-availability">{{ translate('App_Availability') }}</label>
-                                <select id="provider-export-app-availability" name="app_availability" class="form-select">
+                                <select id="provider-export-app-availability" name="app_availability" class="form-select js-select">
                                     <option value="all" @selected($appAvailability === 'all')>{{ translate('all') }}</option>
                                     <option value="on" @selected($appAvailability === 'on')>{{ translate('active') }}</option>
                                     <option value="off" @selected($appAvailability === 'off')>{{ translate('inactive') }}</option>
@@ -744,7 +744,7 @@
                             </div>
                             <div class="provider-export-field">
                                 <label class="form-label" for="provider-export-app">{{ translate('App') }}</label>
-                                <select id="provider-export-app" name="app_filter" class="form-select">
+                                <select id="provider-export-app" name="app_filter" class="form-select js-select">
                                     <option value="all" @selected($appFilter === 'all')>{{ translate('customer_filter_app_all') }}</option>
                                     <option value="active" @selected($appFilter === 'active')>{{ translate('customer_app_status_active') }}</option>
                                     <option value="registered" @selected($appFilter === 'registered')>{{ translate('customer_app_status_registered') }}</option>
@@ -753,7 +753,7 @@
                             </div>
                             <div class="provider-export-field">
                                 <label class="form-label" for="provider-export-suspended">{{ translate('Suspended') }}</label>
-                                <select id="provider-export-suspended" name="suspended" class="form-select">
+                                <select id="provider-export-suspended" name="suspended" class="form-select js-select">
                                     <option value="all" @selected($suspended === 'all')>{{ translate('all') }}</option>
                                     <option value="yes" @selected($suspended === 'yes')>{{ translate('Yes') }}</option>
                                     <option value="no" @selected($suspended === 'no')>{{ translate('No') }}</option>
@@ -761,7 +761,7 @@
                             </div>
                             <div class="provider-export-field">
                                 <label class="form-label" for="provider-export-performance">{{ translate('Performance_Status') }}</label>
-                                <select id="provider-export-performance" name="performance_filter" class="form-select">
+                                <select id="provider-export-performance" name="performance_filter" class="form-select js-select">
                                     <option value="all" @selected($performanceFilter === 'all')>{{ translate('all') }}</option>
                                     <option value="warning" @selected($performanceFilter === 'warning')>{{ translate('Warning') }}</option>
                                     <option value="blacklisted" @selected($performanceFilter === 'blacklisted')>{{ translate('Blacklisted') }}</option>
@@ -769,7 +769,7 @@
                             </div>
                             <div class="provider-export-field">
                                 <label class="form-label" for="provider-export-rating">{{ translate('Rating') }}</label>
-                                <select id="provider-export-rating" name="rating_filter" class="form-select">
+                                <select id="provider-export-rating" name="rating_filter" class="form-select js-select">
                                     <option value="all" @selected($ratingFilter === 'all')>{{ translate('customer_filter_rating_all') }}</option>
                                     <option value="4_plus" @selected($ratingFilter === '4_plus')>{{ translate('customer_filter_rating_4_plus') }}</option>
                                     <option value="3_plus" @selected($ratingFilter === '3_plus')>{{ translate('customer_filter_rating_3_plus') }}</option>
@@ -780,7 +780,7 @@
                             </div>
                             <div class="provider-export-field">
                                 <label class="form-label" for="provider-export-category">{{ translate('Category') }}</label>
-                                <select id="provider-export-category" name="category_id" class="form-select">
+                                <select id="provider-export-category" name="category_id" class="form-select js-select">
                                     <option value="">{{ translate('all') }}</option>
                                     <option value="none" @selected($categoryId === 'none')>{{ translate('No_Category') }}</option>
                                     @foreach($categories as $category)
@@ -790,7 +790,7 @@
                             </div>
                             <div class="provider-export-field">
                                 <label class="form-label" for="provider-export-zone">{{ translate('Zone') }}</label>
-                                <select id="provider-export-zone" name="zone_id" class="form-select">
+                                <select id="provider-export-zone" name="zone_id" class="form-select js-select">
                                     <option value="">{{ translate('all') }}</option>
                                     @foreach($zones as $zone)
                                         <option value="{{ $zone->id }}" @selected($zoneId === (string) $zone->id)>{{ $zone->name }}</option>
@@ -799,7 +799,7 @@
                             </div>
                             <div class="provider-export-field">
                                 <label class="form-label" for="provider-export-whatsapp-group">{{ translate('WhatsApp_groups') }}</label>
-                                <select id="provider-export-whatsapp-group" name="whatsapp_group" class="form-select">
+                                <select id="provider-export-whatsapp-group" name="whatsapp_group" class="form-select js-select">
                                     <option value="all" @selected(($whatsappGroup ?? 'all') === 'all')>{{ translate('all') }}</option>
                                     <option value="none" @selected(($whatsappGroup ?? '') === 'none')>{{ translate('Not_in_any_WhatsApp_group') }}</option>
                                     @foreach(($whatsappGroupNames ?? []) as $groupName)
@@ -817,7 +817,7 @@
                             </div>
                             <div class="provider-export-field">
                                 <label class="form-label" for="provider-export-identity">{{ translate('Identity_Type') }}</label>
-                                <select id="provider-export-identity" name="identity_type" class="form-select">
+                                <select id="provider-export-identity" name="identity_type" class="form-select js-select">
                                     <option value="all" @selected($identityType === 'all')>{{ translate('all') }}</option>
                                     <option value="nid" @selected($identityType === 'nid')>{{ translate('nid') }}</option>
                                     <option value="passport" @selected($identityType === 'passport')>{{ translate('passport') }}</option>
@@ -826,7 +826,7 @@
                             </div>
                             <div class="provider-export-field">
                                 <label class="form-label" for="provider-export-photo">{{ translate('Photos') }}</label>
-                                <select id="provider-export-photo" name="photo" class="form-select">
+                                <select id="provider-export-photo" name="photo" class="form-select js-select">
                                     <option value="all" @selected($photo === 'all')>{{ translate('all') }}</option>
                                     <option value="logo" @selected($photo === 'logo')>{{ translate('logo') }}</option>
                                     <option value="cover" @selected($photo === 'cover')>{{ translate('cover_image') }}</option>
@@ -836,7 +836,7 @@
                             </div>
                             <div class="provider-export-field">
                                 <label class="form-label" for="provider-export-commission">{{ translate('Commission') }}</label>
-                                <select id="provider-export-commission" name="commission" class="form-select">
+                                <select id="provider-export-commission" name="commission" class="form-select js-select">
                                     <option value="all" @selected($commission === 'all')>{{ translate('all') }}</option>
                                     <option value="custom" @selected($commission === 'custom')>{{ translate('custom') }}</option>
                                     <option value="default" @selected($commission === 'default')>{{ translate('default') }}</option>
@@ -844,7 +844,7 @@
                             </div>
                             <div class="provider-export-field">
                                 <label class="form-label" for="provider-export-expertise">{{ translate('Expertise') }}</label>
-                                <select id="provider-export-expertise" name="has_expertise" class="form-select">
+                                <select id="provider-export-expertise" name="has_expertise" class="form-select js-select">
                                     <option value="all" @selected($hasExpertise === 'all')>{{ translate('all') }}</option>
                                     <option value="yes" @selected($hasExpertise === 'yes')>{{ translate('Yes') }}</option>
                                     <option value="no" @selected($hasExpertise === 'no')>{{ translate('No') }}</option>
@@ -852,7 +852,7 @@
                             </div>
                             <div class="provider-export-field">
                                 <label class="form-label" for="provider-export-questionnaire">{{ translate('Questionnaire') }}</label>
-                                <select id="provider-export-questionnaire" name="has_questionnaire" class="form-select">
+                                <select id="provider-export-questionnaire" name="has_questionnaire" class="form-select js-select">
                                     <option value="all" @selected($hasQuestionnaire === 'all')>{{ translate('all') }}</option>
                                     <option value="yes" @selected($hasQuestionnaire === 'yes')>{{ translate('Yes') }}</option>
                                     <option value="no" @selected($hasQuestionnaire === 'no')>{{ translate('No') }}</option>
@@ -872,7 +872,7 @@
                             </div>
                             <div class="provider-export-field">
                                 <label class="form-label" for="provider-export-sort">{{ translate('sort_by') }}</label>
-                                <select id="provider-export-sort" name="sort" class="form-select">
+                                <select id="provider-export-sort" name="sort" class="form-select js-select">
                                     <option value="latest" @selected($sort === 'latest')>{{ translate('Newest') }}</option>
                                     <option value="oldest" @selected($sort === 'oldest')>{{ translate('Oldest') }}</option>
                                     <option value="name_asc" @selected($sort === 'name_asc')>{{ translate('Name_A_Z') }}</option>

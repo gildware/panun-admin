@@ -631,7 +631,7 @@
                                         <form
                                             method="POST"
                                             action="{{ route('admin.provider.whatsapp-match.groups.destroy') }}"
-                                            onsubmit="return confirm(@json(translate('Confirm_delete_WhatsApp_group')));"
+                                            data-confirm-message="{{ translate('Confirm_delete_WhatsApp_group') }}"
                                         >
                                             @csrf
                                             @method('DELETE')
@@ -796,7 +796,9 @@
                 const text = labels.confirmRemove + (detail ? '\n\n' + detail : '');
 
                 if (typeof Swal === 'undefined') {
-                    return Promise.resolve(confirm(text));
+                    return typeof window.adminConfirm === 'function'
+                        ? window.adminConfirm(text, { danger: true })
+                        : Promise.resolve(false);
                 }
                 return Swal.fire({
                     title: labels.areYouSure,
@@ -1323,7 +1325,9 @@
                     if (contactsList.querySelectorAll('.wg-contact-row').length === 0) {
                         addContactRow();
                     }
-                    alert(labels.needPhone);
+                    if (typeof window.adminAlert === 'function') {
+                        window.adminAlert(labels.needPhone);
+                    }
                     contactsList.querySelector('input[name$="[phone]"]')?.focus();
                     return;
                 }
@@ -1363,7 +1367,10 @@
                     const list = unmatched
                         .map(row => '• ' + (row.querySelector('input[name$="[phone]"]')?.value || '').trim())
                         .join('\n');
-                    if (!confirm(labels.confirmUnmatched + '\n\n' + list)) {
+                    const unmatchedOk = typeof window.adminConfirm === 'function'
+                        ? await window.adminConfirm(labels.confirmUnmatched + '\n\n' + list)
+                        : false;
+                    if (!unmatchedOk) {
                         unmatched[0].querySelector('input[name$="[phone]"]')?.focus();
                         return;
                     }

@@ -139,19 +139,19 @@
                     <div class="row g-2 mb-3">
                         <div class="col-md-4">
                             <label class="form-label small">{{ translate('category') }}</label>
-                            <select class="form-control" id="visit-modal-category"></select>
+                            <select class="form-control js-select" id="visit-modal-category"></select>
                         </div>
                         <div class="col-md-4">
                             <label class="form-label small">{{ translate('Sub_Category') }}</label>
-                            <select class="form-control" id="visit-modal-subcategory"></select>
+                            <select class="form-control js-select" id="visit-modal-subcategory"></select>
                         </div>
                         <div class="col-md-4">
                             <label class="form-label small">{{ translate('service') }}</label>
-                            <select class="form-control" id="visit-modal-service"></select>
+                            <select class="form-control js-select" id="visit-modal-service"></select>
                         </div>
                         <div class="col-md-4">
                             <label class="form-label small">{{ translate('variant') }}</label>
-                            <select class="form-control" id="visit-modal-variant"></select>
+                            <select class="form-control js-select" id="visit-modal-variant"></select>
                         </div>
                         <div class="col-md-4">
                             <label class="form-label small">{{ translate('service_quantity') }}</label>
@@ -210,7 +210,7 @@
                     </div>
                     <div class="mb-3">
                         <label class="form-label">{{ translate('Type') }} <span class="text-danger">*</span></label>
-                        <select class="form-control js-extra-type" id="visit-extra-type">
+                        <select class="form-control js-extra-type js-select" id="visit-extra-type">
                             <option value="service">{{ translate('Service') }}</option>
                             <option value="spare_part">{{ translate('Spare_Part') }}</option>
                         </select>
@@ -433,7 +433,7 @@
                     $tr.append($('<td style="min-width:6rem"/>').append(
                         $('<input type="number" class="form-control form-control-sm visit-modal-line-discount" min="0" step="0.01"/>').val(disc > 0 ? String(disc) : '')
                     ));
-                    var $bear = $('<select class="form-control form-control-sm visit-modal-line-discount-bearer"/>');
+                    var $bear = $('<select class="form-control form-control-sm visit-modal-line-discount-bearer js-select"/>');
                     [
                         { v: 'none', t: bearerNone },
                         { v: 'admin', t: bearerAdmin },

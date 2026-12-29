@@ -34,15 +34,6 @@ class WorkflowGate
             if ($lead->lead_type !== Lead::TYPE_CUSTOMER) {
                 return $this->deny('Lead must be Customer type before creating a booking.', []);
             }
-            $scenario = $workflowCtx['scenario'] ?? '';
-            if ($scenario === 'lead.customer.path_b') {
-                $pathBKey = 'lead.customer.path_b_discussion';
-                if (! in_array($pathBKey, $doneKeys, true) && ! $confirmed) {
-                    if (! in_array($pathBKey, $allPending, true)) {
-                        $allPending[] = $pathBKey;
-                    }
-                }
-            }
         }
 
         $prompts = WorkflowStepDefinitions::confirmationPrompts($action, $allPending);
@@ -68,30 +59,14 @@ class WorkflowGate
     }
 
     /**
-     * After Unknown → type change: prompt WhatsApp + follow-up logging (not before panel update).
+     * After Unknown → type change: do not interrupt with a confirmation popup.
+     * WhatsApp + follow-up stay on the Next Step checklist only.
      *
      * @return array{allowed: bool, message: string, pending: array<int, array<string, mixed>>, hard_pending: array<int, array<string, mixed>>}
      */
     public function checkPostPanelUpdate(Lead $lead, bool $confirmed = false): array
     {
-        $reqs = WorkflowStepDefinitions::actionRequirements()[WorkflowStepDefinitions::ACTION_LEAD_PANEL_UPDATED] ?? ['hard' => [], 'soft' => []];
-        $doneKeys = $this->workflow->doneStepKeysForLead($lead, $reqs['hard'] + $reqs['soft']);
-
-        $pendingHard = $this->pendingKeys($reqs['hard'], $doneKeys);
-        $pendingSoft = $confirmed ? [] : $this->pendingKeys($reqs['soft'], $doneKeys);
-        $allPending = array_merge($pendingHard, $pendingSoft);
-
-        $prompts = WorkflowStepDefinitions::confirmationPrompts(WorkflowStepDefinitions::ACTION_LEAD_PANEL_UPDATED, $allPending);
-
-        if ($prompts === []) {
-            return ['allowed' => true, 'message' => '', 'pending' => [], 'hard_pending' => []];
-        }
-
-        return $this->deny(
-            translate('You_updated_the_panel_confirm_you_also_completed'),
-            $prompts,
-            [],
-        );
+        return ['allowed' => true, 'message' => '', 'pending' => [], 'hard_pending' => []];
     }
 
     /**

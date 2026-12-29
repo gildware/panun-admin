@@ -1,0 +1,129 @@
+#adminUiDialogModal {
+    z-index: 20080;
+}
+body:has(#adminUiDialogModal.show) .modal-backdrop.show:last-of-type {
+    z-index: 20075;
+}
+.admin-ui-dialog .modal-title {
+    font-size: 1.05rem;
+    font-weight: 700;
+}
+.admin-ui-compact {
+    position: relative;
+    display: inline-flex;
+    width: 100%;
+    min-width: 0;
+}
+.admin-ui-compact > select {
+    position: absolute !important;
+    width: 1px !important;
+    height: 1px !important;
+    opacity: 0 !important;
+    pointer-events: none !important;
+}
+.admin-ui-compact-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    width: 100%;
+    min-height: 32px;
+    padding: 4px 10px;
+    border: 1px solid #d7dbe3;
+    border-radius: 8px;
+    background: #fff;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+.admin-ui-compact.is-open .admin-ui-compact-btn,
+.admin-ui-compact-btn:focus {
+    outline: none;
+    border-color: #8aa0c8;
+    box-shadow: 0 0 0 3px rgba(47, 84, 150, 0.12);
+}
+.admin-ui-compact-menu {
+    position: absolute;
+    z-index: 20090;
+    top: calc(100% + 4px);
+    left: 0;
+    min-width: 100%;
+    max-height: 240px;
+    overflow: auto;
+    padding: 6px;
+    border: 1px solid #e4e7ee;
+    border-radius: 10px;
+    background: #fff;
+    box-shadow: 0 10px 24px rgba(16, 24, 40, 0.12);
+}
+.admin-ui-compact-search {
+    width: 100%;
+    margin-bottom: 6px;
+    padding: 6px 8px;
+    border: 1px solid #d7dbe3;
+    border-radius: 8px;
+    font: inherit;
+}
+.admin-ui-compact-option {
+    display: block;
+    width: 100%;
+    padding: 7px 8px;
+    border: 0;
+    border-radius: 7px;
+    background: transparent;
+    color: #1c1e33;
+    text-align: left;
+    cursor: pointer;
+}
+.admin-ui-compact-option:hover,
+.admin-ui-compact-option.is-active {
+    background: #eef3fb;
+}
+.lead-temp-pill .admin-ui-compact {
+    width: auto;
+}
+.lead-temp-pill .admin-ui-compact-btn {
+    min-height: 1.35rem;
+    padding: 0 0.15rem 0 0.05rem;
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+    font-weight: 700;
+    line-height: 1;
+}
+.people-ws .people-att-select + .admin-ui-compact,
+.people-ws .admin-ui-compact:has(.people-att-select) {
+    width: calc(100% - 8px);
+    margin: 0 auto;
+}
+.people-ws .admin-ui-compact:has(.people-att-select) .admin-ui-compact-btn {
+    min-height: 24px;
+    height: 24px;
+    padding: 0 8px;
+    border-radius: 6px;
+    font-size: 11px;
+    font-weight: 750;
+    justify-content: center;
+}
+.people-date-pop-bar .admin-ui-compact,
+.call-wrapup-date-pop-bar .admin-ui-compact {
+    flex: 1;
+}
+.people-ws .select2-container {
+    width: 100% !important;
+}
+.people-ws .select2-container--default .select2-selection--single,
+.people-ws .select2-container--default .select2-selection--multiple {
+    min-height: 40px;
+    border: 1px solid #d7dbe3;
+    border-radius: 8px;
+}
+.people-ws .select2-container--default .select2-selection--single .select2-selection__rendered {
+    line-height: 38px;
+    padding-left: 10px;
+    color: #1c1e33;
+}
+.people-ws .select2-container--default .select2-selection--single .select2-selection__arrow {
+    height: 38px;
+}

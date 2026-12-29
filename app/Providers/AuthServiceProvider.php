@@ -506,6 +506,18 @@ class AuthServiceProvider extends ServiceProvider
 
         Gate::define('ledger_view', fn () => $this->checkAccess('ledger', 'can_view'));
 
+        Gate::define('payment_link_manage', function () {
+            $user = auth()->user();
+
+            return $user && in_array($user->user_type, ADMIN_USER_TYPES, true);
+        });
+
+        Gate::define('razorpay_refund', function () {
+            $user = auth()->user();
+
+            return $user && $user->user_type === 'super-admin';
+        });
+
         Gate::define('people_hr', function () {
             $user = auth()->user();
 

@@ -175,7 +175,7 @@
 
                     <div class="mb-3">
                         <label class="form-label" for="other-phone-action">{{ translate('What_is_this_contact_about') }}</label>
-                        <select name="action" id="other-phone-action" class="form-control" required>
+                        <select name="action" id="other-phone-action" class="form-control js-select" required>
                             <option value="">{{ translate('Select') }}</option>
                             <option value="attach_booking">{{ translate('About_a_booking') }}</option>
                             <option value="merge_lead">{{ translate('Merge_into_open_lead_short') }}</option>
@@ -185,14 +185,14 @@
 
                     <div class="mb-3 d-none" id="other-phone-booking-wrap">
                         <label class="form-label" for="other-phone-booking-id">{{ translate('Booking') }}</label>
-                        <select name="booking_id" id="other-phone-booking-id" class="form-control">
+                        <select name="booking_id" id="other-phone-booking-id" class="form-control js-select">
                             <option value="">{{ translate('Select_a_booking') }}</option>
                         </select>
                     </div>
 
                     <div class="mb-0 d-none" id="other-phone-lead-wrap">
                         <label class="form-label" for="other-phone-target-lead-id">{{ translate('Open_lead') }}</label>
-                        <select name="target_lead_id" id="other-phone-target-lead-id" class="form-control">
+                        <select name="target_lead_id" id="other-phone-target-lead-id" class="form-control js-select">
                             <option value="">{{ translate('Select_an_open_lead') }}</option>
                         </select>
                         <p class="small text-muted mt-1 mb-0" id="other-phone-lead-hint"></p>

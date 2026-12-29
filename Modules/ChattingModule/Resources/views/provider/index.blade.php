@@ -172,7 +172,7 @@
                     @csrf
                     <div class="modal-body p-30">
                         <div class="form-group mb-30">
-                            <select class="form-control" name="user_type" id="user_type">
+                            <select class="form-control js-select" name="user_type" id="user_type">
                                 <option value="0" selected disabled>{{translate('Select_User_Type')}}</option>
                                 <option value="super-admin">{{translate('super-admin')}}</option>
                                 <option value="provider-serviceman">{{translate('serviceman')}}</option>
@@ -180,7 +180,7 @@
                         </div>
 
                         <div class="form-group">
-                            <select class="form-control" id="super-admin" name="super-admin">
+                            <select class="form-control js-select" id="super-admin" name="super-admin">
                                 <option value="0" selected disabled>{{translate('Select_User')}}</option>
                                 @foreach($superAdmin as $admin)
                                     <option value="{{$admin->id}}">

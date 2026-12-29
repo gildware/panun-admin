@@ -3,29 +3,31 @@
 namespace Modules\ProviderManagement\Http\Controllers\Web\Admin;
 
 use Carbon\Carbon;
+use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
-use Modules\BookingModule\Entities\Booking;
-use Modules\BookingModule\Entities\BookingRepeat;
+use Illuminate\Validation\ValidationException;
 use Modules\ProviderManagement\Entities\Provider;
 use Modules\ProviderManagement\Entities\ProviderIncident;
-use Modules\ProviderManagement\Services\FeedbackScoreConfigService;
-use Modules\ProviderManagement\Services\ProviderPerformanceService;
+use Modules\ProviderManagement\Services\BookingAdminFeedbackService;
 
 class ProviderPerformanceController
 {
+    use AuthorizesRequests;
+
     public function __construct(
-        private readonly ProviderPerformanceService $performanceService,
-        private readonly FeedbackScoreConfigService $feedbackScoreConfigService,
+        private readonly BookingAdminFeedbackService $feedbackService,
     ) {
     }
 
     public function storeFeedback(Request $request): JsonResponse
     {
+        $this->authorizeFeedbackWrite();
+
         $validated = $request->validate([
-            'context_booking_id' => ['required', 'string', 'max:36'], // booking.id or booking_repeat.id
+            'context_booking_id' => ['required', 'string', 'max:36'],
             'provider_id' => ['required', 'string', 'max:36'],
             'action_type' => ['required', Rule::in(['completed', 'cancelled', 'canceled', 'provider_changed'])],
             'incident_type' => ['required', Rule::in(['complaint', 'positive_feedback', 'non_complaint'])],
@@ -34,78 +36,49 @@ class ProviderPerformanceController
             'notes' => ['nullable', 'string', 'max:2000'],
         ]);
 
-        $contextBookingId = $validated['context_booking_id'];
-        $providerId = $validated['provider_id'];
+        try {
+            $this->feedbackService->storeProviderFeedback($validated);
+        } catch (ValidationException $e) {
+            $status = collect($e->errors())->has('context_booking_id') ? 404 : 422;
 
-        // Resolve the “main booking_id” for the incidents.
-        $booking = Booking::query()->where('id', $contextBookingId)->first();
-        if (!$booking) {
-            $bookingRepeat = BookingRepeat::query()
-                ->with('booking')
-                ->where('id', $contextBookingId)
-                ->first();
-            $booking = $bookingRepeat?->booking;
+            return response()->json([
+                'message' => collect($e->errors())->flatten()->first() ?: 'Unable to store feedback',
+                'errors' => $e->errors(),
+            ], $status);
         }
-
-        if (!$booking) {
-            return response()->json(['message' => 'Booking not found'], 404);
-        }
-
-        $feedbackType = $validated['incident_type'];
-        $incidentType = match ($feedbackType) {
-            'complaint' => ProviderPerformanceService::INCIDENT_COMPLAINT,
-            'positive_feedback' => ProviderPerformanceService::INCIDENT_POSITIVE_FEEDBACK,
-            default => ProviderPerformanceService::INCIDENT_NON_COMPLAINT,
-        };
-
-        $rawAction = $validated['action_type'] === 'canceled' ? 'cancelled' : $validated['action_type'];
-        $actionType = match ($rawAction) {
-            'cancelled' => ProviderPerformanceService::ACTION_CANCELLED,
-            'provider_changed' => ProviderPerformanceService::ACTION_PROVIDER_CHANGED,
-            default => ProviderPerformanceService::ACTION_COMPLETED,
-        };
-        $tags = array_values(array_unique(array_filter($validated['tags'] ?? [])));
-
-        $allowedTags = $this->feedbackScoreConfigService->getAllowedTagKeys(
-            FeedbackScoreConfigService::ENTITY_PROVIDER,
-            $feedbackType
-        );
-
-        foreach ($tags as $tag) {
-            if ($tag === '' || $tag === null) {
-                continue;
-            }
-            if (!in_array($tag, $allowedTags, true)) {
-                return response()->json(['message' => 'Invalid tag selection for incident type'], 422);
-            }
-        }
-
-        $providerScoreDelta = $this->feedbackScoreConfigService->calculateScoreDelta(
-            FeedbackScoreConfigService::ENTITY_PROVIDER,
-            $feedbackType,
-            $tags
-        );
-
-        DB::transaction(function () use ($validated, $booking, $providerId, $incidentType, $actionType, $tags, $providerScoreDelta) {
-            ProviderIncident::query()->create([
-                'provider_id' => $providerId,
-                'booking_id' => $booking->id,
-                'action_type' => $actionType,
-                'incident_type' => $incidentType,
-                'tags' => $tags,
-                'score_delta' => $providerScoreDelta,
-                'notes' => $validated['notes'] ?? null,
-                'created_by' => auth()->id(),
-            ]);
-
-            $this->performanceService->evaluateAndUpdateProviderPerformanceStatus($providerId);
-        });
 
         return response()->json(['message' => 'Feedback stored successfully'], 200);
     }
 
+    public function updateFeedback(Request $request, int $incident): JsonResponse
+    {
+        $this->authorizeFeedbackWrite();
+
+        $validated = $request->validate([
+            'incident_type' => ['required', Rule::in(['complaint', 'positive_feedback', 'non_complaint'])],
+            'tags' => ['nullable', 'array'],
+            'tags.*' => ['nullable', 'string'],
+            'notes' => ['nullable', 'string', 'max:2000'],
+        ]);
+
+        $record = ProviderIncident::query()->findOrFail($incident);
+
+        try {
+            $this->feedbackService->updateProviderIncident($record, $validated);
+        } catch (ValidationException $e) {
+            return response()->json([
+                'message' => collect($e->errors())->flatten()->first() ?: 'Unable to update feedback',
+                'errors' => $e->errors(),
+            ], 422);
+        }
+
+        return response()->json(['message' => 'Feedback updated successfully'], 200);
+    }
+
     public function updateManualStatus(Request $request): JsonResponse|\Illuminate\Http\RedirectResponse
     {
+        $this->authorize('provider_update');
+
         $validated = $request->validate([
             'provider_id' => ['required', 'string', 'max:36', Rule::exists('providers', 'id')],
             'manual_status' => ['required', Rule::in(['active', 'suspended', 'blacklisted'])],
@@ -151,7 +124,7 @@ class ProviderPerformanceController
             }
         });
 
-        if (!$request->expectsJson()) {
+        if (! $request->expectsJson()) {
             return redirect()->back()->with('success', 'Provider performance status updated successfully');
         }
 
@@ -161,5 +134,12 @@ class ProviderPerformanceController
             'suspended_until' => $suspendedUntil?->toDateTimeString(),
         ]);
     }
-}
 
+    private function authorizeFeedbackWrite(): void
+    {
+        abort_unless(
+            auth()->user()?->can('booking_can_manage_status') || auth()->user()?->can('booking_edit'),
+            403
+        );
+    }
+}

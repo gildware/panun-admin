@@ -97,7 +97,7 @@
                             <form method="POST" action="{{ route('admin.booking.app-custom-requests.update', $customRequest->id) }}">
                                 @csrf
                                 <div class="mb-2">
-                                    <select name="status" class="form-control" required>
+                                    <select name="status" class="form-control js-select" required>
                                         @foreach(\Modules\BookingModule\Entities\AppCustomRequest::statusOptions() as $value => $label)
                                             <option value="{{ $value }}" @selected($customRequest->status === $value)>{{ $label }}</option>
                                         @endforeach

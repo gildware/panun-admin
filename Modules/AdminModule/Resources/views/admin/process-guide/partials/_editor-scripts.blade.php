@@ -147,10 +147,12 @@
             selectNode(scaled.id, e.shiftKey);
         };
 
-        flow._pgOnNodeDblClick = function (scaled) {
+        flow._pgOnNodeDblClick = async function (scaled) {
             var raw = findRawShape(flow, scaled.id);
             if (!raw) return;
-            var next = window.prompt('Edit label text:', raw.text || '');
+            var next = typeof window.adminPrompt === 'function'
+                ? await window.adminPrompt('Edit label text:', raw.text || '')
+                : null;
             if (next === null) return;
             raw.text = next;
             setDirty(true);
@@ -181,9 +183,12 @@
         }
 
         if (deleteNodeBtn) {
-            deleteNodeBtn.addEventListener('click', function () {
+            deleteNodeBtn.addEventListener('click', async function () {
                 if (!selectedIds.length || !flow._pgBoard) return;
-                if (!window.confirm('Delete selected shape(s)?')) return;
+                var deleteOk = typeof window.adminConfirm === 'function'
+                    ? await window.adminConfirm('Delete selected shape(s)?', { danger: true })
+                    : false;
+                if (!deleteOk) return;
                 var ids = selectedIds.slice();
                 flow._pgBoard.shapes = flow._pgBoard.shapes.filter(function (s) {
                     return ids.indexOf(s.id) < 0;
@@ -311,8 +316,8 @@
         if (assignGroupBtn) {
             assignGroupBtn.addEventListener('click', function () {
                 var g = activeGroup();
-                if (!g) { window.alert('Select a group first.'); return; }
-                if (!selectedIds.length) { window.alert('Select one or more shapes first (Shift+click for multiple).'); return; }
+                if (!g) { if (typeof window.adminAlert === 'function') window.adminAlert('Select a group first.'); return; }
+                if (!selectedIds.length) { if (typeof window.adminAlert === 'function') window.adminAlert('Select one or more shapes first (Shift+click for multiple).'); return; }
                 g.nodeIds = g.nodeIds || [];
                 selectedIds.forEach(function (id) {
                     if (g.nodeIds.indexOf(id) < 0) g.nodeIds.push(id);
@@ -323,9 +328,12 @@
         }
 
         if (deleteGroupBtn) {
-            deleteGroupBtn.addEventListener('click', function () {
+            deleteGroupBtn.addEventListener('click', async function () {
                 if (!activeGroupId) return;
-                if (!window.confirm('Delete this group?')) return;
+                var groupOk = typeof window.adminConfirm === 'function'
+                    ? await window.adminConfirm('Delete this group?', { danger: true })
+                    : false;
+                if (!groupOk) return;
                 flow._pgGroups = (flow._pgGroups || []).filter(function (g) { return g.id !== activeGroupId; });
                 activeGroupId = null;
                 if (groupForm) groupForm.hidden = true;

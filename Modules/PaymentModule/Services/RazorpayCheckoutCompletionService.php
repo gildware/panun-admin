@@ -5,6 +5,8 @@ namespace Modules\PaymentModule\Services;
 use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Schema;
+use Modules\PaymentModule\Entities\PaymentLink;
 use Modules\PaymentModule\Entities\PaymentRequest;
 use Razorpay\Api\Api;
 
@@ -31,14 +33,36 @@ final class RazorpayCheckoutCompletionService
      */
     public function buildOrderCreatePayload(PaymentRequest $paymentRequest): array
     {
+        $notes = [
+            'payment_request_id' => (string) $paymentRequest->id,
+        ];
+        $attribute = (string) $paymentRequest->attribute;
+        $attributeId = trim((string) $paymentRequest->attribute_id);
+        if ($attribute === 'booking' && $attributeId !== '') {
+            $notes['booking_readable_id'] = $attributeId;
+        }
+        if ($attribute === 'payment_link' && Schema::hasTable('payment_links')) {
+            $link = PaymentLink::query()
+                ->where('payment_request_id', $paymentRequest->id)
+                ->first();
+            if ($link) {
+                $notes['payment_link_id'] = (string) $link->id;
+                $notes['purpose'] = (string) $link->purpose;
+                if (filled($link->context_id)) {
+                    $notes['context_id'] = (string) $link->context_id;
+                }
+                if (filled($link->context_type)) {
+                    $notes['context_type'] = (string) $link->context_type;
+                }
+            }
+        }
+
         return [
             'receipt' => (string) $paymentRequest->id,
             'amount' => (int) (round((float) $paymentRequest->payment_amount, 2) * 100),
             'currency' => strtoupper((string) $paymentRequest->currency_code),
             'payment_capture' => 1,
-            'notes' => [
-                'payment_request_id' => (string) $paymentRequest->id,
-            ],
+            'notes' => $notes,
         ];
     }
 

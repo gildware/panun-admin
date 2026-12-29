@@ -189,7 +189,7 @@
                                 <div class="category-page-toolbar__filter">
                                     <label class="visually-hidden" for="sub-category-parent-filter">{{ translate('category') }}</label>
                                     <select id="sub-category-parent-filter"
-                                            class="theme-input-style w-100 category-page-toolbar__filter-select"
+                                            class="theme-input-style w-100 category-page-toolbar__filter-select js-select"
                                             aria-label="{{ translate('category') }}">
                                         <option value="">{{ translate('all') }}</option>
                                         @foreach($mainCategories as $item)

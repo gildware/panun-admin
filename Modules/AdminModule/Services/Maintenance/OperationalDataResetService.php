@@ -53,6 +53,12 @@ class OperationalDataResetService
             'lead_change_logs',
             'lead_customer_tag',
             'lead_outbound_enquiries',
+            'lead_progress',
+            'lead_step_events',
+            'lead_provider_attempts',
+            'lead_contact_proofs',
+            'lead_ai_reviews',
+            'record_ai_reviews',
             'leads',
         ];
 
@@ -75,6 +81,7 @@ class OperationalDataResetService
             'booking_schedule_histories',
             'booking_status_histories',
             'booking_followups',
+            'record_ai_reviews',
             'booking_extra_services',
             'booking_details_amounts',
             'booking_details',

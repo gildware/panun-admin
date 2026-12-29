@@ -24,7 +24,7 @@
                                 <div class="row">
                                     <div class="col-lg-4 col-sm-6 mb-30">
                                         <label class="mb-2">{{translate('zone')}}</label>
-                                        <select class="zone-select" name="zone_ids[]" id="zone_selector__select"  multiple>
+                                        <select class="zone-select js-select js-select-multi" name="zone_ids[]" id="zone_selector__select"  multiple>
                                             <option value="all">{{translate('Select All')}}</option>
                                             @foreach($zones as $zone)
                                                 <option
@@ -34,7 +34,7 @@
                                     </div>
                                     <div class="col-lg-4 col-sm-6 mb-30">
                                         <label class="mb-2">{{translate('provider')}}</label>
-                                        <select class="provider-select" name="provider_ids[]" id="provider_selector__select"  multiple>
+                                        <select class="provider-select js-select js-select-multi" name="provider_ids[]" id="provider_selector__select"  multiple>
                                             <option value="all">{{translate('Select All')}}</option>
                                             @foreach($providers as $provider)
                                                 <option
@@ -46,7 +46,7 @@
                                     </div>
                                     <div class="col-lg-4 col-sm-6 mb-30">
                                         <label class="mb-2">{{translate('sub_category')}}</label>
-                                        <select class="sub-category-select" name="sub_category_ids[]" id="sub_category_selector__select" multiple>
+                                        <select class="sub-category-select js-select js-select-multi" name="sub_category_ids[]" id="sub_category_selector__select" multiple>
                                             <option value="all">{{translate('Select All')}}</option>
                                             @foreach($sub_categories as $sub_category)
                                                 <option

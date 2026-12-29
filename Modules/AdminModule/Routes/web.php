@@ -100,6 +100,9 @@ Route::group(['prefix' => 'admin', 'as' => 'admin.', 'namespace' => 'Web\Admin',
     Route::get('ai-manager/record-findings', [AiManagerController::class, 'recordFindings'])->name('ai-manager.record-findings');
     Route::post('ai-manager/findings/{finding}/snooze', [AiManagerController::class, 'snooze'])->name('ai-manager.findings.snooze');
     Route::post('ai-manager/findings/{finding}/dismiss', [AiManagerController::class, 'dismiss'])->name('ai-manager.findings.dismiss');
+    Route::post('ai-manager/findings/{finding}/recheck', [AiManagerController::class, 'recheck'])
+        ->middleware(['throttle:20,1'])
+        ->name('ai-manager.findings.recheck');
 
     Route::middleware(['can:ai_assistant_view'])->prefix('assistant')->as('assistant.')->group(function () {
         Route::get('messages', [AdminAssistantController::class, 'messages'])->name('messages');

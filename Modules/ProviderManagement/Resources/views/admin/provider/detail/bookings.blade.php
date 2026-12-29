@@ -111,7 +111,7 @@
                 <div class="filter-aside__section">
                     <label class="filter-aside__section-label" for="provider-bookings-status">{{ translate('Booking_Status') }}</label>
                     <div class="filter-aside__field">
-                        <select class="theme-input-style w-100" name="booking_status" id="provider-bookings-status">
+                        <select class="theme-input-style w-100 js-select" name="booking_status" id="provider-bookings-status">
                             @foreach($providerBookingStatusOptions as $statusKey => $statusLabel)
                                 <option value="{{ $statusKey }}" {{ $bookingStatus === $statusKey ? 'selected' : '' }}>
                                     {{ $statusLabel }}
@@ -123,7 +123,7 @@
                 <div class="filter-aside__section">
                     <label class="filter-aside__section-label" for="provider-bookings-payment-status">{{ translate('Payment_Status') }}</label>
                     <div class="filter-aside__field">
-                        <select class="theme-input-style w-100" name="payment_status" id="provider-bookings-payment-status">
+                        <select class="theme-input-style w-100 js-select" name="payment_status" id="provider-bookings-payment-status">
                             <option value="all" {{ $paymentStatus === 'all' ? 'selected' : '' }}>{{ translate('All') }}</option>
                             <option value="paid" {{ $paymentStatus === 'paid' ? 'selected' : '' }}>{{ translate('Paid') }}</option>
                             <option value="unpaid" {{ $paymentStatus === 'unpaid' ? 'selected' : '' }}>{{ translate('Unpaid') }}</option>

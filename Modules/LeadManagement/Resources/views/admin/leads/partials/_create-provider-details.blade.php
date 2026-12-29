@@ -8,7 +8,7 @@
     <div class="row g-3">
         <div class="col-lg-6">
             <label class="form-label" for="lead-create-provider-district">{{ translate('District') }}</label>
-            <select name="district_id" id="lead-create-provider-district" class="form-select">
+            <select name="district_id" id="lead-create-provider-district" class="form-select js-select">
                 <option value="">{{ translate('Select_District') }}</option>
                 @foreach($districts as $district)
                     <option value="{{ $district->id }}" @selected((string) old('district_id') === (string) $district->id)>{{ $district->name }}</option>

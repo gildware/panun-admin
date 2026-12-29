@@ -78,19 +78,19 @@
                 <div class="row g-2 mb-3">
                     <div class="col-md-4">
                         <label class="form-label small">{{ translate('category') }}</label>
-                        <select class="form-control" id="create-modal-category"></select>
+                        <select class="form-control js-select" id="create-modal-category"></select>
                     </div>
                     <div class="col-md-4">
                         <label class="form-label small">{{ translate('Sub_Category') }}</label>
-                        <select class="form-control" id="create-modal-subcategory"></select>
+                        <select class="form-control js-select" id="create-modal-subcategory"></select>
                     </div>
                     <div class="col-md-4">
                         <label class="form-label small">{{ translate('service') }}</label>
-                        <select class="form-control" id="create-modal-service"></select>
+                        <select class="form-control js-select" id="create-modal-service"></select>
                     </div>
                     <div class="col-md-4">
                         <label class="form-label small">{{ translate('variant') }}</label>
-                        <select class="form-control" id="create-modal-variant"></select>
+                        <select class="form-control js-select" id="create-modal-variant"></select>
                     </div>
                     <div class="col-md-4">
                         <label class="form-label small">{{ translate('service_quantity') }}</label>
@@ -144,7 +144,7 @@
                 </div>
                 <div class="mb-3">
                     <label class="form-label">{{ translate('Type') }} <span class="text-danger">*</span></label>
-                    <select class="form-control js-extra-type" id="create-extra-type">
+                    <select class="form-control js-extra-type js-select" id="create-extra-type">
                         <option value="service">{{ translate('Service') }}</option>
                         <option value="spare_part">{{ translate('Spare_Part') }}</option>
                     </select>

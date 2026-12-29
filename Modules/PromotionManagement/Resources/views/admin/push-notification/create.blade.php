@@ -76,7 +76,7 @@
                                                             >info</i>
                                                         </div>
                                                         <div class="position-relative collpse-icon">
-                                                            <select class="select-zone theme-input-style w-100" name="zone_ids[]" id="zone_selector__select4" multiple="multiple">
+                                                            <select class="select-zone theme-input-style w-100 js-select js-select-multi" name="zone_ids[]" id="zone_selector__select4" multiple="multiple">
                                                                  <option value="all" {{ collect(old('zone_ids'))->contains('all') ? 'selected' : '' }}>{{translate('Select All')}}</option>
                                                                  @foreach($zones as $zone)
                                                                      <option value="{{$zone->id}}" {{ collect(old('zone_ids'))->contains($zone->id) ? 'selected' : '' }}>{{$zone->name}}</option>
@@ -95,7 +95,7 @@
                                                             >info</i>
                                                         </div>
                                                         <div class="position-relative collpse-icon">
-                                                            <select class="select-user theme-input-style w-100" name="to_users[]" id="user_selector__select" multiple="multiple">
+                                                            <select class="select-user theme-input-style w-100 js-select js-select-multi" name="to_users[]" id="user_selector__select" multiple="multiple">
                                                                  <option value="all" {{ collect(old('to_users'))->contains('all') ? 'selected' : '' }}>{{translate('all')}}</option>
                                                                  <option value="customer" {{ collect(old('to_users'))->contains('customer') ? 'selected' : '' }}>{{translate('customer')}}</option>
                                                                  <option value="provider-admin" {{ collect(old('to_users'))->contains('provider-admin') ? 'selected' : '' }}>{{translate('provider')}}</option>
@@ -474,7 +474,7 @@
                                         >info</i>
                                     </div>
                                     <div class="position-relative">
-                                        <select class="select-zone position-relative theme-input-style w-100" name="zone_ids[]" id="edit_zone_ids" multiple="multiple">
+                                        <select class="select-zone position-relative theme-input-style w-100 js-select js-select-multi" name="zone_ids[]" id="edit_zone_ids" multiple="multiple">
                                             @foreach($zones as $zone)
                                                 <option value="{{$zone->id}}">{{$zone->name}}</option>
                                             @endforeach
@@ -491,7 +491,7 @@
                                         >info</i>
                                     </div>
                                     <div class="position-relative">
-                                        <select class="select-users position-relative theme-input-style w-100" name="to_users[]" id="edit_to_users" multiple="multiple">
+                                        <select class="select-users position-relative theme-input-style w-100 js-select js-select-multi" name="to_users[]" id="edit_to_users" multiple="multiple">
                                             <option value="all">{{translate('all')}}</option>
                                             <option value="customer">{{translate('customer')}}</option>
                                             <option value="provider-admin">{{translate('provider')}}</option>

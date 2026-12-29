@@ -25,7 +25,7 @@
                         </ul>
                     @endif
                     <div class="field"><label for="leave_type">Type</label>
-                        <select id="leave_type" name="leave_type">
+                        <select class="js-select" id="leave_type" name="leave_type">
                             @foreach($leaveTypes as $type)
                                 <option value="{{ $type->code }}" @selected(old('leave_type', $leaveTypes->first()->code ?? '') === $type->code)>{{ $leaveShort[$type->code] ?? strtoupper(substr($type->code, 0, 3)) }} · {{ $type->name }}</option>
                             @endforeach

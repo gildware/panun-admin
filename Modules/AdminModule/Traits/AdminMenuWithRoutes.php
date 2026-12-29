@@ -1097,6 +1097,22 @@ trait AdminMenuWithRoutes
                 "type" => 'menu',
             ],
             [
+                'route_name' => 'Lead_Progress',
+                'uri' => 'admin/lead/progress',
+                'full_route' => url('admin/lead/progress'),
+                "page_title" => 'Lead_Progress',
+                "keywords" => 'Lead progress, current step, next step, lead tracking',
+                "type" => 'menu',
+            ],
+            [
+                'route_name' => 'Lead_Insights',
+                'uri' => 'admin/lead/progress/report',
+                'full_route' => url('admin/lead/progress/report'),
+                "page_title" => 'Lead_Insights',
+                "keywords" => 'Lead insights, lost leads, cancellation reasons, price gap',
+                "type" => 'menu',
+            ],
+            [
                 'route_name' => 'Hunting_Board',
                 'uri' => 'admin/lead/hunting-board',
                 'full_route' => url('admin/lead/hunting-board'),
@@ -1172,6 +1188,14 @@ trait AdminMenuWithRoutes
                 'full_route' => url('admin/transaction/razorpay-webhooks'),
                 'page_title' => 'Razorpay_webhook_logs',
                 'keywords' => 'Razorpay, webhooks, transactions',
+                'type' => 'menu',
+            ],
+            [
+                'route_name' => 'Razorpay_payment',
+                'uri' => 'admin/payments',
+                'full_route' => url('admin/payments'),
+                'page_title' => 'Razorpay_payment',
+                'keywords' => 'Razorpay payment, Payments, payment links, Razorpay, payment status, txn id, collect payment',
                 'type' => 'menu',
             ],
             [

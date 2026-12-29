@@ -96,9 +96,9 @@ class WorkflowStepDefinitions
                 'training' => ['guide' => 'lead-qualification', 'slide' => 'handling-customers'],
             ],
             'lead.customer.advance_100' => [
-                'label' => '₹100 collected from customer',
+                'label' => 'Booking confirmation amount collected from customer',
                 'detail' => 'Collect before Create Booking — no exceptions on Path A/B.',
-                'how_to' => 'Collect ₹100 advance from the customer, then tick this in Next Step.',
+                'how_to' => 'Collect the booking confirmation amount from the customer, then tick this in Next Step.',
                 'manual' => true,
                 'gates' => [self::ACTION_LEAD_CREATE_BOOKING],
                 'training' => ['guide' => 'lead-qualification', 'slide' => 'handling-customers'],
@@ -288,7 +288,8 @@ class WorkflowStepDefinitions
     }
 
     /**
-     * Required step keys before an action (hard = must be done; soft = confirm in modal).
+     * Required step keys before an action (hard = must be done).
+     * Soft checkbox confirmations are not used; Next Step remains optional guidance.
      *
      * @return array<string, array{hard: array<int, string>, soft: array<int, string>}>
      */
@@ -301,19 +302,19 @@ class WorkflowStepDefinitions
             ],
             self::ACTION_LEAD_PANEL_UPDATED => [
                 'hard' => [],
-                'soft' => ['lead.unknown.panel_whatsapp', 'lead.unknown.log_followup'],
+                'soft' => [],
             ],
             self::ACTION_LEAD_CREATE_BOOKING => [
                 'hard' => ['lead.customer.call'],
-                'soft' => ['lead.customer.panel_whatsapp', 'lead.customer.provider_group', 'lead.customer.advance_100'],
+                'soft' => [],
             ],
             self::ACTION_LEAD_STATUS_BOOKED => [
                 'hard' => ['lead.customer.create_booking'],
-                'soft' => ['lead.customer.provider_group'],
+                'soft' => [],
             ],
             self::ACTION_BOOKING_COMPLETED => [
                 'hard' => ['booking.close.due_zero'],
-                'soft' => ['booking.close.provider_bill', 'booking.close.panel_bill', 'booking.close.customer_confirm'],
+                'soft' => [],
             ],
         ];
     }

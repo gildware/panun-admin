@@ -85,7 +85,7 @@
                                     <div class="row gy-4 align-items-center">
                                         <div class="col-md-6 col-12">
                                             <div class="form-floating">
-                                                <select class="form-control" name="field_type[]" required>
+                                                <select class="form-control js-select" name="field_type[]" required>
                                                     <option value="string" {{$field=='string'?'selected':''}}>{{translate('String')}}</option>
                                                     <option value="number" {{$field=='number'?'selected':''}}>{{translate('Number')}}</option>
                                                     <option value="date" {{$field=='date'?'selected':''}}>{{translate('Date')}}</option>
@@ -137,7 +137,7 @@
                                                 <div class="row gy-4 align-items-center">
                                                     <div class="col-md-6 col-12">
                                                         <div class="form-floating">
-                                                            <select class="form-control" name="field_type[]" required>
+                                                            <select class="form-control js-select" name="field_type[]" required>
                                                                 <option value="string" {{$field['input_type']=='string'?'selected':''}}>{{translate('String')}}</option>
                                                                 <option value="number" {{$field['input_type']=='number'?'selected':''}}>{{translate('Number')}}</option>
                                                                 <option value="date" {{$field['input_type']=='date'?'selected':''}}>{{translate('Date')}}</option>
@@ -239,7 +239,7 @@
                             <div class="row gy-4 align-items-center">
                                 <div class="col-md-6 col-12">
                                     <div class="form-floating">
-                                        <select class="form-control" name="field_type[]" required>
+                                        <select class="form-control js-select" name="field_type[]" required>
                                             <option value="string">{{translate('String')}}</option>
                                             <option value="number">{{translate('Number')}}</option>
                                             <option value="date">{{translate('Date')}}</option>

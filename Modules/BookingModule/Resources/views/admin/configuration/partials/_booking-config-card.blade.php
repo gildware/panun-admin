@@ -125,7 +125,7 @@
                     @if($showResponsible)
                         <div class="mb-3">
                             <label class="form-label">{{ translate('Responsible') }}</label>
-                            <select name="responsible" class="form-select" required>
+                            <select name="responsible" class="form-select js-select" required>
                                 @foreach($responsibleLabels as $val => $label)
                                     <option value="{{ $val }}">{{ $label }}</option>
                                 @endforeach

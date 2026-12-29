@@ -70,7 +70,7 @@
             <div class="wa-booking-meta-select-slot {{ $sendEnabled ? '' : 'd-none' }}">
                 <div class="wa-booking-meta-select-shell">
                     <select name="{{ $fieldKey }}_wa_tpl_id"
-                            class="form-control form-control-sm js-wa-booking-meta-select"
+                            class="form-control form-control-sm js-wa-booking-meta-select js-select"
                             data-field="{{ $fieldKey }}">
                         <option value="">{{ translate('WhatsApp_booking_meta_template_skip') }}</option>
                         @foreach($waTemplates as $wt)

@@ -14,6 +14,18 @@
             {{ translate('Cancelled_Deep_Analysis') }}
         </h4>
         <p class="text-muted fz-12 mb-3">{{ translate('Cancelled_deep_analysis_help') }}</p>
+        @php $progress = $deep['progress'] ?? []; @endphp
+        @if($progress)
+            <div class="row g-3 mb-3">
+                <div class="col-md-3"><div class="border rounded p-3 h-100 bg-light"><span class="fz-12 text-muted d-block">Lost after provider discussion</span><strong class="fs-5">{{ $progress['post_discussion'] ?? 0 }}</strong></div></div>
+                <div class="col-md-3"><div class="border rounded p-3 h-100 bg-light"><span class="fz-12 text-muted d-block">Lost before provider</span><strong class="fs-5">{{ $progress['pre_provider'] ?? 0 }}</strong></div></div>
+                <div class="col-md-3"><div class="border rounded p-3 h-100 bg-light"><span class="fz-12 text-muted d-block">Off-platform closes</span><strong class="fs-5">{{ $progress['off_platform'] ?? 0 }}</strong></div></div>
+                <div class="col-md-3"><div class="border rounded p-3 h-100 bg-light"><span class="fz-12 text-muted d-block">Second provider checked</span><strong class="fs-5">{{ $progress['second_provider'] ?? 0 }}</strong></div></div>
+            </div>
+            @if(!empty($progress['lost_by_step']))
+                <div class="small mb-3">Lost by step: {{ collect($progress['lost_by_step'])->map(fn ($n, $s) => $s.' ('.$n.')')->implode(', ') }}</div>
+            @endif
+        @endif
 
         <div class="row g-3 mb-3">
             <div class="col-md-4">

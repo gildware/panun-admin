@@ -49,7 +49,7 @@
                         @csrf
                         <div class="mb-2">
                             <label class="form-label small">{{ translate('Dispute_reason') }} <span class="text-danger">*</span></label>
-                            <select name="booking_dispute_reason_id" class="form-select" required>
+                            <select name="booking_dispute_reason_id" class="form-select js-select" required>
                                 <option value="" disabled {{ old('booking_dispute_reason_id') ? '' : 'selected' }}>—</option>
                                 @foreach(($bookingDisputeReasons ?? collect()) as $reason)
                                     <option value="{{ $reason->id }}" {{ (string) old('booking_dispute_reason_id') === (string) $reason->id ? 'selected' : '' }}>
@@ -168,7 +168,7 @@
                                 <span class="text-danger small d-block">{{ $message }}</span>
                             @enderror
                         </div>
-                        <button type="submit" class="btn btn--danger w-100" onclick="return confirm(@json(translate('Confirm_disputed_reopen_cancel')));">
+                        <button type="submit" class="btn btn--danger w-100" data-confirm-click data-confirm-message="{{ translate('Confirm_disputed_reopen_cancel') }}">
                             {{ translate('Apply_disputed_refund_and_close') }}
                         </button>
                     </form>

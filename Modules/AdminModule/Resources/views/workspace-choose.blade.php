@@ -9,6 +9,8 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700;800&display=swap" rel="stylesheet">
     <link href="{{ asset('assets/admin-module') }}/css/material-icons.css" rel="stylesheet">
+    <link rel="stylesheet" href="{{ asset('assets/admin-module/css/bootstrap.min.css') }}"/>
+    @include('adminmodule::layouts.partials._admin-ui-controls-assets')
     <style>
         * { box-sizing: border-box; }
         html, body { margin: 0; min-height: 100%; max-width: 100%; overflow-x: hidden; }
@@ -466,6 +468,9 @@
             </div>
         </div>
     </main>
+    @include('adminmodule::layouts.partials._admin-ui-dialog')
+    <script src="{{ asset('assets/admin-module/js/bootstrap.bundle.min.js') }}"></script>
+    @include('adminmodule::layouts.partials._admin-ui-controls-scripts')
     <script>
         (function () {
             var wrap = document.querySelector('.gate-profile');
@@ -494,9 +499,14 @@
             });
 
             signOut.addEventListener('click', function () {
-                if (window.confirm(@json(translate('are_you_sure').'?'))) {
-                    window.location.href = @json(route('admin.auth.logout'));
-                }
+                var ask = typeof window.adminConfirm === 'function'
+                    ? window.adminConfirm(@json(translate('are_you_sure').'?'))
+                    : Promise.resolve(false);
+                ask.then(function (ok) {
+                    if (ok) {
+                        window.location.href = @json(route('admin.auth.logout'));
+                    }
+                });
             });
         })();
     </script>

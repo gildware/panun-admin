@@ -41,7 +41,7 @@
                 </div>
                 <div>
                     <label class="form-label" for="test-difficulty">Difficulty</label>
-                    <select id="test-difficulty" class="form-select" name="difficulty" required>
+                    <select id="test-difficulty" class="form-select js-select" name="difficulty" required>
                         @foreach(\Modules\AdminModule\Entities\TrainingCallTest::DIFFICULTIES as $key => $label)
                             <option value="{{ $key }}" @selected(old('difficulty', $test->difficulty ?: 'standard') === $key)>{{ $label }}</option>
                         @endforeach
@@ -57,7 +57,7 @@
             <div class="call-settings">
                 <div>
                     <label class="form-label" for="test-tone">Call tone</label>
-                    <select id="test-tone" class="form-select" name="tone" required>
+                    <select id="test-tone" class="form-select js-select" name="tone" required>
                         @foreach(\Modules\AdminModule\Entities\TrainingCallTest::TONES as $key => $label)
                             <option value="{{ $key }}" @selected(old('tone', $test->tone ?: 'warm') === $key)>{{ $label }}</option>
                         @endforeach
@@ -65,7 +65,7 @@
                 </div>
                 <div>
                     <label class="form-label" for="test-speed">Speed</label>
-                    <select id="test-speed" class="form-select" name="speed" required>
+                    <select id="test-speed" class="form-select js-select" name="speed" required>
                         @foreach(\Modules\AdminModule\Entities\TrainingCallTest::SPEEDS as $key => $label)
                             <option value="{{ $key }}" @selected(old('speed', $test->speed ?: 'normal') === $key)>{{ $label }}</option>
                         @endforeach
@@ -73,7 +73,7 @@
                 </div>
                 <div>
                     <label class="form-label" for="test-language">Default language</label>
-                    <select id="test-language" class="form-select" name="default_language" required>
+                    <select id="test-language" class="form-select js-select" name="default_language" required>
                         @foreach(\Modules\AdminModule\Entities\TrainingCallTest::LANGUAGES as $key => $label)
                             <option value="{{ $key }}" @selected(old('default_language', $test->default_language ?: 'en') === $key)>{{ $label }}</option>
                         @endforeach
@@ -81,7 +81,7 @@
                 </div>
                 <div>
                     <label class="form-label" for="test-starter">Who speaks first</label>
-                    <select id="test-starter" class="form-select" name="starter" required>
+                    <select id="test-starter" class="form-select js-select" name="starter" required>
                         @foreach(\Modules\AdminModule\Entities\TrainingCallTest::STARTERS as $key => $label)
                             <option value="{{ $key }}" @selected(old('starter', $test->starter ?: 'caller') === $key)>{{ $label }}</option>
                         @endforeach
@@ -100,7 +100,7 @@
                 <div class="call-fixed-head">
                     <h3 class="h6 mb-1">Scenario</h3>
                     <div class="trn-meta mb-2" id="scenario-summary">{{ $pickedChoice['summary'] ?? 'This call uses one scenario.' }}</div>
-                    <select id="scenario-picker" class="form-select" name="scenarios[]" required aria-label="Scenario">
+                    <select id="scenario-picker" class="form-select js-select" name="scenarios[]" required aria-label="Scenario">
                         <option value="">Choose a scenario</option>
                         @foreach($scenarioChoices as $choice)
                             <option value="{{ $choice['id'] }}" @selected($pickedScenario === $choice['id'])>{{ $choice['name'] }}</option>
@@ -120,7 +120,7 @@
                     <h3 class="h6 mb-1">Skills to score</h3>
                     <div class="trn-meta mb-2">Set the marks for each skill you add.</div>
                     <div class="call-add">
-                        <select id="skill-picker" class="form-select">
+                        <select id="skill-picker" class="form-select js-select">
                             <option value="">Add a skill</option>
                         </select>
                         <button class="btn btn-outline-secondary btn-sm" type="button" id="skill-add">Add</button>

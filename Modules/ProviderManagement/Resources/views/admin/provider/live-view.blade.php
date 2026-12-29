@@ -158,7 +158,7 @@
                     <input id="plv-q" type="search" class="form-control" placeholder="{{ translate('Search_provider_zone_or_address') }}">
                 </label>
                 <label class="fld">{{ translate('Zone') }} / {{ translate('Area') }}
-                    <select id="plv-zone" class="form-select">
+                    <select id="plv-zone" class="form-select js-select">
                         <option value="">{{ translate('All_zones') }}</option>
                         @foreach($zoneTreeOptions as $option)
                             <option value="{{ $option['id'] }}" @selected(($defaultZoneId ?? '') === $option['id'])>{{ $option['label'] }}</option>
@@ -166,7 +166,7 @@
                     </select>
                 </label>
                 <label class="fld">{{ translate('District') }}
-                    <select id="plv-district" class="form-select">
+                    <select id="plv-district" class="form-select js-select">
                         <option value="">{{ translate('All_districts') }}</option>
                         <option value="none">{{ translate('No_district') }}</option>
                         @foreach(\Modules\ProviderManagement\Entities\Provider::KASHMIR_DISTRICTS as $districtOption)
@@ -175,7 +175,7 @@
                     </select>
                 </label>
                 <label class="fld">{{ translate('Category') }}
-                    <select id="plv-cat" class="form-select">
+                    <select id="plv-cat" class="form-select js-select">
                         <option value="">{{ translate('All_categories') }}</option>
                         @foreach($categories as $category)
                             <option value="{{ $category->id }}">{{ $category->name }}</option>
@@ -183,14 +183,14 @@
                     </select>
                 </label>
                 <label class="fld">{{ translate('Sub_Category') }}
-                    <select id="plv-sub" class="form-select" disabled
+                    <select id="plv-sub" class="form-select js-select" disabled
                             data-placeholder-off="{{ translate('Select_a_category') }}"
                             data-placeholder-on="{{ translate('All_sub_categories') }}">
                         <option value="">{{ translate('Select_a_category') }}</option>
                     </select>
                 </label>
                 <label class="fld">{{ translate('Expertise') }}
-                    <select id="plv-expert" class="form-select" disabled
+                    <select id="plv-expert" class="form-select js-select" disabled
                             data-placeholder-off="{{ translate('Select_a_sub_category') }}"
                             data-placeholder-on="{{ translate('Any') }}"
                             data-label-any-expert="{{ translate('Any_expert_in_this_subcategory') }}"
@@ -200,7 +200,7 @@
                     </select>
                 </label>
                 <label class="fld">{{ translate('Availability') }}
-                    <select id="plv-avail" class="form-select">
+                    <select id="plv-avail" class="form-select js-select">
                         <option value="">{{ translate('Any_status') }}</option>
                         <option value="available">{{ translate('Available_now') }}</option>
                         <option value="onjob">{{ translate('On_a_job') }}</option>
@@ -289,7 +289,7 @@
                         <input id="plc-to" type="datetime-local" class="form-control" value="{{ $calendarToDt }}" min="{{ $calendarFromDt }}" max="{{ $calendarEndMaxDt }}" step="60">
                     </label>
                     <label class="fld">{{ translate('Zone') }} / {{ translate('Area') }}
-                        <select id="plc-zone" class="form-select">
+                        <select id="plc-zone" class="form-select js-select">
                             <option value="">{{ translate('All_zones') }}</option>
                             @foreach($zoneTreeOptions as $option)
                                 <option value="{{ $option['id'] }}" @selected(($defaultZoneId ?? '') === $option['id'])>{{ $option['label'] }}</option>
@@ -297,7 +297,7 @@
                         </select>
                     </label>
                     <label class="fld">{{ translate('District') }}
-                        <select id="plc-district" class="form-select">
+                        <select id="plc-district" class="form-select js-select">
                             <option value="">{{ translate('All_districts') }}</option>
                             <option value="none">{{ translate('No_district') }}</option>
                             @foreach(\Modules\ProviderManagement\Entities\Provider::KASHMIR_DISTRICTS as $districtOption)
@@ -306,7 +306,7 @@
                         </select>
                     </label>
                     <label class="fld">{{ translate('Category') }}
-                        <select id="plc-cat" class="form-select">
+                        <select id="plc-cat" class="form-select js-select">
                             <option value="">{{ translate('All_categories') }}</option>
                             @foreach($categories as $category)
                                 <option value="{{ $category->id }}">{{ $category->name }}</option>
@@ -314,14 +314,14 @@
                         </select>
                     </label>
                     <label class="fld">{{ translate('Sub_Category') }}
-                        <select id="plc-sub" class="form-select" disabled
+                        <select id="plc-sub" class="form-select js-select" disabled
                                 data-placeholder-off="{{ translate('Select_a_category') }}"
                                 data-placeholder-on="{{ translate('All_sub_categories') }}">
                             <option value="">{{ translate('Select_a_category') }}</option>
                         </select>
                     </label>
                     <label class="fld">{{ translate('Expertise') }}
-                        <select id="plc-expert" class="form-select" disabled
+                        <select id="plc-expert" class="form-select js-select" disabled
                                 data-placeholder-off="{{ translate('Select_a_sub_category') }}"
                                 data-placeholder-on="{{ translate('Any') }}"
                                 data-label-any-expert="{{ translate('Any_expert_in_this_subcategory') }}"

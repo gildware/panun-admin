@@ -120,7 +120,7 @@
 
                                 <div class="row">
                                     <div class="col-lg-4 mb-30">
-                                        <select class="select-amount theme-input-style" id="amount_type"
+                                        <select class="select-amount theme-input-style js-select" id="amount_type"
                                                 name="bonus_amount_type" required>
                                             <option value="percent">{{translate('percentage')}}</option>
                                             <option value="amount">{{translate('fixed_amount')}}</option>

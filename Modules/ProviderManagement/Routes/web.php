@@ -46,10 +46,14 @@ Route::group(['prefix' => 'admin', 'as' => 'admin.', 'namespace' => 'Web\Admin',
         // Internal (employee/admin-only): provider performance feedback -> incidents + status update.
         Route::post('provider-performance-feedback', [ProviderPerformanceController::class, 'storeFeedback'])
             ->name('provider-performance-feedback.store');
+        Route::post('provider-performance-feedback/{incident}', [ProviderPerformanceController::class, 'updateFeedback'])
+            ->name('provider-performance-feedback.update');
         Route::post('provider-performance-status', [ProviderPerformanceController::class, 'updateManualStatus'])
             ->name('provider-performance-status.update');
         Route::post('customer-performance-feedback', [CustomerPerformanceController::class, 'storeBookingFeedback'])
             ->name('customer-performance-feedback.store');
+        Route::post('customer-performance-feedback/{incident}', [CustomerPerformanceController::class, 'updateFeedback'])
+            ->name('customer-performance-feedback.update');
         Route::post('customer-performance-status', [CustomerPerformanceController::class, 'updateManualStatus'])
             ->name('customer-performance-status.update');
         Route::post('booking-admin-feedback/skip', [CustomerPerformanceController::class, 'skipBookingAdminFeedback'])

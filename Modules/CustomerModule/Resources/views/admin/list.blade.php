@@ -936,7 +936,7 @@
 
                     $select.select2({
                         width: '100%',
-                        minimumResultsForSearch: Infinity,
+                        minimumResultsForSearch: 0,
                         dropdownParent: filterOffcanvas ? $(filterOffcanvas) : $('body')
                     });
                 });

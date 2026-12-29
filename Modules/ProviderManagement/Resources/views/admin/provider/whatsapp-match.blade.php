@@ -261,7 +261,7 @@
 
             <div class="wa-toolbar">
                 <input type="search" id="wa-match-q" placeholder="{{ translate('Search_phone_category_name') }}">
-                <select id="wa-match-group" aria-label="{{ translate('WhatsApp_group') }}">
+                <select class="js-select" id="wa-match-group" aria-label="{{ translate('WhatsApp_group') }}">
                     <option value="">{{ translate('All_groups') }}</option>
                     @foreach($groupNames as $groupName)
                         <option value="{{ $groupName }}">{{ $groupName }}</option>

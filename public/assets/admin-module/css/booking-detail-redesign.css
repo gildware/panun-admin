@@ -27,6 +27,87 @@
   padding: 0 .25rem;
 }
 
+.booking-detail-v2 .record-ai-review-card {
+  background: #fff;
+  border: 1px solid var(--bk-border);
+  border-radius: var(--bk-radius);
+  box-shadow: var(--bk-shadow);
+  margin-bottom: .625rem;
+}
+.booking-detail-v2 .record-ai-review-card .panel__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .5rem;
+  padding: .55rem .875rem;
+  border-bottom: 1px solid var(--bk-border);
+  background: #f8fafc;
+}
+.booking-detail-v2 .record-ai-review-card .panel__title {
+  display: inline-flex;
+  align-items: center;
+  gap: .35rem;
+  margin: 0;
+  margin-right: auto;
+  font-size: .875rem;
+  font-weight: 700;
+  color: var(--bk-text);
+}
+.booking-detail-v2 .record-ai-review-card .panel__title .material-icons {
+  font-size: 16px;
+  color: var(--bk-accent);
+}
+.booking-detail-v2 .record-ai-review-card .lead-ai-card__when,
+.booking-detail-v2 .record-ai-review-card .lp-sub {
+  color: var(--bk-muted);
+  font-size: .75rem;
+}
+.booking-detail-v2 .record-ai-review-card .panel__body {
+  padding: .75rem .875rem;
+}
+.booking-detail-v2 .record-ai-review-card .lead-ai-card__text {
+  color: var(--bk-text);
+  font-size: .8125rem;
+  line-height: 1.45;
+  white-space: pre-wrap;
+}
+.booking-detail-v2 .record-ai-review-card .ld-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 32px;
+  padding: 0 .75rem;
+  border-radius: 8px;
+  border: 1px solid var(--bk-accent-border);
+  background: #fff;
+  color: var(--bk-accent);
+  font-size: .75rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+.booking-detail-v2 .record-ai-review-card .ld-btn:disabled {
+  opacity: .65;
+  cursor: wait;
+}
+.booking-detail-v2 .record-ai-review-card .record-ai-review__notice {
+  margin-bottom: .5rem;
+  padding: .4rem .6rem;
+  border-radius: 8px;
+  font-size: .78rem;
+  background: #fff5f5;
+  color: #b42318;
+  border: 1px solid #f1aeb5;
+}
+.booking-detail-v2 .record-ai-review-card .chip {
+  display: inline-flex;
+  padding: .15rem .45rem;
+  border-radius: 999px;
+  background: #fff7ed;
+  color: #9a3412;
+  font-size: .7rem;
+  font-weight: 600;
+}
+
 .booking-detail-v2 a:not(.btn):not(.nav-link):not(.badge) {
   color: var(--bk-accent);
   text-decoration: none;

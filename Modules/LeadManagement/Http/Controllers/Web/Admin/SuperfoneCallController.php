@@ -230,7 +230,7 @@ class SuperfoneCallController extends Controller
             return response()->json(['leads' => []]);
         }
 
-        $includeClosed = $request->boolean('include_closed');
+        $includeClosed = ! $request->has('include_closed') || $request->boolean('include_closed');
         $call = $this->resolveCallForSearch($request);
         $callerCtx = $call ? $this->linkGuard->resolveCallerContext($call) : null;
 
@@ -293,7 +293,7 @@ class SuperfoneCallController extends Controller
             return response()->json(['bookings' => []]);
         }
 
-        $includeClosed = $request->boolean('include_closed');
+        $includeClosed = ! $request->has('include_closed') || $request->boolean('include_closed');
         $call = $this->resolveCallForSearch($request);
         $callerCtx = $call ? $this->linkGuard->resolveCallerContext($call) : null;
 
@@ -363,7 +363,7 @@ class SuperfoneCallController extends Controller
     public function linkOptions(SuperfoneCall $call): JsonResponse
     {
         $call->loadMissing(['provider:id,company_name,contact_person_name', 'customer:id,first_name,last_name,phone', 'lead:id,name,lead_type']);
-        $existing = $this->calls->existingLinks($call);
+        $existing = $this->calls->existingLinks($call, includeClosed: true);
         $callerCtx = $this->linkGuard->resolveCallerContext($call);
 
         if ($call->provider) {

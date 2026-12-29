@@ -59,7 +59,7 @@
                 <h2>Update a file</h2>
                 <div class="people-ws-form-grid">
                     <div class="field"><label for="user_id">Person</label>
-                        <select id="user_id" name="user_id" required>
+                        <select class="js-select" id="user_id" name="user_id" required>
                             @foreach($staff as $person)
                                 <option value="{{ $person->id }}">{{ $workspace->displayName($person) }}</option>
                             @endforeach
@@ -67,7 +67,7 @@
                     </div>
                     <div class="field"><label for="job_title">Seat</label><input id="job_title" name="job_title" value="{{ old('job_title', 'Employee') }}" required></div>
                     <div class="field"><label for="work_location">Work location</label>
-                        <select id="work_location" name="work_location">
+                        <select class="js-select" id="work_location" name="work_location">
                             <option value="">Not set</option>
                             @foreach(\Modules\AdminModule\Entities\PeopleProfile::WORK_LOCATIONS as $value => $label)
                                 <option value="{{ $value }}" @selected(old('work_location') === $value)>{{ $label }}</option>
@@ -76,7 +76,7 @@
                     </div>
                     <div class="field"><label for="joined_on">Joined</label><input id="joined_on" type="date" name="joined_on" value="{{ old('joined_on') }}"></div>
                     <div class="field"><label for="manager_id">Manager</label>
-                        <select id="manager_id" name="manager_id">
+                        <select class="js-select" id="manager_id" name="manager_id">
                             <option value="">Not set</option>
                             @foreach($staff as $person)
                                 <option value="{{ $person->id }}">{{ $workspace->displayName($person) }}</option>
@@ -142,7 +142,7 @@
                 <h2>Set this year’s allowances</h2>
                 <div class="people-ws-form-grid">
                     <div class="field"><label for="allowance_user">Person</label>
-                        <select id="allowance_user" name="user_id" required>
+                        <select class="js-select" id="allowance_user" name="user_id" required>
                             @foreach($staff as $person)
                                 <option value="{{ $person->id }}">{{ $workspace->displayName($person) }}</option>
                             @endforeach
@@ -222,7 +222,7 @@
                 <h2>Add a draft</h2>
                 <div class="people-ws-form-grid">
                     <div class="field"><label for="payslip_user">Person</label>
-                        <select id="payslip_user" name="user_id" required>
+                        <select class="js-select" id="payslip_user" name="user_id" required>
                             @foreach($staff as $person)
                                 <option value="{{ $person->id }}">{{ $workspace->displayName($person) }}</option>
                             @endforeach

@@ -60,7 +60,7 @@
                                            placeholder="{{ translate('Search_by_payment_order_or_booking_id') }}">
                                 </div>
                                 <div class="col-md-3">
-                                    <select name="result" class="form-select">
+                                    <select name="result" class="form-select js-select">
                                         <option value="successful" @selected($result === 'successful')>{{ translate('Successfully_paid') }}</option>
                                         <option value="">{{ translate('All_results') }}</option>
                                         @foreach (['completed', 'already_completed', 'fulfillment_failed', 'not_found', 'amount_mismatch', 'invalid_signature', 'ignored', 'failed'] as $option)

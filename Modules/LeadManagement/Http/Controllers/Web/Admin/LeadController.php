@@ -26,6 +26,8 @@ use Modules\LeadManagement\Entities\LeadFutureCustomerReasonOption;
 use Modules\LeadManagement\Entities\LeadFutureProviderReason;
 use Modules\LeadManagement\Entities\LeadReasonFollowupOption;
 use Modules\LeadManagement\Entities\LeadCancellationReason;
+use Modules\LeadManagement\Entities\LeadHoldReason;
+use Modules\LeadManagement\Entities\ProviderHoldReason;
 use Modules\LeadManagement\Entities\CustomerLeadArea;
 use Modules\LeadManagement\Entities\CustomerLeadStatus;
 use Modules\LeadManagement\Entities\CustomerLeadTag;
@@ -575,6 +577,11 @@ class LeadController extends Controller
             ->get();
         $futureProviderReasons = LeadFutureProviderReason::with(['options' => $activeFollowupOptions])->where('is_active', true)->orderBy('name')->get();
 
+        $zones = Zone::query()->ofStatus(1)->forAdminList()->orderBy('name')->get();
+        $zoneTreeOptions = Zone::flatTreeOptionsForSelect($zones);
+        $customerLeadAreas = CustomerLeadArea::where('is_active', true)->orderBy('name')->get();
+        $leadCreateSubcategories = Category::withoutGlobalScopes()->ofType('sub')->where('is_active', 1)->get(['id', 'name', 'parent_id']);
+
         return view('leadmanagement::admin.leads.index', compact(
             'leads',
             'tab',
@@ -620,7 +627,10 @@ class LeadController extends Controller
             'outboundEnquiryCount',
             'invalidReasons',
             'futureCustomerReasons',
-            'futureProviderReasons'
+            'futureProviderReasons',
+            'zoneTreeOptions',
+            'customerLeadAreas',
+            'leadCreateSubcategories'
         ));
     }
 
@@ -1149,7 +1159,12 @@ class LeadController extends Controller
             ->get();
         $futureProviderReasons = LeadFutureProviderReason::with(['options' => $activeFollowupOptions])->where('is_active', true)->orderBy('name')->get();
 
-        return view('leadmanagement::admin.leads.create', compact('sources', 'adSources', 'employees', 'currentEmployeeId', 'invalidReasons', 'futureCustomerReasons', 'futureProviderReasons'));
+        $zones = Zone::query()->ofStatus(1)->forAdminList()->orderBy('name')->get();
+        $zoneTreeOptions = Zone::flatTreeOptionsForSelect($zones);
+        $customerLeadAreas = CustomerLeadArea::where('is_active', true)->orderBy('name')->get();
+        $leadCreateSubcategories = Category::withoutGlobalScopes()->ofType('sub')->where('is_active', 1)->get(['id', 'name', 'parent_id']);
+
+        return view('leadmanagement::admin.leads.create', compact('sources', 'adSources', 'employees', 'currentEmployeeId', 'invalidReasons', 'futureCustomerReasons', 'futureProviderReasons', 'zoneTreeOptions', 'customerLeadAreas', 'leadCreateSubcategories'));
     }
 
     /**
@@ -1334,6 +1349,10 @@ class LeadController extends Controller
             'name' => 'nullable|string|max:255',
             'phone_number' => 'required|string|max:32',
             'source_id' => 'nullable|exists:sources,id',
+            'initial_call_recording' => voice_recording_file_rules(),
+            'contact_proof' => 'nullable|file|max:10240',
+            'contact_proof_channel' => 'nullable|string|max:32',
+            'contact_proof_account' => 'nullable|string|max:100',
             'lead_type' => 'required|in:unknown,customer,provider,invalid,future_customer,future_provider',
             'lead_temperature' => 'nullable|required_if:lead_type,customer,provider|in:'.implode(',', Lead::TEMPERATURES),
             'date_time_of_lead_received' => 'nullable|date',
@@ -1353,7 +1372,8 @@ class LeadController extends Controller
         ]);
 
         $customerDetails = [];
-        if ($whatsAppBooking && $validated['lead_type'] === Lead::TYPE_CUSTOMER) {
+        $customerUrgency = null;
+        if ($validated['lead_type'] === Lead::TYPE_CUSTOMER) {
             $customerDetails = $request->validate([
                 'zone_id' => 'nullable|exists:zones,id',
                 'area_id' => 'nullable|string|max:255',
@@ -1364,7 +1384,17 @@ class LeadController extends Controller
                 'service_description' => 'nullable|string|max:1000',
                 'estimated_service_at' => 'nullable|date',
                 'estimated_service_value' => 'nullable|numeric|min:0|max:99999999',
+                'urgency' => 'nullable|in:'.implode(',', array_keys(\Modules\LeadManagement\Support\LeadProgressCatalog::URGENCY)),
             ]);
+            $customerUrgency = $customerDetails['urgency'] ?? null;
+            unset($customerDetails['urgency']);
+            $filled = app(\Modules\LeadManagement\Services\LeadCreateJobFillService::class)->completeWithAi(
+                $customerDetails,
+                $validated['remarks'] ?? null,
+                is_string($customerUrgency) ? $customerUrgency : null
+            );
+            $customerDetails = $filled['details'];
+            $customerUrgency = $filled['urgency'];
             $customerDetails['area_id'] = $this->resolveAreaId($customerDetails['area_id'] ?? null, $customerDetails['zone_id'] ?? null);
             if (isset($customerDetails['estimated_service_value'])) {
                 $customerDetails['estimated_service_value'] = round((float) $customerDetails['estimated_service_value'], 2);
@@ -1444,12 +1474,40 @@ class LeadController extends Controller
             unset($validated['future_provider_reason_id'], $validated['future_provider_reason_option_id'], $validated['future_provider_remarks']);
         }
 
+        if (in_array($validated['lead_type'], [Lead::TYPE_UNKNOWN, Lead::TYPE_CUSTOMER, Lead::TYPE_INVALID, Lead::TYPE_FUTURE_CUSTOMER], true)) {
+            $proofErrors = app(\Modules\LeadManagement\Services\LeadProgressService::class)->createProofErrors(
+                $validated['phone_number'] ?? null,
+                $validated['source_id'] ?? null,
+                $validated['date_time_of_lead_received'] ?? now(),
+                $request->hasFile('initial_call_recording'),
+                $request->hasFile('contact_proof')
+            );
+            if ($proofErrors !== []) {
+                return redirect()->back()->withInput()->withErrors(['phone_number' => $proofErrors[0]]);
+            }
+            $createRemarks = match ($validated['lead_type']) {
+                Lead::TYPE_INVALID => $invalidHistoryData['invalid_remarks'] ?? null,
+                Lead::TYPE_FUTURE_CUSTOMER => $futureCustomerHistoryData['future_customer_remarks'] ?? null,
+                default => null,
+            };
+            if (in_array($validated['lead_type'], [Lead::TYPE_INVALID, Lead::TYPE_FUTURE_CUSTOMER], true)
+                && ($remarkError = \Modules\LeadManagement\Support\LeadProgressCatalog::remarkError($createRemarks, (int) config('leadmanagement.progress.min_remark_chars', 20)))) {
+                return redirect()->back()->withInput()->withErrors([
+                    $validated['lead_type'] === Lead::TYPE_INVALID ? 'invalid_remarks' : 'future_customer_remarks' => $remarkError,
+                ]);
+            }
+        }
+
         $followupService = app(LeadFollowupService::class);
         if ($followupService->leadTypeRequiresMandatoryFollowup($validated['lead_type'])) {
             $validated['next_followup_at'] = $followupService->defaultNextFollowupAt();
+        } elseif ($validated['lead_type'] === Lead::TYPE_FUTURE_CUSTOMER) {
+            $validated['next_followup_at'] = $request->validate(['next_followup_at' => 'required|date|after:now'])['next_followup_at'];
         } else {
             $validated['next_followup_at'] = null;
         }
+
+        unset($validated['initial_call_recording']);
 
         $name = isset($validated['name']) ? trim((string) $validated['name']) : '';
         $validated['name'] = $name !== '' ? $name : null;
@@ -1457,19 +1515,68 @@ class LeadController extends Controller
             $validated['lead_temperature'] = null;
         }
         $validated['created_by'] = Auth::id();
+        if ($request->hasFile('initial_call_recording')) {
+            $recording = $request->file('initial_call_recording');
+            $extension = $recording->getClientOriginalExtension() ?: 'webm';
+            $storedName = file_uploader('lead-initial-calls/', $extension, $recording);
+            if ($storedName === 'def.png') {
+                return redirect()->back()->withInput()->withErrors(['initial_call_recording' => translate('Failed_to_upload_voice_recording')]);
+            }
+            $validated['initial_call_recording_path'] = $storedName;
+            $validated['initial_call_recording_disk'] = getDisk();
+            $validated['initial_call_recording_mime'] = $recording->getMimeType();
+            $validated['initial_call_recording_original_name'] = $recording->getClientOriginalName();
+        }
         $lead = Lead::create($validated);
+        if ($request->hasFile('contact_proof')) {
+            $proof = $request->file('contact_proof');
+            $ext = strtolower($proof->getClientOriginalExtension() ?: 'bin');
+            $name = now()->toDateString().'-'.\Illuminate\Support\Str::uuid().'.'.preg_replace('/[^a-z0-9]/', '', $ext);
+            $disk = getDisk();
+            \Illuminate\Support\Facades\Storage::disk($disk)->put(\App\Support\StoragePathPrefix::apply('lead-proofs/'.$name), file_get_contents($proof->getRealPath()));
+            \Modules\LeadManagement\Entities\LeadContactProof::query()->create([
+                'lead_id' => $lead->id,
+                'channel' => $request->input('contact_proof_channel', 'other'),
+                'account' => trim((string) $request->input('contact_proof_account', $lead->phone_number)),
+                'disk' => $disk,
+                'path' => $name,
+                'mime' => $proof->getMimeType(),
+                'original_name' => mb_substr($proof->getClientOriginalName(), 0, 200),
+                'created_by' => Auth::id(),
+            ]);
+        }
 
+        $autoHuntingStarted = false;
         if ($lead->lead_type === Lead::TYPE_CUSTOMER) {
+            $customerPayload = array_merge([
+                'customer_lead_status_id' => CustomerLeadStatus::defaultPendingStatusId(),
+                'booking_status' => 'pending',
+                'lead_temperature' => $lead->lead_temperature,
+            ], $customerDetails);
             LeadTypeHistory::create([
                 'lead_id' => $lead->id,
                 'type' => Lead::TYPE_CUSTOMER,
-                'data' => array_merge([
-                    'customer_lead_status_id' => CustomerLeadStatus::defaultPendingStatusId(),
-                    'booking_status' => 'pending',
-                    'lead_temperature' => $lead->lead_temperature,
-                ], $customerDetails),
+                'data' => $customerPayload,
                 'created_by' => Auth::id(),
             ]);
+            try {
+                $progressService = app(\Modules\LeadManagement\Services\LeadProgressService::class);
+                $progress = $progressService->ensure($lead);
+                if ($progress && $customerUrgency) {
+                    $progress->urgency = $customerUrgency;
+                    $progress->save();
+                }
+                $autoHuntingStarted = app(LeadHuntingBoardService::class)->autoStartHuntingIfEligible(
+                    $lead->fresh(),
+                    false,
+                    $customerPayload
+                );
+                if ($progress) {
+                    $progressService->autoAdvance($lead->fresh(), $progress->fresh());
+                }
+            } catch (\Throwable $e) {
+                report($e);
+            }
         } elseif ($lead->lead_type === Lead::TYPE_PROVIDER) {
             LeadTypeHistory::create([
                 'lead_id' => $lead->id,
@@ -1557,7 +1664,15 @@ class LeadController extends Controller
             return redirect()->route('admin.lead.show', $lead->id);
         }
 
-        toastr()->success(translate('Lead created successfully'));
+        toastr()->success(translate(
+            $autoHuntingStarted
+                ? 'Customer_lead_updated_and_hunting_started'
+                : 'Lead created successfully'
+        ));
+
+        if ($lead->lead_type === Lead::TYPE_CUSTOMER) {
+            return redirect()->route('admin.lead.show', $lead->id);
+        }
 
         return redirect()->route('admin.lead.index');
     }
@@ -1946,6 +2061,12 @@ class LeadController extends Controller
                 'invalid_remarks' => 'nullable|string|max:1000',
                 'area_id' => 'nullable|string|max:255',
             ]);
+            $closeErrors = app(\Modules\LeadManagement\Services\LeadProgressService::class)->closeErrors($lead, 'invalid', null, null, $data['invalid_remarks'] ?? null);
+            if ($closeErrors !== []) {
+                toastr()->error(implode(' ', $closeErrors));
+
+                return $this->redirectToLeadShow($request, $lead->id);
+            }
             $data = $this->applyFollowupOption(
                 $data,
                 'invalid_reason',
@@ -1970,7 +2091,18 @@ class LeadController extends Controller
                 'future_customer_reason_id' => 'required|exists:lead_future_customer_reasons,id',
                 'future_customer_reason_option_id' => 'nullable|string|max:255',
                 'future_customer_remarks' => 'nullable|string|max:1000',
+                'next_followup_at' => 'nullable|date|after:now',
             ]);
+            if (! empty($data['next_followup_at'])) {
+                $lead->next_followup_at = $data['next_followup_at'];
+            }
+            $closeErrors = app(\Modules\LeadManagement\Services\LeadProgressService::class)->closeErrors($lead, 'future_customer', null, null, $data['future_customer_remarks'] ?? null);
+            if ($closeErrors !== []) {
+                toastr()->error(implode(' ', $closeErrors));
+
+                return $this->redirectToLeadShow($request, $lead->id);
+            }
+            unset($data['next_followup_at']);
             $optionId = $this->resolveFutureCustomerOptionId(
                 (int) $data['future_customer_reason_id'],
                 $data['future_customer_reason_option_id'] ?? null
@@ -2052,7 +2184,20 @@ class LeadController extends Controller
                 'cancellation_reason_id' => 'nullable|exists:lead_cancellation_reasons,id',
                 'cancellation_remarks' => 'nullable|string|max:1000',
                 'area_id' => 'nullable|string|max:255',
+                'urgency' => 'nullable|in:'.implode(',', array_keys(\Modules\LeadManagement\Support\LeadProgressCatalog::URGENCY)),
             ]);
+
+            $jobFill = app(\Modules\LeadManagement\Services\LeadCreateJobFillService::class);
+            $jobFill->applyStoryToRemarks($lead);
+            $lead->refresh();
+            $filled = $jobFill->prefillCustomerDetails(
+                $lead,
+                $data,
+                is_string($data['urgency'] ?? null) ? $data['urgency'] : null
+            );
+            $data = array_merge($data, $filled['details']);
+            $customerUrgency = $filled['urgency'];
+            unset($data['urgency']);
 
             $data['area_id'] = $this->resolveAreaId($data['area_id'] ?? null, $data['zone_id'] ?? null);
             $data['estimated_service_value'] = isset($data['estimated_service_value']) && is_numeric($data['estimated_service_value'])
@@ -2083,6 +2228,11 @@ class LeadController extends Controller
                 $resolvedCustomerStatus = !empty($data['customer_lead_status_id'])
                     ? CustomerLeadStatus::find($data['customer_lead_status_id'])
                     : null;
+                if (CustomerLeadStatus::isBookedBaseType($resolvedCustomerStatus?->base_type)) {
+                    toastr()->error('Create a booking for this lead to mark it booked.');
+
+                    return $this->redirectToLeadShow($request, $lead->id);
+                }
                 $data = $this->mergeCancellationIntoTypeData(
                     $request,
                     $data,
@@ -2096,6 +2246,21 @@ class LeadController extends Controller
                 if ($data === null) {
                     toastr()->error(translate('Customer_cancellation_reasons') . ' ' . translate('is_required'));
                     return $this->redirectToLeadShow($request, $lead->id);
+                }
+                if ($resolvedCustomerStatus?->base_type === 'cancel') {
+                    app(\Modules\LeadManagement\Services\LeadProgressService::class)->applyCancelCapture($lead, $request->all());
+                    $closeErrors = app(\Modules\LeadManagement\Services\LeadProgressService::class)->closeErrors(
+                        $lead,
+                        'cancel',
+                        (int) $data['cancellation_reason_id'],
+                        ! empty($data['cancellation_reason_option_id']) ? (int) $data['cancellation_reason_option_id'] : null,
+                        $data['cancellation_remarks'] ?? null
+                    );
+                    if ($closeErrors !== []) {
+                        toastr()->error(implode(' ', $closeErrors));
+
+                        return $this->redirectToLeadShow($request, $lead->id);
+                    }
                 }
             }
 
@@ -2140,6 +2305,7 @@ class LeadController extends Controller
                 $freshLead = $lead->fresh();
                 app(LeadFollowupService::class)->clearPendingFollowupIfClosed($freshLead);
                 app(LeadWhatsAppAssignmentSyncService::class)->onLeadSaved($freshLead);
+                $this->saveCustomerUrgency($freshLead, $customerUrgency ?? null, $request->filled('urgency'));
 
                 $autoHuntingStarted = false;
                 try {
@@ -2245,7 +2411,7 @@ class LeadController extends Controller
             if ($isUpdateProvider) {
                 $data['provider_lead_status_id'] = $existingProviderData['provider_lead_status_id']
                     ?? ProviderLeadStatus::defaultPendingStatusId();
-                unset($data['provider_cancellation_reason_id'], $data['provider_cancellation_remarks'], $data['provider_cancellation_reason_option_id']);
+                unset($data['provider_cancellation_reason_id'], $data['provider_cancellation_remarks'], $data['provider_cancellation_reason_option_id'], $data['provider_cancellation_service']);
             } else {
                 if (empty($data['provider_lead_status_id'])) {
                     $data['provider_lead_status_id'] = $existingProviderData['provider_lead_status_id']
@@ -2283,7 +2449,7 @@ class LeadController extends Controller
                     ? ProviderLeadStatus::find($data['provider_lead_status_id'])
                     : null;
                 if (($newProviderStatus?->base_type ?? null) !== 'cancel') {
-                    unset($payload['provider_cancellation_reason_id'], $payload['provider_cancellation_remarks'], $payload['provider_cancellation_reason_option_id']);
+                    unset($payload['provider_cancellation_reason_id'], $payload['provider_cancellation_remarks'], $payload['provider_cancellation_reason_option_id'], $payload['provider_cancellation_service']);
                 }
 
                 $changeLogService->record(
@@ -2320,7 +2486,7 @@ class LeadController extends Controller
                 ? ProviderLeadStatus::find($data['provider_lead_status_id'])
                 : null;
             if (($newProviderStatus?->base_type ?? null) !== 'cancel') {
-                unset($providerPayload['provider_cancellation_reason_id'], $providerPayload['provider_cancellation_remarks'], $providerPayload['provider_cancellation_reason_option_id']);
+                unset($providerPayload['provider_cancellation_reason_id'], $providerPayload['provider_cancellation_remarks'], $providerPayload['provider_cancellation_reason_option_id'], $providerPayload['provider_cancellation_service']);
             }
             $typeHistoryChanges = $changeLogService->buildTypeHistoryDiff(
                 Lead::TYPE_PROVIDER,
@@ -2364,6 +2530,7 @@ class LeadController extends Controller
 
         $autoHuntingStarted = false;
         if ($leadType === Lead::TYPE_CUSTOMER) {
+            $this->saveCustomerUrgency($lead->fresh(), $customerUrgency ?? null, $request->filled('urgency'));
             try {
                 $freshLead = $lead->fresh();
                 $huntingBoard = app(\Modules\LeadManagement\Services\LeadHuntingBoardService::class);
@@ -2421,6 +2588,9 @@ class LeadController extends Controller
         $changeLogService->record($lead->id, $changes);
 
         app(LeadWhatsAppAssignmentSyncService::class)->onLeadSaved($lead->fresh());
+        if (\Modules\LeadManagement\Services\LeadProgressService::ready()) {
+            app(\Modules\LeadManagement\Services\LeadProgressService::class)->syncLifecycle($lead->fresh());
+        }
 
         toastr()->success(translate(
             $autoHuntingStarted
@@ -2431,16 +2601,6 @@ class LeadController extends Controller
         $url = route('admin.lead.show', $lead->id);
         if ($request->boolean('in_modal')) {
             $url .= '?in_modal=1';
-        }
-
-        if ($oldType === Lead::TYPE_UNKNOWN) {
-            $postGate = app(\Modules\AdminModule\Services\WorkflowGate::class)
-                ->checkPostPanelUpdate($lead->fresh());
-            if (! $postGate['allowed']) {
-                return redirect($url)
-                    ->with('workflow_post_action', $postGate)
-                    ->with('workflow_post_action_action', \Modules\AdminModule\Support\WorkflowStepDefinitions::ACTION_LEAD_PANEL_UPDATED);
-            }
         }
 
         return redirect($url);
@@ -2480,6 +2640,14 @@ class LeadController extends Controller
 
         if (! $lead->isNonResponsive()) {
             $remarks = trim((string) ($data['non_responsive_remarks'] ?? ''));
+            if ($lead->lead_type === Lead::TYPE_CUSTOMER) {
+                $closeErrors = app(\Modules\LeadManagement\Services\LeadProgressService::class)->closeErrors($lead, 'non_responsive', null, null, $remarks);
+                if ($closeErrors !== []) {
+                    toastr()->error(implode(' ', $closeErrors));
+
+                    return $this->redirectToLeadShow($request, $lead->id);
+                }
+            }
             $lead->non_responsive_at = now();
             $lead->non_responsive_by = Auth::id() ? (string) Auth::id() : null;
             $lead->non_responsive_remarks = $remarks !== '' ? $remarks : null;
@@ -2504,6 +2672,9 @@ class LeadController extends Controller
             ]);
 
             app(LeadWhatsAppAssignmentSyncService::class)->onLeadSaved($lead->fresh());
+            if (\Modules\LeadManagement\Services\LeadProgressService::ready()) {
+                app(\Modules\LeadManagement\Services\LeadProgressService::class)->syncLifecycle($lead->fresh());
+            }
         }
 
         toastr()->success(translate('Lead_marked_non_responsive'));
@@ -2607,7 +2778,37 @@ class LeadController extends Controller
             ->orderBy('name')
             ->get();
         $futureProviderReasons = LeadFutureProviderReason::with(['options' => $activeFollowupOptions])->where('is_active', true)->orderBy('name')->get();
-        $cancellationReasons = LeadCancellationReason::with(['options' => $activeFollowupOptions])->where('is_active', true)->orderBy('name')->get();
+        $catalog = \Modules\LeadManagement\Support\LeadProgressCatalog::class;
+        $reasonRank = array_flip(array_keys($catalog::REASONS));
+        $cancellationReasons = LeadCancellationReason::with(['options' => $activeFollowupOptions])->where('is_active', true)->get()
+            ->sortBy(fn ($reason) => $reasonRank[$reason->code] ?? 100)
+            ->map(function ($reason) use ($catalog) {
+                $optionRank = array_flip($catalog::REASONS[$reason->code]['options'] ?? []);
+                $reason->setRelation('options', $reason->options->sortBy(fn ($option) => $optionRank[$option->name] ?? 100)->values());
+
+                return $reason;
+            })
+            ->values();
+        $holdReasonRank = array_flip(array_keys($catalog::HOLD_REASONS));
+        $holdReasons = LeadHoldReason::with(['options' => $activeFollowupOptions])->where('is_active', true)->get()
+            ->sortBy(fn ($reason) => $holdReasonRank[$reason->code] ?? 100)
+            ->map(function ($reason) use ($catalog) {
+                $optionRank = array_flip($catalog::HOLD_REASONS[$reason->code]['options'] ?? []);
+                $reason->setRelation('options', $reason->options->sortBy(fn ($option) => $optionRank[$option->name] ?? 100)->values());
+
+                return $reason;
+            })
+            ->values();
+        $providerHoldReasonRank = array_flip(array_keys($catalog::PROVIDER_HOLD_REASONS));
+        $providerHoldReasons = ProviderHoldReason::with(['options' => $activeFollowupOptions])->where('is_active', true)->get()
+            ->sortBy(fn ($reason) => $providerHoldReasonRank[$reason->code] ?? 100)
+            ->map(function ($reason) use ($catalog) {
+                $optionRank = array_flip($catalog::PROVIDER_HOLD_REASONS[$reason->code]['options'] ?? []);
+                $reason->setRelation('options', $reason->options->sortBy(fn ($option) => $optionRank[$option->name] ?? 100)->values());
+
+                return $reason;
+            })
+            ->values();
         $customerLeadStatuses = CustomerLeadStatus::where('is_active', true)->orderBy('name')->get();
         $customerLeadAreas = CustomerLeadArea::where('is_active', true)->orderBy('name')->get();
         $customerLeadTags = CustomerLeadTag::where('is_active', true)->orderBy('name')->get();
@@ -2628,6 +2829,7 @@ class LeadController extends Controller
         }
 
         $whatsappChatUrl = null;
+        $whatsappWindowClosed = false;
         if (request()->user()?->can('whatsapp_chat_view')) {
             $threadPhone = $this->resolveWhatsAppThreadPhoneForLead($lead);
             if ($threadPhone) {
@@ -2636,6 +2838,17 @@ class LeadController extends Controller
                     'tab' => 'chats',
                     'phone' => $threadPhone,
                 ]);
+                try {
+                    $lastIn = WhatsAppMessage::query()->withoutGlobalScope('social_inbox_channel')
+                        ->where('phone', $threadPhone)
+                        ->where('channel', 'whatsapp')
+                        ->whereRaw("UPPER(COALESCE(direction, '')) = 'IN'")
+                        ->orderByDesc('created_at')
+                        ->value('created_at');
+                    $whatsappWindowClosed = ! $lastIn || \Carbon\Carbon::parse($lastIn)->lte(now()->subHours(24));
+                } catch (\Throwable) {
+                    $whatsappWindowClosed = true;
+                }
             }
         }
 
@@ -2650,6 +2863,23 @@ class LeadController extends Controller
 
         // Prefill mark-as forms after revert-to-unknown from the latest saved type details.
         $customerTypeEditData = $this->latestTypeHistoryData($lead->id, Lead::TYPE_CUSTOMER);
+        $customerSuggestedUrgency = null;
+        $customerJobStory = '';
+        try {
+            $existingUrgency = null;
+            if (class_exists(\Modules\LeadManagement\Entities\LeadProgress::class)) {
+                $existingUrgency = \Modules\LeadManagement\Entities\LeadProgress::query()
+                    ->where('lead_id', $lead->id)
+                    ->value('urgency');
+            }
+            $prefilled = app(\Modules\LeadManagement\Services\LeadCreateJobFillService::class)
+                ->prefillCustomerDetails($lead, $customerTypeEditData, is_string($existingUrgency) ? $existingUrgency : null);
+            $customerTypeEditData = $prefilled['details'];
+            $customerSuggestedUrgency = $prefilled['urgency'];
+            $customerJobStory = $prefilled['story'];
+        } catch (\Throwable $e) {
+            report($e);
+        }
         $providerTypeEditData = $this->latestTypeHistoryData($lead->id, Lead::TYPE_PROVIDER);
         $invalidTypeEditData = $this->latestTypeHistoryData($lead->id, Lead::TYPE_INVALID);
         $futureCustomerTypeEditData = $this->latestTypeHistoryData($lead->id, Lead::TYPE_FUTURE_CUSTOMER);
@@ -2776,6 +3006,34 @@ class LeadController extends Controller
         $currentCustomerStatus = $customerLeadStatuses->firstWhere('id', $currentCustomerStatusId);
         $isPendingCustomerStatus = ! $currentCustomerStatus || ($currentCustomerStatus->base_type ?? 'pending') === 'pending';
 
+        $leadProgress = null;
+        if (! $lead->trashed() && \Modules\LeadManagement\Services\LeadProgressService::ready()) {
+            try {
+                $leadProgress = app(\Modules\LeadManagement\Services\LeadProgressService::class)->panel($lead);
+            } catch (\Throwable $e) {
+                report($e);
+            }
+        }
+
+        $recordAiReview = null;
+        try {
+            $recordAiReview = app(\Modules\LeadManagement\Services\RecordAiReviewService::class)->find('lead', $lead->id);
+        } catch (\Throwable $e) {
+            report($e);
+        }
+
+        $leadBookedRequirements = null;
+        $leadBookingQuestions = null;
+        if ($lead->lead_type === Lead::TYPE_CUSTOMER) {
+            try {
+                $progressService = app(\Modules\LeadManagement\Services\LeadProgressService::class);
+                $leadBookingQuestions = $progressService->bookingQuestions($lead);
+                $leadBookedRequirements = $leadBookingQuestions;
+            } catch (\Throwable $e) {
+                report($e);
+            }
+        }
+
         $workflowContext = app(\Modules\AdminModule\Services\WorkflowNextStepService::class)->forLead($lead, [
             'typeHistory' => $typeHistory,
             'leadBooking' => $leadBooking,
@@ -2826,11 +3084,14 @@ class LeadController extends Controller
             'lead',
             'handledByName',
             'whatsappChatUrl',
+            'whatsappWindowClosed',
             'addedByName',
             'invalidReasons',
             'futureCustomerReasons',
             'futureProviderReasons',
             'cancellationReasons',
+            'holdReasons',
+            'providerHoldReasons',
             'customerLeadStatuses',
             'customerLeadAreas',
             'customerLeadTags',
@@ -2842,6 +3103,8 @@ class LeadController extends Controller
             'typeHistory',
             'typeHistoryDisplay',
             'customerTypeEditData',
+            'customerSuggestedUrgency',
+            'customerJobStory',
             'providerTypeEditData',
             'invalidTypeEditData',
             'futureCustomerTypeEditData',
@@ -2875,6 +3138,10 @@ class LeadController extends Controller
             'temporaryProvider',
             'temporaryProviderAssignedAt',
             'workflowContext',
+            'leadProgress',
+            'recordAiReview',
+            'leadBookedRequirements',
+            'leadBookingQuestions',
             'isPendingCustomerStatus',
             'linkedPhoneInfo',
         ));
@@ -2959,6 +3226,11 @@ class LeadController extends Controller
             'provider_cancellation_reason_id' => 'nullable|exists:provider_cancellation_reasons,id',
             'provider_cancellation_reason_option_id' => 'nullable|integer',
             'provider_cancellation_remarks' => 'nullable|string|max:1000',
+            'provider_hold_reason_id' => 'nullable|exists:provider_hold_reasons,id',
+            'provider_hold_reason_option_id' => 'nullable|integer',
+            'provider_hold_remarks' => 'nullable|string|max:1000',
+            'hold_followup_at' => 'nullable|date',
+            'hold_answers' => 'nullable',
         ]);
         $statusId = $validated['provider_lead_status_id'] ?? null;
 
@@ -2974,7 +3246,33 @@ class LeadController extends Controller
         if ($baseType === 'cancel') {
             $request->validate([
                 'provider_cancellation_reason_id' => 'required|exists:provider_cancellation_reasons,id',
+                'provider_cancellation_service' => 'nullable|string|max:255',
             ]);
+            $cancelReason = ProviderCancellationReason::query()->find($request->input('provider_cancellation_reason_id'));
+            if ($cancelReason && strcasecmp(trim((string) $cancelReason->name), 'Service not provided by us') === 0
+                && trim((string) $request->input('provider_cancellation_service')) === '') {
+                return response()->json(['message' => 'Enter which service they provide.'], 422);
+            }
+        }
+
+        $holdService = app(\Modules\LeadManagement\Services\LeadHoldService::class);
+        $isHold = ProviderLeadStatus::isHoldName($statusModel?->name);
+        if ($isHold) {
+            $request->validate([
+                'provider_hold_reason_id' => 'required|exists:provider_hold_reasons,id',
+            ]);
+            $dataForOption = ['provider_hold_reason_id' => $request->input('provider_hold_reason_id')];
+            $this->applyFollowupOption(
+                $dataForOption,
+                'provider_hold_reason',
+                'provider_hold_reason_id',
+                'provider_hold_reason_option_id',
+                $request->input('provider_hold_reason_option_id')
+            );
+            $holdErrors = $holdService->providerErrors($request->all());
+            if ($holdErrors !== []) {
+                return response()->json(['message' => implode(' ', $holdErrors), 'hold_errors' => $holdErrors], 422);
+            }
         }
 
         $data = $history && is_array($history->data) ? $history->data : [];
@@ -2983,6 +3281,12 @@ class LeadController extends Controller
         if ($baseType === 'cancel') {
             $data['provider_cancellation_reason_id'] = $request->input('provider_cancellation_reason_id');
             $data['provider_cancellation_remarks'] = $request->input('provider_cancellation_remarks');
+            $serviceText = trim((string) $request->input('provider_cancellation_service'));
+            if ($serviceText !== '') {
+                $data['provider_cancellation_service'] = mb_substr($serviceText, 0, 255);
+            } else {
+                unset($data['provider_cancellation_service']);
+            }
             $data = $this->applyFollowupOption(
                 $data,
                 'provider_cancellation_reason',
@@ -2991,7 +3295,21 @@ class LeadController extends Controller
                 $request->input('provider_cancellation_reason_option_id')
             );
         } else {
-            unset($data['provider_cancellation_reason_id'], $data['provider_cancellation_reason_option_id'], $data['provider_cancellation_remarks']);
+            unset($data['provider_cancellation_reason_id'], $data['provider_cancellation_reason_option_id'], $data['provider_cancellation_remarks'], $data['provider_cancellation_service']);
+        }
+
+        if ($isHold) {
+            $data = $holdService->clearProviderHold($data);
+            $data = $holdService->applyProviderHold($lead, $data, $request->all());
+            $data = $this->applyFollowupOption(
+                $data,
+                'provider_hold_reason',
+                'provider_hold_reason_id',
+                'provider_hold_reason_option_id',
+                $request->input('provider_hold_reason_option_id')
+            );
+        } else {
+            $data = $holdService->clearProviderHold($data);
         }
 
         $changeLogService->record(
@@ -3016,7 +3334,7 @@ class LeadController extends Controller
             $lead->non_responsive_at = null;
             $lead->non_responsive_by = null;
             $lead->non_responsive_remarks = null;
-            if (! in_array($baseType, ['completed', 'cancel'], true)) {
+            if (! $isHold && ! in_array($baseType, ['completed', 'cancel'], true)) {
                 $lead->next_followup_at = app(LeadFollowupService::class)->defaultNextFollowupAt();
             }
             $lead->save();
@@ -3089,6 +3407,11 @@ class LeadController extends Controller
             'cancellation_reason_id' => 'nullable|exists:lead_cancellation_reasons,id',
             'cancellation_reason_option_id' => 'nullable|integer',
             'cancellation_remarks' => 'nullable|string|max:1000',
+            'hold_reason_id' => 'nullable|exists:lead_hold_reasons,id',
+            'hold_reason_option_id' => 'nullable|integer',
+            'hold_remarks' => 'nullable|string|max:1000',
+            'hold_followup_at' => 'nullable|date',
+            'hold_answers' => 'nullable',
         ]);
         $statusId = $validated['customer_lead_status_id'] ?? null;
 
@@ -3101,15 +3424,10 @@ class LeadController extends Controller
         $statusModel = $statusId ? CustomerLeadStatus::find($statusId) : null;
         $baseType = $statusModel?->base_type ?? 'pending';
 
-        if (in_array($baseType, ['booked', 'completed'], true) && ! $request->boolean('workflow_confirmed')) {
-            $gate = app(\Modules\AdminModule\Services\WorkflowGate::class)
-                ->checkLeadAction($lead, \Modules\AdminModule\Support\WorkflowStepDefinitions::ACTION_LEAD_STATUS_BOOKED);
-            if (! $gate['allowed']) {
-                return response()->json([
-                    'message' => $gate['message'],
-                    'workflow_gate' => $gate,
-                ], 422);
-            }
+        if (CustomerLeadStatus::isBookedBaseType($baseType)) {
+            return response()->json([
+                'message' => 'Create a booking for this lead to mark it booked.',
+            ], 422);
         }
 
         if ($baseType === 'cancel') {
@@ -3118,16 +3436,29 @@ class LeadController extends Controller
             ]);
         }
 
+        $holdService = app(\Modules\LeadManagement\Services\LeadHoldService::class);
+        $isHold = CustomerLeadStatus::isHoldName($statusModel?->name);
+        if ($isHold) {
+            $request->validate([
+                'hold_reason_id' => 'required|exists:lead_hold_reasons,id',
+            ]);
+            $dataForOption = ['hold_reason_id' => $request->input('hold_reason_id')];
+            $this->applyFollowupOption(
+                $dataForOption,
+                'hold_reason',
+                'hold_reason_id',
+                'hold_reason_option_id',
+                $request->input('hold_reason_option_id')
+            );
+            $holdErrors = $holdService->customerErrors($lead, $request->all());
+            if ($holdErrors !== []) {
+                return response()->json(['message' => implode(' ', $holdErrors), 'hold_errors' => $holdErrors], 422);
+            }
+        }
+
         $data = $history && is_array($history->data) ? $history->data : [];
         $oldData = $data;
         $data['customer_lead_status_id'] = $statusId;
-        if (in_array($baseType, ['booked', 'completed'], true) && empty($data['booking_id'])) {
-            $linkedBooking = app(\Modules\AdminModule\Services\WorkflowNextStepService::class)
-                ->resolveLeadBooking($lead, $data);
-            if (! empty($linkedBooking['id'])) {
-                $data['booking_id'] = $linkedBooking['id'];
-            }
-        }
         if ($baseType === 'cancel') {
             $data['cancellation_reason_id'] = $request->input('cancellation_reason_id');
             $data['cancellation_remarks'] = $request->input('cancellation_remarks');
@@ -3138,8 +3469,50 @@ class LeadController extends Controller
                 'cancellation_reason_option_id',
                 $request->input('cancellation_reason_option_id')
             );
+            $progressService = app(\Modules\LeadManagement\Services\LeadProgressService::class);
+            $request->validate([
+                'progress_quoted_price' => 'nullable|numeric|min:0|max:99999999',
+                'progress_customer_budget' => 'nullable|numeric|min:0|max:99999999',
+                'progress_budget_unknown' => 'nullable|boolean',
+                'progress_discussion_mode' => 'nullable|string|max:32',
+                'progress_quoted_by' => 'nullable|string|max:32',
+                'progress_second_provider_checked' => 'nullable|boolean',
+                'progress_fee_type' => 'nullable|string|max:24',
+                'progress_fee_amount' => 'nullable|numeric|min:0|max:99999999',
+                'progress_competitor_name' => 'nullable|string|max:120',
+                'progress_cancel_detail' => 'nullable|string|max:255',
+                'progress_customer_needed_at' => 'nullable|date',
+                'progress_slot_offered_at' => 'nullable|date',
+                'progress_cancel_answers' => 'nullable',
+                'progress_provider_attempts' => 'nullable',
+            ]);
+            $progressService->applyCancelCapture($lead, $request->all());
+            $closeErrors = $progressService->closeErrors(
+                $lead,
+                'cancel',
+                (int) $data['cancellation_reason_id'],
+                ! empty($data['cancellation_reason_option_id']) ? (int) $data['cancellation_reason_option_id'] : null,
+                $data['cancellation_remarks'] ?? null
+            );
+            if ($closeErrors !== []) {
+                return response()->json(['message' => implode(' ', $closeErrors), 'close_errors' => $closeErrors], 422);
+            }
         } else {
             unset($data['cancellation_reason_id'], $data['cancellation_reason_option_id'], $data['cancellation_remarks']);
+        }
+
+        if ($isHold) {
+            $data = $holdService->clearCustomerHold($data);
+            $data = $holdService->applyCustomerHold($lead, $data, $request->all());
+            $data = $this->applyFollowupOption(
+                $data,
+                'hold_reason',
+                'hold_reason_id',
+                'hold_reason_option_id',
+                $request->input('hold_reason_option_id')
+            );
+        } else {
+            $data = $holdService->clearCustomerHold($data);
         }
 
         $changeLogService->record(
@@ -3164,7 +3537,7 @@ class LeadController extends Controller
             $lead->non_responsive_at = null;
             $lead->non_responsive_by = null;
             $lead->non_responsive_remarks = null;
-            if (! in_array($baseType, ['completed', 'cancel', 'booked'], true)) {
+            if (! $isHold && ! in_array($baseType, ['completed', 'cancel', 'booked'], true)) {
                 $lead->next_followup_at = app(LeadFollowupService::class)->defaultNextFollowupAt();
             }
             $lead->save();
@@ -3181,13 +3554,7 @@ class LeadController extends Controller
         app(LeadWhatsAppAssignmentSyncService::class)->onLeadSaved($lead->fresh());
 
         try {
-            if (in_array($baseType, ['booked', 'completed'], true)) {
-                app(LeadHuntingBoardService::class)->unpublishIfPublished(
-                    $lead->fresh(),
-                    LeadHuntingBoardService::UNPUBLISH_FOUND_PROVIDER,
-                    'Automatically unpublished when the lead was booked.'
-                );
-            } elseif ($baseType === 'cancel') {
+            if ($baseType === 'cancel') {
                 app(LeadHuntingBoardService::class)->unpublishIfPublished(
                     $lead->fresh(),
                     LeadHuntingBoardService::UNPUBLISH_CANCELLED,
@@ -3198,7 +3565,85 @@ class LeadController extends Controller
             report($e);
         }
 
+        if (\Modules\LeadManagement\Services\LeadProgressService::ready()) {
+            app(\Modules\LeadManagement\Services\LeadProgressService::class)->syncLifecycle($lead->fresh());
+        }
+
         return response()->json(['success' => true, 'status_name' => $statusName, 'status_color' => $statusColor]);
+    }
+
+    public function saveBookingQuestions(Request $request, int $id): JsonResponse
+    {
+        $lead = Lead::findOrFail($id);
+        if ($lead->lead_type !== Lead::TYPE_CUSTOMER) {
+            return response()->json(['message' => translate('Lead_is_not_a_customer')], 422);
+        }
+
+        $request->merge([
+            'zone_id' => $request->input('zone_id') ?: null,
+            'service_category' => $request->input('service_category') ?: null,
+            'service_subcategory' => $request->input('service_subcategory') ?: null,
+            'area_id' => $request->input('area_id') ?: null,
+            'estimated_service_at' => $request->input('estimated_service_at') ?: null,
+            'service_description' => $request->input('service_description') ?: null,
+            'progress_urgency' => $request->input('progress_urgency') ?: null,
+            'progress_discussion_mode' => $request->input('progress_discussion_mode') ?: null,
+        ]);
+        $request->validate([
+            'zone_id' => 'nullable|exists:zones,id',
+            'service_category' => 'nullable|exists:categories,id',
+            'service_subcategory' => 'nullable|exists:categories,id',
+            'area_id' => 'nullable|string|max:255',
+            'estimated_service_at' => 'nullable|string|max:255',
+            'service_description' => 'nullable|string|max:1000',
+            'progress_urgency' => 'nullable|in:'.implode(',', array_keys(\Modules\LeadManagement\Support\LeadProgressCatalog::URGENCY)),
+            'progress_discussion_mode' => 'nullable|in:'.implode(',', array_keys(\Modules\LeadManagement\Support\LeadProgressCatalog::DISCUSSION_MODES)),
+            'progress_quoted_price' => 'nullable|numeric|min:0|max:99999999',
+            'progress_customer_budget' => 'nullable|numeric|min:0|max:99999999',
+            'progress_budget_unknown' => 'nullable|boolean',
+            'progress_price_agreed' => 'nullable|boolean',
+            'progress_price_quoted' => 'nullable|boolean',
+            'progress_no_quote' => 'nullable|boolean',
+            'allow_incomplete' => 'nullable|boolean',
+            'context' => 'nullable|string|max:32',
+            'in_modal' => 'nullable|boolean',
+        ]);
+
+        $progressService = app(\Modules\LeadManagement\Services\LeadProgressService::class);
+        $changeLogService = app(LeadChangeLogService::class);
+        $oldData = $this->latestTypeHistoryData($lead->id, Lead::TYPE_CUSTOMER);
+        $progressService->applyBookedDetails($lead, $request->all());
+        $newData = $this->latestTypeHistoryData($lead->id, Lead::TYPE_CUSTOMER);
+        if ($oldData !== $newData) {
+            $changeLogService->record(
+                $lead->id,
+                $changeLogService->buildTypeHistoryDiff(Lead::TYPE_CUSTOMER, $oldData, $newData)
+            );
+        }
+
+        $lead = $lead->fresh() ?? $lead;
+        $questions = $progressService->bookingQuestions($lead);
+        if (! $questions['ready'] && ! $request->boolean('allow_incomplete')) {
+            return response()->json([
+                'message' => 'Fill the missing booking details.',
+                'booking_questions_missing' => true,
+                'booking_questions' => $questions,
+            ], 422);
+        }
+
+        $context = (string) $request->input('context', $request->boolean('in_modal') ? 'lead_modal' : 'lead');
+        $createUrl = route('admin.booking.create-from-lead', [
+            'lead' => $lead->id,
+            'context' => $context === 'lead_modal' ? 'lead_modal' : 'lead',
+            'workflow_confirmed' => 1,
+            'questions_complete' => 1,
+        ]);
+
+        return response()->json([
+            'success' => true,
+            'booking_questions' => $questions,
+            'create_url' => $createUrl,
+        ]);
     }
 
     public function updateCustomerTags(Request $request, int $id): JsonResponse
@@ -3245,6 +3690,26 @@ class LeadController extends Controller
             'success' => true,
             'tag' => ['id' => $tag->id, 'name' => $tag->name, 'color' => $tag->color ?? '#0d6efd'],
         ]);
+    }
+
+    protected function saveCustomerUrgency(Lead $lead, ?string $urgency, bool $overwrite = false): void
+    {
+        $urgency = trim((string) $urgency);
+
+        try {
+            $progressService = app(\Modules\LeadManagement\Services\LeadProgressService::class);
+            $progress = $progressService->ensure($lead);
+            if (! $progress) {
+                return;
+            }
+            if ($urgency !== '' && isset(\Modules\LeadManagement\Support\LeadProgressCatalog::URGENCY[$urgency]) && ($overwrite || empty($progress->urgency))) {
+                $progress->urgency = $urgency;
+                $progress->save();
+            }
+            $progressService->autoAdvance($lead->fresh() ?? $lead, $progress->fresh() ?? $progress);
+        } catch (\Throwable $e) {
+            report($e);
+        }
     }
 
     /**
@@ -3357,6 +3822,51 @@ class LeadController extends Controller
     }
 
     /**
+     * @param  array<int, array{label: string, value: string}>  $rows
+     * @param  array<string, mixed>  $answers
+     */
+    protected function appendHoldAnswerRows(array &$rows, array $answers): void
+    {
+        $labels = [
+            'said' => 'What they said',
+            'waiting_on' => 'Waiting on',
+            'who_deciding' => 'Who is deciding',
+            'quoted_price' => 'Quote (₹)',
+            'customer_budget' => 'Customer budget (₹)',
+            'budget_unknown' => 'Budget not shared',
+            'provider_name' => 'Provider',
+            'provider_said' => 'What the provider said',
+            'provider_reply_at' => 'Provider will respond',
+            'blocker' => 'Blocking the job',
+            'ready_at' => 'Job ready at',
+            'payment_type' => 'Payment',
+            'payment_amount' => 'Payment amount (₹)',
+            'pay_at' => 'Customer will pay at',
+            'away_until' => 'Customer back at',
+            'busy_until' => 'Provider free at',
+            'docs_needed' => 'Documents or checks',
+            'callback_at' => 'Call time',
+            'last_spoke_at' => 'Last spoke at',
+        ];
+        foreach ($labels as $key => $label) {
+            $value = trim((string) ($answers[$key] ?? ''));
+            if ($value === '') {
+                continue;
+            }
+            if ($key === 'budget_unknown') {
+                $value = $value === '1' ? 'Yes' : $value;
+            }
+            if ($key === 'payment_type') {
+                $value = \Modules\LeadManagement\Support\LeadProgressCatalog::HOLD_PAYMENT_TYPES[$value] ?? $value;
+            }
+            if (str_ends_with($key, '_at') || $key === 'away_until' || $key === 'busy_until') {
+                $value = $this->formatEstimatedServiceAtForDisplay($value);
+            }
+            $rows[] = ['label' => $label, 'value' => $value];
+        }
+    }
+
+    /**
      * Web bookings may store a free-text preference (e.g. "Flexible — any evening")
      * instead of a parseable datetime.
      */
@@ -3457,10 +3967,29 @@ class LeadController extends Controller
                 'value' => is_numeric($estValue) ? with_currency_symbol((float) $estValue) : '—',
             ];
             $rows[] = ['label' => translate('Customer_Lead_Status'), 'value' => $customerStatus?->name ?? '—'];
+            if (!empty($data['hold_reason_id'])) {
+                $holdReason = LeadHoldReason::with('options')->find($data['hold_reason_id']);
+                $rows[] = ['label' => 'Why put on hold', 'value' => $holdReason?->name ?? '—'];
+                $this->appendReasonFollowupRow($rows, $holdReason, $data['hold_reason_option_id'] ?? null);
+                $this->appendHoldAnswerRows($rows, is_array($data['hold_answers'] ?? null) ? $data['hold_answers'] : []);
+                if (!empty($data['hold_followup_at'])) {
+                    $rows[] = ['label' => 'Follow up at', 'value' => $this->formatEstimatedServiceAtForDisplay($data['hold_followup_at'])];
+                }
+            }
+            if (!empty($data['hold_remarks'])) {
+                $rows[] = ['label' => 'Hold remarks', 'value' => $data['hold_remarks']];
+            }
             if (!empty($data['cancellation_reason_id'])) {
                 $cancelReason = LeadCancellationReason::with('options')->find($data['cancellation_reason_id']);
                 $rows[] = ['label' => translate('Customer_cancellation_reasons'), 'value' => $cancelReason?->name ?? '—'];
                 $this->appendReasonFollowupRow($rows, $cancelReason, $data['cancellation_reason_option_id'] ?? null);
+                $answers = \Modules\LeadManagement\Entities\LeadProgress::query()
+                    ->where('lead_id', $typeHistory->lead_id)
+                    ->first()?->cancel_answers;
+                $requestedService = trim((string) (is_array($answers) ? ($answers['requested_service'] ?? '') : ''));
+                if ($requestedService !== '') {
+                    $rows[] = ['label' => 'Which service they asked for', 'value' => $requestedService];
+                }
             }
             if (!empty($data['cancellation_remarks'])) {
                 $rows[] = ['label' => translate('Cancellation_Remarks'), 'value' => $data['cancellation_remarks']];
@@ -3506,10 +4035,25 @@ class LeadController extends Controller
                 ['label' => translate('Sub_Category'), 'value' => $providerSubCategory?->name ?? '—'],
                 ['label' => translate('Service_Details'), 'value' => $data['provider_service_details'] ?? '—'],
             ];
+            if (!empty($data['provider_hold_reason_id'])) {
+                $holdReason = ProviderHoldReason::with('options')->find($data['provider_hold_reason_id']);
+                $service[] = ['label' => 'Why put on hold', 'value' => $holdReason?->name ?? '—'];
+                $this->appendReasonFollowupRow($service, $holdReason, $data['provider_hold_reason_option_id'] ?? null);
+                $this->appendHoldAnswerRows($service, is_array($data['hold_answers'] ?? null) ? $data['hold_answers'] : []);
+                if (!empty($data['hold_followup_at'])) {
+                    $service[] = ['label' => 'Follow up at', 'value' => $this->formatEstimatedServiceAtForDisplay($data['hold_followup_at'])];
+                }
+            }
+            if (!empty($data['provider_hold_remarks'])) {
+                $service[] = ['label' => 'Hold remarks', 'value' => $data['provider_hold_remarks']];
+            }
             if (!empty($data['provider_cancellation_reason_id'])) {
                 $cancelReason = ProviderCancellationReason::with('options')->find($data['provider_cancellation_reason_id']);
                 $service[] = ['label' => translate('Provider_cancellation_reasons'), 'value' => $cancelReason?->name ?? '—'];
                 $this->appendReasonFollowupRow($service, $cancelReason, $data['provider_cancellation_reason_option_id'] ?? null);
+            }
+            if (!empty($data['provider_cancellation_service'])) {
+                $service[] = ['label' => 'Which service they provide', 'value' => $data['provider_cancellation_service']];
             }
             if (!empty($data['provider_cancellation_remarks'])) {
                 $service[] = ['label' => translate('Cancellation_Remarks'), 'value' => $data['provider_cancellation_remarks']];
@@ -4143,6 +4687,7 @@ class LeadController extends Controller
             if (! empty($waCtx['applicable'])) {
                 try {
                     $whatsappPlan = $whatsapp->preparePlanForContext($waCtx, $request->all());
+                    $whatsapp->saveRecipientOtherPhoneFromPlan($whatsappPlan, auth()->id() ? (string) auth()->id() : null);
                 } catch (\InvalidArgumentException $e) {
                     return $this->redirectAfterCallLog($request, $lead)
                         ->withInput()
@@ -4827,6 +5372,7 @@ class LeadController extends Controller
         );
 
         $customerHistory->update(['data' => $payload]);
+        app(\Modules\LeadManagement\Services\LeadProgressService::class)->onTemporaryProvider($lead, $newProviderId);
 
         toastr()->success(translate('Temporary_provider_updated_successfully'));
 

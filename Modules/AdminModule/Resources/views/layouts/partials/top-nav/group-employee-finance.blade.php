@@ -1,4 +1,4 @@
-@canany(['transaction_view', 'ledger_view', 'withdraw_view'])
+@canany(['payment_link_manage', 'transaction_view', 'ledger_view', 'withdraw_view'])
 @php($groupActive = \App\Support\AdminNavRegistry::groupIsActive('finance'))
 <div class="top-nav-item">
     <button type="button" class="top-nav-trigger {{ $groupActive ? 'is-active' : '' }}">
@@ -9,6 +9,13 @@
         <span class="material-icons expand-more-icon">expand_more</span>
     </button>
     <div class="top-nav-dropdown top-nav-dropdown--menu">
+        @can('payment_link_manage')
+            @include('adminmodule::layouts.partials.top-nav._link', [
+                'href' => route('admin.payments.index', ['tab' => 'generate']),
+                'label' => translate('Razorpay_payment'),
+                'active' => request()->is('admin/payments*') || request()->is('admin/payment-links*'),
+            ])
+        @endcan
         @can('ledger_view')
             @include('adminmodule::layouts.partials.top-nav._link', [
                 'href' => route('admin.ledger.index'),

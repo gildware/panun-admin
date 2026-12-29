@@ -18,7 +18,7 @@
                     <div class="col-md-6 col-lg-4">
                         <div class="mb-30">
                             <label class="form-label small text-muted mb-1">{{ translate('category') }}</label>
-                            <select class="theme-input-style w-100" id="category_selector__select"
+                            <select class="theme-input-style w-100 js-select" id="category_selector__select"
                                     name="category_id">
                                 <option value="" disabled {{ $category?->id ? '' : 'selected' }}>{{ translate('Select_Category') }}</option>
                                 @foreach($editCategories as $cat)
@@ -31,7 +31,7 @@
                     <div class="col-md-6 col-lg-4">
                         <div class="mb-30">
                             <label class="form-label small text-muted mb-1">{{ translate('Sub_Category') }}</label>
-                            <select class="theme-input-style w-100" id="sub_category_selector__select"
+                            <select class="theme-input-style w-100 js-select" id="sub_category_selector__select"
                                     name="sub_category_id">
                                 <option value="" selected disabled>{{ translate('Select_Sub_Category') }}</option>
                                 @if($subCategory?->id)
@@ -44,7 +44,7 @@
                     <div class="col-md-6 col-lg-4">
                         <div class="mb-30">
                             <label class="form-label small text-muted mb-1">{{ translate('service') }}</label>
-                            <select class="theme-input-style w-100" id="service_selector__select" name="service_id"
+                            <select class="theme-input-style w-100 js-select" id="service_selector__select" name="service_id"
                                     required>
                                 <option value="" selected disabled>{{translate('Select Service')}}</option>
                                 @foreach($services as $service)
@@ -57,7 +57,7 @@
                     <div class="col-md-6 col-lg-4">
                         <div class="mb-30">
                             <label class="form-label small text-muted mb-1">{{ translate('variant') }}</label>
-                            <select class="theme-input-style w-100" id="service_variation_selector__select"
+                            <select class="theme-input-style w-100 js-select" id="service_variation_selector__select"
                                     name="variant_key" required>
                                 <option value="" selected disabled>{{translate('Select Service Variant')}}</option>
                             </select>
@@ -132,13 +132,13 @@
                                 <tr id="service-row--{{ $detail->id }}" data-detail-id="{{ $detail->id }}" data-tax-percent="{{ $rowTaxPct }}">
                                     <td class="text-wrap ps-lg-3">
                                         @if(isset($detail->service))
-                                            <select name="service_ids[]" class="theme-input-style row-service-select w-100" required
+                                            <select name="service_ids[]" class="theme-input-style row-service-select w-100 js-select" required
                                                     data-zone-id="{{ $booking->zone_id }}">
                                                 @foreach($services as $svc)
                                                     <option value="{{ $svc->id }}" {{ $detail->service_id === $svc->id ? 'selected' : '' }}>{{ Str::limit($svc->name, 40) }}</option>
                                                 @endforeach
                                             </select>
-                                            <select name="variant_keys[]" class="theme-input-style row-variant-select w-100 mt-1" required>
+                                            <select name="variant_keys[]" class="theme-input-style row-variant-select w-100 mt-1 js-select" required>
                                                 @forelse($zoneVariations as $v)
                                                     <option value="{{ $v->variant_key }}" {{ (string) $detail->variant_key === (string) $v->variant_key ? 'selected' : '' }}>{{ Str::limit($v->variant ?? $v->variant_key, 40) }}</option>
                                                 @empty
@@ -179,7 +179,7 @@
                                         }
                                     @endphp
                                     <td>
-                                        <select name="line_discount_cost_bearers[]" class="form-control form-control-sm row-discount-bearer">
+                                        <select name="line_discount_cost_bearers[]" class="form-control form-control-sm row-discount-bearer js-select">
                                             <option value="none" @selected($bearerForRow === 'none')>{{ translate('Discount_bearer_none') }}</option>
                                             <option value="admin" @selected($bearerForRow === 'admin')>{{ translate('Discount_bearer_admin') }}</option>
                                             <option value="provider" @selected($bearerForRow === 'provider')>{{ translate('Discount_bearer_provider') }}</option>

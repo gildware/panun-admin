@@ -110,7 +110,7 @@
                             </div>
                             <div class="field">
                                 <label for="employment_status">Status</label>
-                                <select id="employment_status" name="employment_status">
+                                <select class="js-select" id="employment_status" name="employment_status">
                                     @foreach(['active' => 'Active', 'notice' => 'On notice', 'exited' => 'Exited'] as $value => $label)
                                         <option value="{{ $value }}" @selected($statusValue === $value)>{{ $label }}</option>
                                     @endforeach
@@ -216,14 +216,14 @@
                             </div>
                             <div class="field">
                                 <label for="employment_type">Type</label>
-                                <select id="employment_type" name="employment_type">
+                                <select class="js-select" id="employment_type" name="employment_type">
                                     <option value="full_time" @selected(old('employment_type', $profile->employment_type ?: 'full_time') === 'full_time')>Full time</option>
                                     <option value="contract" @selected(old('employment_type', $profile->employment_type) === 'contract')>Contract</option>
                                 </select>
                             </div>
                             <div class="field">
                                 <label for="department">Department</label>
-                                <select id="department" name="department">
+                                <select class="js-select" id="department" name="department">
                                     <option value="">Not set</option>
                                     @foreach($departments as $department)
                                         <option value="{{ $department->name }}" @selected(old('department', $profile->department) === $department->name)>{{ $department->name }}</option>
@@ -236,7 +236,7 @@
                             </div>
                             <div class="field">
                                 <label for="manager_id">Manager</label>
-                                <select id="manager_id" name="manager_id">
+                                <select class="js-select" id="manager_id" name="manager_id">
                                     <option value="">Not set</option>
                                     @foreach($colleagues as $colleague)
                                         @if((string) $colleague->id !== (string) $actor->id)
@@ -249,7 +249,7 @@
                             <div class="field">
                                 <label for="work_location">Work location</label>
                                 @php $locationValue = (string) old('work_location', $profile->work_location); @endphp
-                                <select id="work_location" name="work_location">
+                                <select class="js-select" id="work_location" name="work_location">
                                     <option value="">Not set</option>
                                     @foreach(\Modules\AdminModule\Entities\PeopleProfile::WORK_LOCATIONS as $value => $label)
                                         <option value="{{ $value }}" @selected($locationValue === $value)>{{ $label }}</option>
@@ -334,7 +334,7 @@
                         @csrf
                         <input type="hidden" name="form_context" value="mine-document">
                         <div class="field"><label for="title">Document</label>
-                            <select id="title" name="title" required>
+                            <select class="js-select" id="title" name="title" required>
                                 @foreach($documents as $document)
                                     <option value="{{ $document->title }}" @selected(old('title') === $document->title)>{{ $document->title }}</option>
                                 @endforeach

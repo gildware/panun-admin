@@ -213,12 +213,26 @@ class CustomerLeadDeepReportAnalyticsService
             }
         }
 
+        $progress = [];
+        if (\Modules\LeadManagement\Services\LeadProgressService::ready()) {
+            $progressRows = \Modules\LeadManagement\Entities\LeadProgress::query()->whereIn('lead_id', $leadIds)->get();
+            $lostProgress = $progressRows->whereIn('outcome', ['cancelled', 'non_responsive']);
+            $progress = [
+                'lost_by_step' => $lostProgress->countBy(fn ($p) => \Modules\LeadManagement\Support\LeadProgressCatalog::stepLabel($p->closed_from_step ?: 'new'))->all(),
+                'post_discussion' => $lostProgress->filter(fn ($p) => \Modules\LeadManagement\Support\LeadProgressCatalog::stepIndex($p->closed_from_step) >= \Modules\LeadManagement\Support\LeadProgressCatalog::stepIndex('provider_discussion'))->count(),
+                'pre_provider' => $lostProgress->filter(fn ($p) => \Modules\LeadManagement\Support\LeadProgressCatalog::stepIndex($p->closed_from_step) < \Modules\LeadManagement\Support\LeadProgressCatalog::stepIndex('provider_discussion'))->count(),
+                'off_platform' => $progressRows->where('off_platform_contact', true)->count(),
+                'second_provider' => $lostProgress->where('second_provider_checked', true)->count(),
+            ];
+        }
+
         return [
             'cancelled_deep' => [
                 'category_reason_matrix' => $this->finalizeNestedMatrix($cancelCategoryReason),
                 'category_zone_matrix' => $this->finalizeNestedMatrix($cancelCategoryZone),
                 'reason_zone_matrix' => $this->finalizeNestedMatrix($cancelReasonZone),
                 'remarks' => array_slice($cancelRemarks, 0, 50),
+                'progress' => $progress,
             ],
             'booked_deep' => [
                 'category_service_matrix' => $this->finalizeNestedMatrix($bookedCategoryService),
@@ -692,6 +706,7 @@ class CustomerLeadDeepReportAnalyticsService
                 'category_zone_matrix' => [],
                 'reason_zone_matrix' => [],
                 'remarks' => [],
+                'progress' => [],
             ],
             'booked_deep' => [
                 'category_service_matrix' => [],

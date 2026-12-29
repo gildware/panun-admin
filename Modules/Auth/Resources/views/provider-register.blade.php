@@ -28,6 +28,8 @@
     <link rel="stylesheet" href="{{asset('assets/admin-module/plugins/swiper/swiper-bundle.min.css')}}">
 
     <link rel="stylesheet" href="{{asset('assets/provider-module')}}/css/style.css"/>
+    <link rel="stylesheet" href="{{asset('assets/provider-module')}}/plugins/select2/select2.min.css"/>
+    @include('adminmodule::layouts.partials._admin-ui-controls-assets')
     <link rel="stylesheet" href="{{asset('assets/common')}}/plugins/cropperjs/cropper.min.css"/>
     <link rel="stylesheet" href="{{asset('assets/common')}}/css/image-crop-upload.css"/>
 </head>
@@ -205,7 +207,7 @@
                                 <div class="mb-4">
                                     <div class="mb-30">
                                         <div class="form-error-wrap">
-                                            <select name="zone_id" id="zone_id" class="form-select">
+                                            <select name="zone_id" id="zone_id" class="form-select js-select">
                                                 <option value="0" selected
                                                         disabled>{{translate('Select_Zone')}}</option>
                                                 @foreach($zones as $zone)
@@ -261,7 +263,7 @@
                                     <div class="mb-30">
                                         <div class="form-error-wrap">
                                             <select name="identity_type" id="identity_type"
-                                                    class="form-select">
+                                                    class="form-select js-select">
                                                 <option value="0" selected disabled>{{translate('Identity_Type')}}</option>
                                                 <option value="passport" data-for="individual"
                                                         {{old('identity_type')=='passport'?'selected':''}}>
@@ -455,6 +457,7 @@
 
     <script src="{{asset('assets/provider-module')}}/js/jquery-3.6.0.min.js"></script>
     <script src="{{asset('assets/provider-module')}}/js/bootstrap.bundle.min.js"></script>
+    <script src="{{asset('assets/provider-module')}}/plugins/select2/select2.min.js"></script>
     <script src="{{asset('assets/common')}}/plugins/cropperjs/cropper.min.js"></script>
     <script src="{{asset('assets/common')}}/js/image-crop-upload.js"></script>
     <script src="{{asset('assets/provider-module')}}/plugins/perfect-scrollbar/perfect-scrollbar.min.js"></script>
@@ -990,6 +993,10 @@
                 $(this).find('i').removeClass('tio-hidden-outlined')
             }
         })
+
+        $('.js-select').select2({ width: '100%', minimumResultsForSearch: 0 });
     </script>
+    @include('adminmodule::layouts.partials._admin-ui-dialog')
+    @include('adminmodule::layouts.partials._admin-ui-controls-scripts')
 </body>
 </html>

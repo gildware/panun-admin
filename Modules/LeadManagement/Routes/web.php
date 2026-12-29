@@ -70,12 +70,33 @@ Route::group([
         Route::post('reports/drilldown', [LeadReportController::class, 'getLeadReportDrilldown'])->middleware(['can:lead_report_view'])->name('reports.drilldown');
         Route::get('reports/download', [LeadReportController::class, 'download'])->middleware(['can:lead_report_export'])->name('reports.download');
 
+        Route::group(['prefix' => 'progress', 'as' => 'progress.'], function () {
+            $pc = \Modules\LeadManagement\Http\Controllers\Web\Admin\LeadProgressController::class;
+            Route::get('/', [$pc, 'board'])->middleware(['can:lead_view'])->name('board');
+            Route::get('reviews', [$pc, 'reviews'])->middleware(['can:lead_view'])->name('reviews');
+            Route::post('reviews/{review}', [$pc, 'resolveReview'])->middleware(['can:lead_view'])->name('reviews.resolve');
+            Route::get('report', [$pc, 'report'])->middleware(['can:lead_report_view'])->name('report');
+            Route::get('proof/{proof}', [$pc, 'showProof'])->middleware(['can:lead_view'])->name('proof.show');
+            Route::post('{lead}/waiver', [$pc, 'decideWaiver'])->middleware(['can:lead_view'])->name('waiver');
+            Route::group(['prefix' => '{lead}', 'middleware' => ['can:lead_update']], function () use ($pc) {
+                Route::post('next-step', [$pc, 'nextStep'])->name('next-step');
+                Route::post('details', [$pc, 'details'])->name('details');
+                Route::post('attempts', [$pc, 'storeAttempt'])->name('attempts.store');
+                Route::post('attempts/{attempt}', [$pc, 'updateAttempt'])->name('attempts.update');
+                Route::delete('attempts/{attempt}', [$pc, 'destroyAttempt'])->name('attempts.destroy');
+                Route::post('advance', [$pc, 'advance'])->name('advance');
+                Route::post('proof', [$pc, 'storeProof'])->name('proof.store');
+                Route::post('ai', [$pc, 'refreshAi'])->middleware('throttle:6,1')->name('ai');
+            });
+        });
+
         // Today's pending follow-ups
         Route::get('todays-followups', [LeadFollowupController::class, 'todaysFollowups'])->name('todays_followups');
         Route::get('search-providers', [LeadController::class, 'searchProvidersForLead'])->middleware(['can:lead_view'])->name('search-providers');
         Route::get('search-leads-for-link', [LeadController::class, 'searchLeadsForLink'])->middleware(['can:lead_view'])->name('search-leads-for-link');
         Route::get('search-bookings-for-link', [LeadController::class, 'searchBookingsForLink'])->middleware(['can:lead_view'])->name('search-bookings-for-link');
 
+        Route::post('{lead}/ai-review', [\Modules\LeadManagement\Http\Controllers\Web\Admin\RecordAiReviewController::class, 'lead'])->middleware(['can:lead_update', 'throttle:6,1'])->name('ai-review');
         Route::post('{lead}/comments', [LeadCommentController::class, 'store'])->middleware(['can:lead_update'])->name('comments.store');
         Route::put('comments/{comment}/pin', [LeadCommentController::class, 'togglePin'])->middleware(['can:lead_update'])->name('comments.pin');
         Route::delete('comments/{comment}', [LeadCommentController::class, 'destroy'])->middleware(['can:lead_update'])->name('comments.destroy');
@@ -118,6 +139,7 @@ Route::group([
             ->name('other-phone.unlink');
 
         Route::get('configuration', [LeadConfigurationController::class, 'index'])->middleware(['can:lead_configuration_view'])->name('configuration.index');
+        Route::post('configuration/call-wrapup-snooze', [LeadConfigurationController::class, 'updateCallWrapupSnooze'])->middleware(['can:lead_configuration_update'])->name('configuration.call-wrapup-snooze');
         Route::post('configuration', [LeadConfigurationController::class, 'store'])->middleware(['can:lead_configuration_add'])->name('configuration.store');
         Route::put('configuration/{id}', [LeadConfigurationController::class, 'update'])->middleware(['can:lead_configuration_update'])->name('configuration.update');
         Route::delete('configuration/{id}', [LeadConfigurationController::class, 'destroy'])->middleware(['can:lead_configuration_delete'])->name('configuration.destroy');
@@ -126,6 +148,7 @@ Route::group([
         Route::put('{id}/checklist/{checklistItem}', [LeadController::class, 'updateProviderChecklist'])->middleware(['can:lead_update'])->name('checklist.update');
         Route::put('{id}/provider-status', [LeadController::class, 'updateProviderStatus'])->middleware(['can:lead_update'])->name('provider-status.update');
         Route::put('{id}/customer-status', [LeadController::class, 'updateCustomerStatus'])->middleware(['can:lead_update'])->name('customer-status.update');
+        Route::put('{id}/booking-questions', [LeadController::class, 'saveBookingQuestions'])->middleware(['can:lead_update'])->name('booking-questions.update');
         Route::put('{id}/temperature', [LeadController::class, 'updateTemperature'])->middleware(['can:lead_update'])->name('temperature.update');
         Route::put('{id}/customer-tags', [LeadController::class, 'updateCustomerTags'])->middleware(['can:lead_update'])->name('customer-tags.update');
         Route::put('{id}/temporary-provider', [LeadController::class, 'updateTemporaryProvider'])->middleware(['can:lead_update'])->name('temporary-provider.update');
@@ -186,8 +209,11 @@ Route::group([
         Route::get('wrap-up/pending', [\Modules\LeadManagement\Http\Controllers\Web\Admin\CallWrapupController::class, 'pending'])->name('wrap-up.pending');
         Route::get('wrap-up/whatsapp-templates', [\Modules\LeadManagement\Http\Controllers\Web\Admin\CallWrapupController::class, 'whatsappTemplates'])->name('wrap-up.whatsapp-templates');
         Route::post('wrap-up/dismiss-all', [\Modules\LeadManagement\Http\Controllers\Web\Admin\CallWrapupController::class, 'dismissAll'])->name('wrap-up.dismiss-all');
+        Route::post('wrap-up/{call}/resume', [\Modules\LeadManagement\Http\Controllers\Web\Admin\CallWrapupController::class, 'resume'])->name('wrap-up.resume');
+        Route::post('wrap-up/{call}/snooze', [\Modules\LeadManagement\Http\Controllers\Web\Admin\CallWrapupController::class, 'snooze'])->name('wrap-up.snooze');
         Route::get('wrap-up/{call}/modal', [\Modules\LeadManagement\Http\Controllers\Web\Admin\CallWrapupController::class, 'modal'])->name('wrap-up.modal');
         Route::post('wrap-up/{call}/whatsapp-draft', [\Modules\LeadManagement\Http\Controllers\Web\Admin\CallWrapupController::class, 'whatsappDraft'])->name('wrap-up.whatsapp-draft');
+        Route::get('wrap-up/{call}/whatsapp-recipient', [\Modules\LeadManagement\Http\Controllers\Web\Admin\CallWrapupController::class, 'whatsappRecipient'])->name('wrap-up.whatsapp-recipient');
         Route::post('wrap-up/{call}/pick', [\Modules\LeadManagement\Http\Controllers\Web\Admin\CallWrapupController::class, 'pick'])->name('wrap-up.pick');
         Route::post('wrap-up/{call}/dismiss', [\Modules\LeadManagement\Http\Controllers\Web\Admin\CallWrapupController::class, 'dismiss'])->name('wrap-up.dismiss');
         Route::post('wrap-up/{call}/revert', [\Modules\LeadManagement\Http\Controllers\Web\Admin\CallWrapupController::class, 'revert'])->name('wrap-up.revert');

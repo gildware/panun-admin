@@ -80,7 +80,7 @@
                                     </label>
 
                                     <div class="number-input-wrap">
-                                        <select name="phone-number" id="phone-number" class="form-select">
+                                        <select name="phone-number" id="phone-number" class="form-select js-select">
                                             @foreach(TELEPHONE_CODES as $item)
                                                 <option value="{{$item['code']}}">{{$item['name']}}</option>
                                             @endforeach

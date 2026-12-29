@@ -45,7 +45,7 @@
                             <form action="{{ route('admin.lead.source.index') }}" method="GET" class="d-flex flex-wrap gap-3 mb-3">
                                 <input type="text" class="form-control w-auto" name="search" value="{{ $search }}"
                                        placeholder="{{ translate('Search_here') }}" style="max-width: 200px;">
-                                <select class="form-select w-auto" name="status" style="max-width: 150px;">
+                                <select class="form-select w-auto js-select" name="status" style="max-width: 150px;">
                                     <option value="all" {{ $status == 'all' ? 'selected' : '' }}>{{ translate('All') }}</option>
                                     <option value="active" {{ $status == 'active' ? 'selected' : '' }}>{{ translate('Active') }}</option>
                                     <option value="inactive" {{ $status == 'inactive' ? 'selected' : '' }}>{{ translate('Inactive') }}</option>
@@ -87,7 +87,7 @@
                                                     {{ translate('Edit') }}
                                                 </a>
                                                 <form action="{{ route('admin.lead.source.destroy', $source->id) }}" method="post" class="d-inline"
-                                                      onsubmit="return confirm('{{ translate('Are_you_sure') }}');">
+                                                      data-confirm-message="{{ translate('Are_you_sure') }}">
                                                     @csrf
                                                     @method('DELETE')
                                                     <button type="submit" class="btn btn-sm btn-danger">{{ translate('Delete') }}</button>

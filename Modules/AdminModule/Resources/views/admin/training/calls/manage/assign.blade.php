@@ -44,7 +44,7 @@
                             </div>
                             <div data-target="employee" @if($scope !== 'employee') hidden @endif>
                                 <label class="form-label" for="assign-person">Employee</label>
-                                <select id="assign-person" class="form-select" name="user_id">
+                                <select id="assign-person" class="form-select js-select" name="user_id">
                                     <option value="" disabled @selected(! old('user_id'))>Choose an employee</option>
                                     @foreach($staff as $person)
                                         @php $department = \Modules\AdminModule\Support\TrainingPeople::department($person); @endphp
@@ -56,7 +56,7 @@
                             </div>
                             <div data-target="department" @if($scope !== 'department') hidden @endif>
                                 <label class="form-label" for="assign-department">Department</label>
-                                <select id="assign-department" class="form-select" name="department_id">
+                                <select id="assign-department" class="form-select js-select" name="department_id">
                                     <option value="" disabled @selected(! old('department_id'))>Choose a department</option>
                                     @foreach($departments as $department)
                                         <option value="{{ $department->id }}" @selected(old('department_id') === $department->id)>

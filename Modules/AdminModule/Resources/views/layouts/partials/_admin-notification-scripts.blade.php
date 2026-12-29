@@ -172,6 +172,29 @@
             }
         }
 
+        window.pkUpdateMyIssuesBadge = function (count) {
+            if (count === null || typeof count === 'undefined' || count === '') {
+                return;
+            }
+            count = parseInt(count, 10);
+            if (isNaN(count) || count < 0) {
+                count = 0;
+            }
+            var label = count > 99 ? '99+' : String(count);
+            ['my-issues-menu-count', 'my-issues-menu-count-aside'].forEach(function (id) {
+                var el = document.getElementById(id);
+                if (!el) {
+                    return;
+                }
+                el.textContent = count > 0 ? label : '';
+                el.style.display = count > 0 ? 'inline-flex' : 'none';
+                var wrap = el.closest('.top-nav-label-wrap');
+                if (wrap) {
+                    wrap.classList.toggle('top-nav-label-wrap--badged', count > 0);
+                }
+            });
+        };
+
         window.pkUpdateCallsMissedBadge = function (count) {
             if (count === null || typeof count === 'undefined' || count === '') {
                 return;

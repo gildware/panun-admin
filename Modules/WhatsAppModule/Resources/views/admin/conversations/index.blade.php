@@ -1435,7 +1435,7 @@
                                 <div>
                                     <label class="form-label fw-semibold" for="wa-filter-assignee">{{ translate('Assignee') }}</label>
                                     <p class="small text-muted mb-2">{{ translate('whatsapp_chat_filters_assignee_hint') }}</p>
-                                    <select class="form-select wa-chats-filter-select2"
+                                    <select class="form-select wa-chats-filter-select2 js-select js-select-multi"
                                             id="wa-filter-assignee"
                                             name="handlers[]"
                                             multiple
@@ -1455,7 +1455,7 @@
                                 <div>
                                     <label class="form-label fw-semibold" for="wa-filter-system">{{ translate('whatsapp_chat_filters_system_label') }}</label>
                                     <p class="small text-muted mb-2">{{ translate('whatsapp_chat_filters_system_hint') }}</p>
-                                    <select class="form-select wa-chats-filter-select2"
+                                    <select class="form-select wa-chats-filter-select2 js-select js-select-multi"
                                             id="wa-filter-system"
                                             name="system_kinds[]"
                                             multiple
@@ -1518,7 +1518,7 @@
                                     <div>
                                         <label class="form-label fw-semibold" for="wa-filter-status">{{ translate('whatsapp_chat_status') }}</label>
                                         <p class="small text-muted mb-2">{{ translate('whatsapp_chat_filters_status_hint') }}</p>
-                                        <select class="form-select wa-chats-filter-select2"
+                                        <select class="form-select wa-chats-filter-select2 js-select js-select-multi"
                                                 id="wa-filter-status"
                                                 name="chat_status_ids[]"
                                                 multiple
@@ -1537,7 +1537,7 @@
                                 <div>
                                     <label class="form-label fw-semibold" for="wa-filter-bucket">{{ translate('whatsapp_chat_filters_bucket') }}</label>
                                     <p class="small text-muted mb-2">{{ translate('whatsapp_chat_filters_bucket_hint') }}</p>
-                                    <select class="form-select wa-chats-filter-select2"
+                                    <select class="form-select wa-chats-filter-select2 js-select js-select-multi"
                                             id="wa-filter-bucket"
                                             name="chat_status_buckets[]"
                                             multiple
@@ -1551,7 +1551,7 @@
                                 <div>
                                     <label class="form-label fw-semibold" for="wa-filter-unread">{{ translate('whatsapp_chat_filters_read_state') }}</label>
                                     <p class="small text-muted mb-2">{{ translate('whatsapp_chat_filters_read_hint') }}</p>
-                                    <select class="form-select wa-chats-filter-select2"
+                                    <select class="form-select wa-chats-filter-select2 js-select js-select-multi"
                                             id="wa-filter-unread"
                                             name="unread_state[]"
                                             multiple
@@ -1566,7 +1566,7 @@
                                     <div class="flex-grow-1 d-flex flex-column min-h-0">
                                         <label class="form-label fw-semibold" for="wa-filter-tags">{{ translate('whatsapp_chat_tags_label') }}</label>
                                         <p class="small text-muted mb-2">{{ translate('whatsapp_chat_filters_tags_hint') }}</p>
-                                        <select class="form-select wa-chats-filter-select2"
+                                        <select class="form-select wa-chats-filter-select2 js-select js-select-multi"
                                                 id="wa-filter-tags"
                                                 name="chat_tag_ids[]"
                                                 multiple
@@ -2409,7 +2409,7 @@
             } else if (canWaThreadActions) {
                 var sb = '<span class="wa-chat-status-ctl d-inline-flex align-items-center gap-1">';
                 sb += '<button type="button" class="btn btn-sm ' + badgeCls + ' text-white wa-chat-status-badge" id="wa-chat-status-badge">' + escapeHtml(cur.name || '') + '</button>';
-                sb += '<select id="wa-chat-status-select" class="form-select form-select-sm d-none" style="max-width:12rem;" aria-label="' + escapeHtml(strChatStatus) + '">';
+                sb += '<select id="wa-chat-status-select" class="form-select form-select-sm d-none js-select" style="max-width:12rem;" aria-label="' + escapeHtml(strChatStatus) + '">';
                 res.chat_statuses_all.forEach(function (s) {
                     var sel = String(s.id) === applied ? ' selected' : '';
                     sb += '<option value="' + String(s.id) + '"' + sel + '>' + escapeHtml(s.name) + '</option>';
@@ -4355,8 +4355,12 @@
             });
             return;
         }
-        if (window.confirm(strCreateLeadFromChatConfirm)) {
-            runCreate();
+        if (typeof window.adminConfirm === 'function') {
+            window.adminConfirm(strCreateLeadFromChatConfirm).then(function (ok) {
+                if (ok) {
+                    runCreate();
+                }
+            });
         }
     }
 

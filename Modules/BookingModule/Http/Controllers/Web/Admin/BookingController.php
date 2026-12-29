@@ -74,9 +74,14 @@ use Modules\ZoneManagement\Entities\Zone;
 use Modules\ZoneManagement\Services\ZoneCoverageNormalizationService;
 use Modules\LeadManagement\Entities\CustomerLeadArea;
 use Modules\LeadManagement\Entities\Lead;
+use Modules\LeadManagement\Entities\LeadProgress;
+use Modules\LeadManagement\Entities\LeadProviderAttempt;
 use Modules\LeadManagement\Entities\Source;
+use Modules\LeadManagement\Services\LeadProgressService;
 use Modules\BookingModule\Entities\BookingSource;
 use Modules\PaymentModule\Entities\OfflinePayment;
+use Modules\PaymentModule\Entities\PaymentLink;
+use Modules\PaymentModule\Services\PaymentLinkSettlementService;
 use Modules\WhatsAppModule\Entities\WhatsAppBooking;
 use Modules\WhatsAppModule\Services\MetaConversionsApiService;
 use Modules\WhatsAppModule\Services\WhatsAppCloudService;
@@ -678,6 +683,10 @@ class BookingController extends Controller
             }
         }
 
+        if ($redirect = $this->redirectIfLeadBookingQuestionsMissing((int) $leadModel->id, $request)) {
+            return $redirect;
+        }
+
         // Try to find existing customer by phone; otherwise create one
         $customer = User::findByContactPhoneScoped((string) $leadModel->phone_number, CUSTOMER_USER_TYPES);
 
@@ -715,6 +724,12 @@ class BookingController extends Controller
             }
         }
 
+        $progress = LeadProgress::query()->where('lead_id', $leadModel->id)->first();
+        $quotedPrice = null;
+        if ($progress && ! (bool) $progress->no_quote && $progress->quoted_price) {
+            $quotedPrice = (string) (float) $progress->quoted_price;
+        }
+
         // Prefill booking form values from lead data (keys match LeadController customer type payload; allow aliases)
         $prefill = [
             'lead_id' => $leadModel->id,
@@ -728,7 +743,15 @@ class BookingController extends Controller
             'service_description' => $customerData['service_description'] ?? null,
             'service_schedule' => $schedulePrefill,
             'booking_source' => $leadModel->source?->name ?? null,
-        ];
+            'provider_id' => $this->resolveLeadAvailableProviderId($leadModel->id, $progress),
+            'quoted_price' => $quotedPrice,
+            'service_address_id' => $this->ensureLeadBookingAddress(
+                $customer,
+                $leadModel,
+                $customerData['zone_id'] ?? null,
+                $customerData['area_id'] ?? null
+            ),
+        ] + $this->leadConfirmationPaymentPrefill((int) $leadModel->id, $progress);
 
         $waReadable = $this->resolveWhatsAppBookingReadableIdForCustomerLead($leadModel);
         if ($waReadable !== null) {
@@ -917,6 +940,10 @@ class BookingController extends Controller
             ->openLeadIdsForBookings([$wa])[(int) $wa->id] ?? null;
         if ($openLeadId || $wa->lead_id) {
             $prefill['lead_id'] = (string) ($openLeadId ?: $wa->lead_id);
+        }
+
+        if (! empty($prefill['lead_id']) && ($redirect = $this->redirectIfLeadBookingQuestionsMissing((int) $prefill['lead_id'], $request))) {
+            return $redirect;
         }
 
         $context = (string) $request->query('context');
@@ -1830,6 +1857,10 @@ class BookingController extends Controller
 
         $bookingGoBackUrl = $data['booking_go_back_url'];
 
+        if ($redirect = $this->redirectIfLeadBookingQuestionsMissing(! empty($data['lead_id']) ? (int) $data['lead_id'] : null, $request)) {
+            return $redirect;
+        }
+
         $data['ac_line_amount'] = (array) ($data['ac_line_amount'] ?? []);
         $acOverrides = array_map(
             static fn ($v) => is_numeric($v) ? (float) $v : 0.0,
@@ -2050,6 +2081,10 @@ class BookingController extends Controller
             }
         }
 
+        if ($redirect = $this->redirectIfLeadBookingQuestionsMissing(! empty($data['lead_id']) ? (int) $data['lead_id'] : null, $request)) {
+            return $redirect;
+        }
+
         // If service location is provider, clear service_address_id
         if ($data['service_location'] === 'provider') {
             $data['service_address_id'] = null;
@@ -2131,6 +2166,15 @@ class BookingController extends Controller
         DB::beginTransaction();
 
         try {
+            $paidLeadConfirmation = ! empty($data['lead_id'])
+                ? $this->unappliedPaidLeadConfirmation((int) $data['lead_id'])
+                : null;
+            if ($paidLeadConfirmation) {
+                // Keep any extra advance the staff typed; the confirmation itself is attached after save.
+                $formAdvance = round((float) ($data['advance_paid_amount'] ?? 0), 2);
+                $linkAmount = round((float) $paidLeadConfirmation->amount, 2);
+                $data['advance_paid_amount'] = max(0, round($formAdvance - $linkAmount, 2));
+            }
             $advanceAmount = (float) ($data['advance_paid_amount'] ?? 0);
             if ($advanceAmount > $totalCost) {
                 throw ValidationException::withMessages([
@@ -2371,6 +2415,19 @@ class BookingController extends Controller
             }
 
             DB::commit();
+
+            if (! empty($booking->lead_id) && class_exists(\Modules\PaymentModule\Services\PaymentLinkSettlementService::class)) {
+                try {
+                    app(\Modules\PaymentModule\Services\PaymentLinkSettlementService::class)
+                        ->applyLeadConfirmationToBooking($booking->fresh(['booking_partial_payments']) ?? $booking);
+                } catch (\Throwable $e) {
+                    \Log::warning('LEAD_CONFIRMATION_PAYMENT_LINK_APPLY_FAILED', [
+                        'booking_id' => $booking->id,
+                        'lead_id' => $booking->lead_id,
+                        'message' => $e->getMessage(),
+                    ]);
+                }
+            }
 
             \Log::info('ADMIN_BOOKING_STORE_SUCCESS', [
                 'booking_id' => $booking->id,
@@ -3339,7 +3396,12 @@ class BookingController extends Controller
         }
 
         if ($request->input('web_page') === 'status') {
-            return redirect()->route('admin.booking.details', [$id, 'web_page' => 'history']);
+            $historyParams = [$id, 'web_page' => 'history'];
+            if ($request->boolean('in_modal') || $request->boolean('inModal')) {
+                $historyParams['in_modal'] = 1;
+            }
+
+            return redirect()->route('admin.booking.details', $historyParams);
         }
         $webPage = $request->input('web_page', 'details');
         if (!in_array($webPage, ['details', 'history', 'followups', 'comments'], true)) {
@@ -5501,6 +5563,7 @@ class BookingController extends Controller
             if (! empty($waCtx['applicable'])) {
                 try {
                     $whatsappPlan = $whatsapp->preparePlanForContext($waCtx, $request->all());
+                    $whatsapp->saveRecipientOtherPhoneFromPlan($whatsappPlan, auth()->id() ? (string) auth()->id() : null);
                 } catch (\InvalidArgumentException $e) {
                     return $this->redirectAfterBookingCallLog($request, $booking)
                         ->withInput()
@@ -8876,6 +8939,7 @@ class BookingController extends Controller
             'sub_category_id' => 'nullable|uuid',
             'category_id' => 'nullable|uuid',
             'zone_id' => 'nullable|uuid',
+            'include_provider_id' => 'nullable|uuid',
         ]);
 
         if ($validator->fails()) {
@@ -8947,6 +9011,26 @@ class BookingController extends Controller
             })
             ->sortBy('company_name')
             ->values();
+
+        $includeProviderId = trim((string) $request->input('include_provider_id', ''));
+        if ($includeProviderId !== '' && ! $providers->contains(fn ($row) => (string) ($row['id'] ?? '') === $includeProviderId)) {
+            $leadProvider = $this->provider
+                ->whereKey($includeProviderId)
+                ->first(['id', 'company_name', 'contact_person_name', 'contact_person_phone', 'zone_id']);
+            if ($leadProvider) {
+                $companyName = trim((string) ($leadProvider->company_name ?? ''));
+                $contactPersonName = trim((string) ($leadProvider->contact_person_name ?? ''));
+                $contactPersonPhone = trim((string) ($leadProvider->contact_person_phone ?? ''));
+                $providers->push([
+                    'id' => $leadProvider->id,
+                    'company_name' => $companyName !== '' ? $companyName : ($contactPersonName !== '' ? $contactPersonName : 'Provider #'.$leadProvider->id),
+                    'contact_person_name' => $contactPersonName !== '' ? $contactPersonName : ($companyName !== '' ? $companyName : 'Provider'),
+                    'contact_person_phone' => $contactPersonPhone,
+                    'is_subscribed' => false,
+                ]);
+                $providers = $providers->sortBy('company_name')->values();
+            }
+        }
 
         return response()->json(response_formatter(DEFAULT_200, $providers), 200);
     }
@@ -11931,6 +12015,172 @@ class BookingController extends Controller
     }
 
     /**
+     * Send staff back to the lead when create-booking questions are still unanswered.
+     */
+    protected function redirectIfLeadBookingQuestionsMissing(?int $leadId, Request $request): ?RedirectResponse
+    {
+        if (! $leadId) {
+            return null;
+        }
+
+        $lead = \Modules\LeadManagement\Entities\Lead::query()->find($leadId);
+        if (! $lead || $lead->lead_type !== \Modules\LeadManagement\Entities\Lead::TYPE_CUSTOMER) {
+            return null;
+        }
+
+        $progressService = app(\Modules\LeadManagement\Services\LeadProgressService::class);
+        $questions = $progressService->bookingQuestions($lead);
+        if (! empty($questions['ready'])) {
+            return null;
+        }
+
+        $params = ['id' => $lead->id];
+        if ($request->boolean('in_modal') || (string) $request->query('context') === 'lead_modal') {
+            $params['in_modal'] = 1;
+        }
+
+        return redirect()
+            ->route('admin.lead.show', $params)
+            ->with('open_booking_questions', true);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    protected function leadConfirmationPaymentPrefill(int $leadId, ?LeadProgress $progress): array
+    {
+        $status = (string) ($progress?->advance_status ?: 'not_asked');
+        $prefill = [
+            'lead_confirmation_payment' => $status,
+        ];
+
+        $paidLink = $this->unappliedPaidLeadConfirmation($leadId);
+        if ($paidLink) {
+            $method = $this->defaultLeadConfirmationAdvanceMethod(true);
+            $prefill['lead_confirmation_payment'] = 'paid_link';
+            $prefill['advance_paid_amount'] = (string) (float) $paidLink->amount;
+            $prefill['advance_received_by'] = 'company';
+            if ($method) {
+                $prefill['advance_payment_method'] = $method;
+            }
+            $txn = trim((string) ($paidLink->razorpay_payment_id ?: $paidLink->share_token));
+            $prefill['advance_transaction_id'] = $txn !== '' ? $txn : ('lead-confirmation-'.$leadId);
+
+            return $prefill;
+        }
+
+        if ($status === 'paid') {
+            $amount = class_exists(PaymentLinkSettlementService::class)
+                ? app(PaymentLinkSettlementService::class)->confirmationAmount()
+                : 100.0;
+            $method = $this->defaultLeadConfirmationAdvanceMethod(false);
+            $prefill['advance_paid_amount'] = (string) $amount;
+            $prefill['advance_received_by'] = 'company';
+            if ($method) {
+                $prefill['advance_payment_method'] = $method;
+            }
+            $prefill['advance_transaction_id'] = 'lead-confirmation-'.$leadId;
+        }
+
+        return $prefill;
+    }
+
+    protected function unappliedPaidLeadConfirmation(int $leadId): ?PaymentLink
+    {
+        if ($leadId < 1 || ! class_exists(PaymentLink::class) || ! Schema::hasTable('payment_links')) {
+            return null;
+        }
+
+        return PaymentLink::query()
+            ->where('purpose', PaymentLink::PURPOSE_LEAD)
+            ->where('context_type', 'lead')
+            ->where('context_id', (string) $leadId)
+            ->where('status', PaymentLink::STATUS_PAID)
+            ->whereNull('applied_booking_id')
+            ->latest('paid_at')
+            ->first();
+    }
+
+    protected function defaultLeadConfirmationAdvanceMethod(bool $paidViaLink): ?string
+    {
+        $keys = AdminCompanyInflowPaymentService::allowedAdvanceMethodKeys();
+        if ($paidViaLink) {
+            foreach (['razor_pay', 'razorpay'] as $want) {
+                if (in_array($want, $keys, true)) {
+                    return $want;
+                }
+            }
+            foreach ($keys as $key) {
+                if ($key !== 'wallet_payment' && $key !== 'cash_after_service' && ! str_starts_with((string) $key, 'offline:')) {
+                    return (string) $key;
+                }
+            }
+        }
+
+        foreach ($keys as $key) {
+            if (str_starts_with((string) $key, 'offline:')) {
+                return (string) $key;
+            }
+        }
+
+        return $keys[0] ?? null;
+    }
+
+    protected function resolveLeadAvailableProviderId(int $leadId, ?LeadProgress $progress): ?string
+    {
+        $attemptProviderId = LeadProviderAttempt::query()
+            ->where('lead_id', $leadId)
+            ->where('response', 'available')
+            ->whereNotNull('provider_id')
+            ->where('provider_id', '!=', '')
+            ->orderByDesc('id')
+            ->value('provider_id');
+        if (is_string($attemptProviderId) && $attemptProviderId !== '') {
+            return $attemptProviderId;
+        }
+
+        $discussionId = trim((string) ($progress?->discussion_provider_id ?? ''));
+
+        return $discussionId !== '' ? $discussionId : null;
+    }
+
+    protected function ensureLeadBookingAddress(User $customer, Lead $lead, mixed $zoneId, mixed $areaId): ?int
+    {
+        $zoneId = is_string($zoneId) || is_numeric($zoneId) ? trim((string) $zoneId) : '';
+        $existing = UserAddress::query()
+            ->where('user_id', $customer->id)
+            ->orderByDesc('id')
+            ->get(['id', 'zone_id']);
+        if ($existing->isNotEmpty()) {
+            $matched = $zoneId !== ''
+                ? $existing->first(fn ($row) => (string) ($row->zone_id ?? '') === $zoneId)
+                : null;
+
+            return (int) ($matched?->id ?? $existing->first()->id);
+        }
+
+        $areaName = '';
+        if (is_numeric($areaId)) {
+            $areaName = trim((string) CustomerLeadArea::query()->whereKey((int) $areaId)->value('name'));
+        }
+        if ($areaName === '') {
+            return null;
+        }
+
+        $address = new UserAddress();
+        $address->user_id = $customer->id;
+        $address->address = $areaName;
+        $address->address_label = $areaName;
+        $address->zone_id = $zoneId !== '' ? $zoneId : null;
+        $address->contact_person_name = trim((string) ($customer->first_name.' '.$customer->last_name)) ?: (string) ($lead->name ?? '');
+        $address->contact_person_number = (string) ($customer->phone ?: $lead->phone_number);
+        $address->address_type = 'service';
+        $address->save();
+
+        return (int) $address->id;
+    }
+
+    /**
      * Attach the system booking to the customer lead type history (booked/completed + booking_id).
      */
     protected function syncCustomerLeadHistoryWithSystemBooking(int $leadId, string $systemBookingId): void
@@ -11942,6 +12192,8 @@ class BookingController extends Controller
 
         $bookedOrCompletedStatus = \Modules\LeadManagement\Entities\CustomerLeadStatus::where('base_type', 'booked')->first()
             ?: \Modules\LeadManagement\Entities\CustomerLeadStatus::where('base_type', 'completed')->first();
+
+        app(LeadProgressService::class)->prepareCloseAsBooked($lead);
 
         $history = \Modules\LeadManagement\Entities\LeadTypeHistory::currentFor((int) $lead->id, 'customer');
 

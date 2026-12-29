@@ -422,8 +422,13 @@ class WhatsAppProviderMatchService
         $source = $this->loadSourceData();
         $groupsByPhone = $this->indexGroupsByPhone($source['groups'], $source['colors']);
         $out = [];
-
+        $providerList = [];
         foreach ($providers as $provider) {
+            $providerList[] = $provider;
+        }
+        $alternatePhones = $this->alternatePhonesByProviderIds($providerList);
+
+        foreach ($providerList as $provider) {
             $id = (string) (is_object($provider) ? ($provider->id ?? '') : ($provider['id'] ?? ''));
             if ($id === '') {
                 continue;
@@ -445,6 +450,9 @@ class WhatsAppProviderMatchService
                     $provider['owner_phone'] ?? null,
                 ];
             }
+            foreach ($alternatePhones[$id] ?? [] as $alternatePhone) {
+                $rawPhones[] = $alternatePhone;
+            }
 
             $phones = [];
             foreach ($rawPhones as $raw) {
@@ -465,6 +473,43 @@ class WhatsAppProviderMatchService
             usort($groups, static fn (array $a, array $b) => strcmp($a['name'], $b['name']));
             $out[$id] = $groups;
         }
+
+        return $out;
+    }
+
+    /**
+     * Other phones saved on these providers, keyed by provider id.
+     *
+     * @param  list<mixed>  $providers
+     * @return array<string, list<string>>
+     */
+    private function alternatePhonesByProviderIds(array $providers): array
+    {
+        $ids = [];
+        foreach ($providers as $provider) {
+            $id = (string) (is_object($provider) ? ($provider->id ?? '') : ($provider['id'] ?? ''));
+            if ($id !== '') {
+                $ids[$id] = true;
+            }
+        }
+        $ids = array_keys($ids);
+        if ($ids === [] || ! Schema::hasTable('party_alternate_phones')) {
+            return [];
+        }
+
+        $out = [];
+        PartyAlternatePhone::query()
+            ->where('owner_type', PartyAlternatePhone::OWNER_PROVIDER)
+            ->whereIn('owner_id', $ids)
+            ->get(['owner_id', 'phone_digits'])
+            ->each(function ($row) use (&$out) {
+                $ownerId = (string) ($row->owner_id ?? '');
+                $digits = trim((string) ($row->phone_digits ?? ''));
+                if ($ownerId === '' || $digits === '') {
+                    return;
+                }
+                $out[$ownerId][] = $digits;
+            });
 
         return $out;
     }

@@ -178,17 +178,19 @@
                             target="_blank">
                             <span class="material-icons">description</span>{{ translate('Invoice') }}
                         </a>
-                        @if(
-                            ($booking->booking_status ?? '') === 'completed'
-                            && !empty($booking->provider_id)
-                            && !\Modules\ProviderManagement\Entities\ProviderIncident::query()
-                                ->where('booking_id', $booking->id)
-                                ->where('provider_id', $booking->provider_id)
-                                ->where('action_type', \Modules\ProviderManagement\Services\ProviderPerformanceService::ACTION_COMPLETED)
-                                ->exists()
-                        )
+                        @php
+                            $bookingFeedbackSvc = app(\Modules\ProviderManagement\Services\BookingAdminFeedbackService::class);
+                            $needProviderAdminFb = $bookingFeedbackSvc->isTerminalBooking($booking) && !empty($booking->provider_id) && !$bookingFeedbackSvc->providerFeedbackResolved($booking);
+                            $needCustomerAdminFb = $bookingFeedbackSvc->isTerminalBooking($booking) && !empty($booking->customer_id) && !$bookingFeedbackSvc->customerFeedbackResolved($booking);
+                        @endphp
+                        @if($needProviderAdminFb)
                             <button type="button" class="btn btn--primary open-feedback-manual">
-                                <span class="material-icons">feedback</span>{{ translate('Provide Feedback') }}
+                                <span class="material-icons">feedback</span>{{ translate('Provider_feedback') }}
+                            </button>
+                        @endif
+                        @if($needCustomerAdminFb)
+                            <button type="button" class="btn btn--primary open-customer-feedback-manual">
+                                <span class="material-icons">person</span>{{ translate('Customer_feedback') }}
                             </button>
                         @endif
                         @can('booking_can_manage_status')
@@ -817,6 +819,7 @@
     </div>
 
     @include('providermanagement::admin.partials.provider-performance-feedback-modal')
+    @include('providermanagement::admin.partials.customer-performance-feedback-modal')
 
     <div class="modal fade" id="changeScheduleModal" data-bs-backdrop="static" data-bs-keyboard="false" tabindex="-1"
         aria-labelledby="changeScheduleModalLabel" aria-hidden="true">
@@ -876,11 +879,59 @@
         'use strict'
 
         // Provider performance feedback must be submitted before proceeding with completion/cancellation/provider reassign.
-        let pendingReassignProviderId = null;
-        let pendingPostFeedbackAction = null; // 'reload' | 'reassign'
+        // Use var so this script can run again after the admin frame rewrites its HTML.
+        var pendingReassignProviderId = null;
+        var pendingPostFeedbackAction = null; // 'reload' | 'reassign'
 
-        const bookingContextId = @json($booking->id);
-        const bookingCurrentProviderId = @json($booking->provider_id);
+        var bookingContextId = @json($booking->id);
+        var bookingCurrentProviderId = @json($booking->provider_id);
+        var bookingCustomerId = @json($booking->customer_id);
+        var bookingNeedCustomerAdminFb = @json($needCustomerAdminFb ?? false);
+        window.bookingCurrentProviderId = bookingCurrentProviderId;
+        window.bookingCustomerId = bookingCustomerId;
+        window.bookingNeedCustomerAdminFb = bookingNeedCustomerAdminFb;
+        var skipBookingFeedbackUrl = @json(route('admin.provider.booking-admin-feedback.skip'));
+
+        window.openCustomerPerformanceFeedbackModal = function openCustomerPerformanceFeedbackModal(customerId, actionType = 'completed') {
+            $('#customerPerformanceContextBookingId').val(bookingContextId);
+            $('#customerPerformanceCustomerId').val(customerId);
+            $('#customerPerformanceActionType').val(actionType === 'canceled' ? 'cancelled' : actionType);
+            $('#customerPerformanceNotes').val('');
+            $('#customerPerformanceFeedbackForm input[type="radio"]').prop('checked', false);
+            $('#customerPerformanceFeedbackForm input[type="checkbox"]').prop('checked', false);
+
+            document.querySelectorAll('.modal.show').forEach((m) => {
+                if (m?.id !== 'customerPerformanceFeedbackModal') {
+                    bootstrap.Modal.getInstance(m)?.hide();
+                }
+            });
+            $('.modal-backdrop').remove();
+
+            const modalEl = document.getElementById('customerPerformanceFeedbackModal');
+            const modal = bootstrap.Modal.getOrCreateInstance(modalEl);
+            modal.show();
+        }
+
+        $(document).off('click.pkCustomerFeedbackSkip').on('click.pkCustomerFeedbackSkip', '#customerPerformanceFeedbackSkip', function () {
+            $.ajax({
+                url: skipBookingFeedbackUrl,
+                type: 'POST',
+                dataType: 'json',
+                data: {
+                    _token: $('meta[name="csrf-token"]').attr('content'),
+                    booking_id: bookingContextId,
+                    side: 'customer'
+                },
+                success: function () {
+                    const modalEl = document.getElementById('customerPerformanceFeedbackModal');
+                    bootstrap.Modal.getInstance(modalEl)?.hide();
+                    location.reload();
+                },
+                error: function (xhr) {
+                    toastr.error(xhr?.responseJSON?.message ?? '{{ translate('Something went wrong') }}');
+                }
+            });
+        });
 
         function openProviderPerformanceFeedbackModal(evaluatedProviderId, actionType = 'completed') {
             $('#providerPerformanceContextBookingId').val(bookingContextId);
@@ -948,6 +999,12 @@
             if (pendingPostFeedbackAction !== 'reassign') {
                 pendingReassignProviderId = null;
                 pendingPostFeedbackAction = null;
+                if (window.bookingNeedCustomerAdminFb && window.bookingCustomerId && typeof openCustomerPerformanceFeedbackModal === 'function') {
+                    e.preventDefault();
+                    const st = @json($booking->booking_status);
+                    const at = st === 'canceled' ? 'canceled' : 'completed';
+                    openCustomerPerformanceFeedbackModal(window.bookingCustomerId, at);
+                }
                 return;
             }
 
@@ -1000,7 +1057,12 @@
                                 if (componentId === 'booking_status' && (updatedValue === 'completed' || updatedValue === 'canceled' || updatedValue === 'cancelled')) {
                                     if (bookingCurrentProviderId) {
                                         pendingPostFeedbackAction = 'reload';
+                                        window.bookingNeedCustomerAdminFb = !!bookingCustomerId;
                                         openProviderPerformanceFeedbackModal(bookingCurrentProviderId, updatedValue);
+                                        return;
+                                    }
+                                    if (bookingCustomerId && typeof openCustomerPerformanceFeedbackModal === 'function') {
+                                        openCustomerPerformanceFeedbackModal(bookingCustomerId, updatedValue);
                                         return;
                                     }
                                 }
@@ -1042,13 +1104,24 @@
             openProviderPerformanceFeedbackModal(bookingCurrentProviderId, 'provider_changed');
         })
 
-        $('.open-feedback-manual').on('click', function() {
+        $(document).off('click.pkOpenFeedbackManual').on('click.pkOpenFeedbackManual', '.open-feedback-manual', function() {
             if (!bookingCurrentProviderId) {
                 toastr.error('{{ translate('Provider not found for feedback.') }}');
                 return;
             }
             pendingPostFeedbackAction = 'reload';
-            openProviderPerformanceFeedbackModal(bookingCurrentProviderId, 'completed');
+            window.pendingPostFeedbackAction = 'reload';
+            const st = @json($booking->booking_status);
+            openProviderPerformanceFeedbackModal(bookingCurrentProviderId, st === 'canceled' ? 'canceled' : 'completed');
+        });
+
+        $(document).off('click.pkOpenCustomerFeedbackManual').on('click.pkOpenCustomerFeedbackManual', '.open-customer-feedback-manual', function() {
+            if (!bookingCustomerId) {
+                toastr.error('{{ translate('Customer not found for feedback.') }}');
+                return;
+            }
+            const st = @json($booking->booking_status);
+            openCustomerPerformanceFeedbackModal(bookingCustomerId, st === 'canceled' ? 'canceled' : 'completed');
         });
 
         $('.reassign-serviceman').on('click', function() {

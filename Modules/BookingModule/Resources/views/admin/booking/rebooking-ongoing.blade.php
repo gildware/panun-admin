@@ -250,7 +250,7 @@
                                                                         data-commission-amount="{{ $extra['commission_amount'] ?? 0 }}">
                                                                     {{ translate('Edit') }}
                                                                 </button>
-                                                                <form method="post" action="{{ $extra['destroy_url'] }}" class="d-inline" onsubmit="return confirm('{{ translate('Remove_this_item') }}');">
+                                                                <form method="post" action="{{ $extra['destroy_url'] }}" class="d-inline" data-confirm-message="{{ translate('Remove_this_item') }}">
                                                                     @csrf
                                                                     @method('DELETE')
                                                                     <button type="submit" class="btn btn-sm btn-link text-danger p-0">{{ translate('Remove') }}</button>
@@ -409,7 +409,7 @@
                                             $maxBookingAmountRebook = business_config('max_booking_amount', 'booking_setup')->live_values ?? 0;
                                             $__rebookStatusCashBlock = $booking['payment_method'] == 'cash_after_service' && $booking->is_verified == '2' && $booking->total_booking_amount >= $maxBookingAmountRebook;
                                         @endphp
-                                        <select class="js-select without-search" id="booking_status" data-current="{{ $booking->booking_status }}" data-can-complete="{{ booking_can_be_completed($booking) ? '1' : '0' }}">
+                                        <select class="js-select" id="booking_status" data-current="{{ $booking->booking_status }}" data-can-complete="{{ booking_can_be_completed($booking) ? '1' : '0' }}">
                                             <option value="0" disabled selected>{{ translate('Booking_Status') }}: {{ ucwords(str_replace('_', ' ', $booking->booking_status)) }}</option>
                                             @foreach ($__rebookStatusNext as $__selSt)
                                                 @php
@@ -803,6 +803,7 @@
     </div>
 
     @include('providermanagement::admin.partials.provider-performance-feedback-modal')
+    @include('providermanagement::admin.partials.customer-performance-feedback-modal')
 
     @if($visitCanEditExtras)
     <div class="modal fade" id="addVisitExtraServiceModal" tabindex="-1" aria-hidden="true">
@@ -826,7 +827,7 @@
                         </div>
                         <div class="mb-3">
                             <label class="form-label">{{ translate('Type') }} <span class="text-danger">*</span></label>
-                            <select name="type" class="form-control js-extra-type" required>
+                            <select name="type" class="form-control js-extra-type js-select" required>
                                 <option value="service" selected>{{ translate('Service') }}</option>
                                 <option value="spare_part">{{ translate('Spare_Part') }}</option>
                             </select>
@@ -1080,6 +1081,7 @@
 
         const bookingContextId = @json($booking->id);
         const bookingCurrentProviderId = @json($booking->provider_id);
+        @include('bookingmodule::admin.booking.partials._customer-feedback-page-script')
 
         function openProviderPerformanceFeedbackModal(evaluatedProviderId, actionType = 'completed') {
             $('#providerPerformanceContextBookingId').val(bookingContextId);
@@ -1296,7 +1298,12 @@
                                 if (componentId === 'booking_status' && (updatedValue === 'completed' || updatedValue === 'canceled' || updatedValue === 'cancelled')) {
                                     if (bookingCurrentProviderId) {
                                         pendingPostFeedbackAction = 'reload';
+                                        window.bookingNeedCustomerAdminFb = !!window.bookingCustomerId;
                                         openProviderPerformanceFeedbackModal(bookingCurrentProviderId, updatedValue);
+                                        return;
+                                    }
+                                    if (window.bookingCustomerId && typeof window.openCustomerPerformanceFeedbackModal === 'function') {
+                                        window.openCustomerPerformanceFeedbackModal(window.bookingCustomerId, updatedValue);
                                         return;
                                     }
                                 }
@@ -1956,11 +1963,4 @@
 
     </script>
 
-    <script>
-        $(document).ready(function() {
-            $('.without-search').select2({
-                minimumResultsForSearch: Infinity
-            });
-        });
-    </script>
 @endpush

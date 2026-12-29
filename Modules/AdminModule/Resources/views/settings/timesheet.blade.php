@@ -126,7 +126,7 @@
                                step="1"
                                value="{{ old('popup_interval_value', $popupIntervalValue) }}"
                                required>
-                        <select id="popup_interval_unit" name="popup_interval_unit" required>
+                        <select class="js-select" id="popup_interval_unit" name="popup_interval_unit" required>
                             @foreach(['seconds' => 'Seconds', 'minutes' => 'Minutes', 'hours' => 'Hours'] as $unit => $label)
                                 <option value="{{ $unit }}" @selected(old('popup_interval_unit', $popupIntervalUnit) === $unit)>{{ $label }}</option>
                             @endforeach

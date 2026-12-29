@@ -240,6 +240,12 @@ class LeadDataQualityScoreService
 
         $pipelinePassed = $this->pipelineFieldsComplete($lead, $data);
         $endStatePassed = $this->endStateHygieneComplete($lead, $data, $customerStatuses, $providerStatuses);
+        if ($endStatePassed && class_exists(\Modules\LeadManagement\Entities\LeadAiReview::class) && \Illuminate\Support\Facades\Schema::hasTable('lead_ai_reviews')) {
+            $review = \Modules\LeadManagement\Entities\LeadAiReview::query()->where('lead_id', $lead->id)->first();
+            if ($review && $review->mismatch) {
+                $endStatePassed = false;
+            }
+        }
 
         $checks = [
             $this->check('initial_remarks', 'Initial call remarks', self::POINTS_INITIAL_REMARKS, $hasInitialRemarks),

@@ -163,7 +163,7 @@
                     <form class="row g-2 align-items-end mb-3" method="GET" action="{{ route('admin.in-app-calls.index') }}">
                         <div class="col-md-3">
                             <label class="form-label mb-1">{{ translate('status') }}</label>
-                            <select class="form-control" name="status">
+                            <select class="form-control js-select" name="status">
                                 @foreach($statusOptions as $value => $label)
                                     <option value="{{ $value }}" {{ ($filters['status'] ?? '') === $value ? 'selected' : '' }}>
                                         {{ $label }}

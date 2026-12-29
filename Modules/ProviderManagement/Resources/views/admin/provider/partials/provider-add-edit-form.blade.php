@@ -446,7 +446,7 @@
 
                 <div class="mb-30">
                     <div class="form-error-wrap">
-                        <select class="select-identity theme-input-style w-100" name="company_identity_type">
+                        <select class="select-identity theme-input-style w-100 js-select" name="company_identity_type">
                             <option selected disabled>{{ translate('Select_Identity_Type') }}</option>
                             <option value="trade_license" {{ $companyIdentityType === 'trade_license' ? 'selected' : '' }}>
                                 {{ translate('Trade_License') }}
@@ -645,7 +645,7 @@
 
                 <div class="mb-30">
                     <div class="form-error-wrap">
-                        <select class="select-identity theme-input-style w-100" name="identity_type" required>
+                        <select class="select-identity theme-input-style w-100 js-select" name="identity_type" required>
                             <option selected disabled>{{ translate('Select_Identity_Type') }}</option>
                             <option value="nid" {{ $identityType === 'nid' ? 'selected' : '' }}>{{ translate('Aadhar_Card') }}</option>
                             <option value="passport" {{ $identityType === 'passport' ? 'selected' : '' }}>{{ translate('Passport') }}</option>
@@ -754,7 +754,7 @@
                     </style>
                     <label class="form-label" for="provider-district">{{ translate('District') }}</label>
                     <div class="form-error-wrap provider-district-field">
-                        <select class="theme-input-style w-100" name="district" id="provider-district" data-placeholder="{{ translate('Select_district') }}">
+                        <select class="theme-input-style w-100 js-select" name="district" id="provider-district" data-placeholder="{{ translate('Select_district') }}">
                             <option value="">{{ translate('Select_district') }}</option>
                             @foreach (\Modules\ProviderManagement\Entities\Provider::KASHMIR_DISTRICTS as $districtOption)
                                 <option value="{{ $districtOption }}" {{ old('district', $provider?->district ?? '') === $districtOption ? 'selected' : '' }}>{{ $districtOption }}</option>

@@ -35,7 +35,7 @@
                                     </div>
                                     <div class="col-md-4">
                                         <label class="form-label" for="course-difficulty">Difficulty</label>
-                                        <select id="course-difficulty" class="form-select" name="difficulty" required>
+                                        <select id="course-difficulty" class="form-select js-select" name="difficulty" required>
                                             @foreach(\Modules\AdminModule\Entities\TrainingProgram::DIFFICULTIES as $key => $label)
                                                 <option value="{{ $key }}" @selected(old('difficulty', $program->difficulty) === $key)>{{ $label }}</option>
                                             @endforeach

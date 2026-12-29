@@ -13,6 +13,7 @@ use Modules\LeadManagement\Entities\Lead;
 use Modules\LeadManagement\Entities\LeadComment;
 use Modules\LeadManagement\Entities\LeadFollowup;
 use Modules\LeadManagement\Entities\LeadTypeHistory;
+use Modules\LeadManagement\Entities\PartyAlternatePhone;
 use Modules\LeadManagement\Entities\ProviderLeadStatus;
 use Modules\LeadManagement\Services\LeadOpenStatusService;
 use Modules\ProviderManagement\Services\BookingAdminFeedbackService;
@@ -20,6 +21,10 @@ use Modules\ProviderManagement\Services\BookingAdminFeedbackService;
 class AiManagerCatalogRules
 {
     private const ACTIVE_BOOKINGS = ['pending', 'accepted', 'ongoing', 'on_hold'];
+
+    private ?string $onlyEntityType = null;
+
+    private ?string $onlyEntityId = null;
 
     public function __construct(
         private readonly LeadOpenStatusService $openLeads,
@@ -31,7 +36,24 @@ class AiManagerCatalogRules
      * @param  array<string, mixed>  $rule
      * @return list<FindingDraft>
      */
-    public function detect(string $ruleKey, array $rule): array
+    public function detect(string $ruleKey, array $rule, ?string $onlyEntityType = null, ?string $onlyEntityId = null): array
+    {
+        $this->onlyEntityType = $onlyEntityType;
+        $this->onlyEntityId = $onlyEntityId;
+
+        try {
+            return $this->detectRule($ruleKey, $rule);
+        } finally {
+            $this->onlyEntityType = null;
+            $this->onlyEntityId = null;
+        }
+    }
+
+    /**
+     * @param  array<string, mixed>  $rule
+     * @return list<FindingDraft>
+     */
+    private function detectRule(string $ruleKey, array $rule): array
     {
         return match ($ruleKey) {
             'lead.reschedule_loop' => $this->leadRescheduleLoop($ruleKey, $rule),
@@ -98,11 +120,16 @@ class AiManagerCatalogRules
     private function leadStuckUnknown(string $key, array $rule): array
     {
         $drafts = [];
-        $leads = Lead::query()->whereNull('deleted_at')->where('lead_type', 'unknown')
+        $leadQuery = Lead::query()->whereNull('deleted_at')->where('lead_type', 'unknown')
             ->where(function ($q) {
                 $q->whereExists(fn ($s) => $s->selectRaw('1')->from('lead_followups')->whereColumn('lead_followups.lead_id', 'leads.id')->where('followup_status', 'taken'))
                     ->orWhereExists(fn ($s) => $s->selectRaw('1')->from('superfone_calls')->whereColumn('superfone_calls.lead_id', 'leads.id')->where('outcome', 'answered'));
-            })
+            });
+        if (Schema::hasColumn('leads', 'non_responsive_at')) {
+            $leadQuery->whereNull('non_responsive_at');
+        }
+        $this->constrainEntity($leadQuery, 'lead');
+        $leads = $leadQuery
             ->limit(200)
             ->get();
         foreach ($leads as $lead) {
@@ -145,8 +172,10 @@ class AiManagerCatalogRules
     private function leadsClosedWithoutReason(string $key, array $rule): array
     {
         $drafts = [];
-        $leads = Lead::query()->whereNull('deleted_at')
-            ->whereIn('lead_type', ['invalid', 'future_customer', 'future_provider', 'customer', 'provider'])
+        $leadQuery = Lead::query()->whereNull('deleted_at')
+            ->whereIn('lead_type', ['invalid', 'future_customer', 'future_provider', 'customer', 'provider']);
+        $this->constrainEntity($leadQuery, 'lead');
+        $leads = $leadQuery
             ->limit(400)
             ->get();
         foreach ($leads as $lead) {
@@ -203,9 +232,11 @@ class AiManagerCatalogRules
     {
         $hours = max(1, (int) ($rule['hours'] ?? 48));
         $drafts = [];
-        $leads = Lead::query()->whereNull('deleted_at')
+        $leadQuery = Lead::query()->whereNull('deleted_at')
             ->where('hunting_status', Lead::HUNTING_PUBLISHED)
-            ->where('hunting_started_at', '<', now()->subHours($hours))
+            ->where('hunting_started_at', '<', now()->subHours($hours));
+        $this->constrainEntity($leadQuery, 'lead');
+        $leads = $leadQuery
             ->limit(200)
             ->get();
         foreach ($leads as $lead) {
@@ -319,14 +350,15 @@ class AiManagerCatalogRules
             return [];
         }
         $drafts = [];
-        foreach (Lead::query()->whereNull('deleted_at')->where('lead_type', 'provider')->limit(400)->get() as $lead) {
+        $providerPhones = $this->providerAccountPhones();
+        $completedProviderLeads = Lead::query()->whereNull('deleted_at')->where('lead_type', 'provider');
+        $this->constrainEntity($completedProviderLeads, 'lead');
+        foreach ($completedProviderLeads->limit(400)->get() as $lead) {
             $data = $this->historyData($lead->id, 'provider');
             if (! in_array((int) ($data['provider_lead_status_id'] ?? 0), $statusIds, true)) {
                 continue;
             }
-            $last10 = ProviderPhone::last10((string) $lead->phone_number);
-            $exists = $last10 && DB::table('providers')->whereNull('deleted_at')->where('contact_phone_digits', $last10)->exists();
-            if ($exists) {
+            if ($this->leadPhoneMatchesProviderAccount($lead, $providerPhones)) {
                 continue;
             }
             $drafts[] = $this->leadDraft($key, $rule, $lead, 'The provider lead is completed, but no provider account matches this phone.');
@@ -345,7 +377,9 @@ class AiManagerCatalogRules
         $customerStatuses = CustomerLeadStatus::query()->get()->keyBy('id');
         $providerStatuses = ProviderLeadStatus::query()->get()->keyBy('id');
         $drafts = [];
-        $leads = Lead::query()->whereNull('deleted_at')->orderByDesc('updated_at')->limit(200)->get();
+        $qualityLeads = Lead::query()->whereNull('deleted_at')->orderByDesc('updated_at');
+        $this->constrainEntity($qualityLeads, 'lead');
+        $leads = $qualityLeads->limit(200)->get();
         foreach ($leads as $lead) {
             $histories = LeadTypeHistory::query()->where('lead_id', $lead->id)->orderByDesc('id')->get();
             if ($this->openLeads->isLeadOpenByTypeHistory($lead, $histories->first(), $customerStatuses, $providerStatuses)) {
@@ -434,7 +468,9 @@ class AiManagerCatalogRules
     {
         $hours = max(1, (int) ($rule['hours'] ?? 48));
         $drafts = [];
-        foreach (Booking::query()->where('booking_status', 'ongoing')->where('service_schedule', '<', now()->subHours($hours))->limit(200)->get() as $booking) {
+        $ongoingQuery = Booking::query()->where('booking_status', 'ongoing')->where('service_schedule', '<', now()->subHours($hours));
+        $this->constrainEntity($ongoingQuery, 'booking');
+        foreach ($ongoingQuery->limit(200)->get() as $booking) {
             $drafts[] = $this->bookingDraft($key, $rule, $booking, ($booking->readable_id ?: 'Booking').' has been ongoing more than '.$hours.' hours past the schedule.', 'booking_status');
         }
 
@@ -449,7 +485,9 @@ class AiManagerCatalogRules
     {
         $hours = max(1, (int) ($rule['hours'] ?? 4));
         $drafts = [];
-        foreach (Booking::query()->where('booking_status', 'pending_cancellation')->where('updated_at', '<', now()->subHours($hours))->limit(200)->get() as $booking) {
+        $cancelQuery = Booking::query()->where('booking_status', 'pending_cancellation')->where('updated_at', '<', now()->subHours($hours));
+        $this->constrainEntity($cancelQuery, 'booking');
+        foreach ($cancelQuery->limit(200)->get() as $booking) {
             $drafts[] = $this->bookingDraft($key, $rule, $booking, ($booking->readable_id ?: 'Booking').' has waited more than '.$hours.' hours for a cancellation decision.', 'booking_status');
         }
 
@@ -464,7 +502,9 @@ class AiManagerCatalogRules
     {
         $hours = max(1, (int) ($rule['hours'] ?? 2));
         $drafts = [];
-        foreach (Booking::query()->where('is_verified', 0)->whereIn('booking_status', self::ACTIVE_BOOKINGS)->where('created_at', '<', now()->subHours($hours))->limit(200)->get() as $booking) {
+        $verifyQuery = Booking::query()->where('is_verified', 0)->whereIn('booking_status', self::ACTIVE_BOOKINGS)->where('created_at', '<', now()->subHours($hours));
+        $this->constrainEntity($verifyQuery, 'booking');
+        foreach ($verifyQuery->limit(200)->get() as $booking) {
             $drafts[] = $this->bookingDraft($key, $rule, $booking, ($booking->readable_id ?: 'Booking').' is still unverified after '.$hours.' hours.', 'booking_status');
         }
 
@@ -481,11 +521,13 @@ class AiManagerCatalogRules
             return [];
         }
         $hours = max(1, (int) ($rule['hours'] ?? 4));
-        $rows = DB::table('booking_offline_payments')
+        $offlineQuery = DB::table('booking_offline_payments')
             ->join('bookings', 'bookings.id', '=', 'booking_offline_payments.booking_id')
             ->whereNull('bookings.deleted_at')
             ->where('booking_offline_payments.payment_status', 'pending')
-            ->where('booking_offline_payments.created_at', '<', now()->subHours($hours))
+            ->where('booking_offline_payments.created_at', '<', now()->subHours($hours));
+        $this->constrainEntity($offlineQuery, 'booking', 'bookings.id');
+        $rows = $offlineQuery
             ->limit(200)
             ->get(['booking_offline_payments.id', 'booking_offline_payments.booking_id', 'bookings.assignee_id', 'bookings.readable_id']);
         $drafts = [];
@@ -515,10 +557,12 @@ class AiManagerCatalogRules
     private function bookingsCompletedUnpaid(string $key, array $rule): array
     {
         $drafts = [];
-        $bookings = Booking::query()
+        $unpaidQuery = Booking::query()
             ->where('booking_status', 'completed')
             ->where('is_paid', 0)
-            ->where(fn ($q) => $q->whereNull('allow_complete_without_full_payment')->orWhere('allow_complete_without_full_payment', 0))
+            ->where(fn ($q) => $q->whereNull('allow_complete_without_full_payment')->orWhere('allow_complete_without_full_payment', 0));
+        $this->constrainEntity($unpaidQuery, 'booking');
+        $bookings = $unpaidQuery
             ->limit(200)
             ->get();
         foreach ($bookings as $booking) {
@@ -536,13 +580,12 @@ class AiManagerCatalogRules
     {
         $hours = max(1, (int) ($rule['hours'] ?? 24));
         $drafts = [];
-        foreach (Booking::query()->where('booking_status', 'completed')->where('updated_at', '<', now()->subHours($hours))->limit(200)->get() as $booking) {
+        $feedbackQuery = Booking::query()->where('booking_status', 'completed')->where('updated_at', '<', now()->subHours($hours));
+        $this->constrainEntity($feedbackQuery, 'booking');
+        foreach ($feedbackQuery->limit(200)->get() as $booking) {
             $customerDone = $this->feedback->customerFeedbackResolved($booking);
-            $providerSkipped = ! empty($booking->admin_provider_feedback_skipped_at);
-            if ($customerDone && ($providerSkipped || empty($booking->provider_id))) {
-                continue;
-            }
-            if ($customerDone && $providerSkipped) {
+            $providerDone = $this->feedback->providerFeedbackResolved($booking);
+            if ($customerDone && $providerDone) {
                 continue;
             }
             $drafts[] = $this->bookingDraft($key, $rule, $booking, ($booking->readable_id ?: 'Booking').' was completed more than '.$hours.' hours ago and feedback is still missing.');
@@ -583,10 +626,12 @@ class AiManagerCatalogRules
     {
         $hours = max(1, (int) ($rule['hours'] ?? 24));
         $drafts = [];
-        $bookings = Booking::query()
+        $reopenQuery = Booking::query()
             ->whereNotNull('last_reopen_event_at')
             ->whereNull('reopen_resolved_at')
-            ->where('last_reopen_event_at', '<', now()->subHours($hours))
+            ->where('last_reopen_event_at', '<', now()->subHours($hours));
+        $this->constrainEntity($reopenQuery, 'booking');
+        $bookings = $reopenQuery
             ->limit(200)
             ->get();
         foreach ($bookings as $booking) {
@@ -603,12 +648,14 @@ class AiManagerCatalogRules
     private function callsAnsweredNoNotes(string $key, array $rule): array
     {
         $seconds = max(1, (int) ($rule['seconds'] ?? 60));
-        $rows = DB::table('superfone_calls')
+        $callQuery = DB::table('superfone_calls')
             ->whereNull('deleted_at')
             ->where('outcome', 'answered')
             ->where('duration_seconds', '>', $seconds)
             ->whereNotNull('lead_followup_id')
-            ->orderByDesc('started_at')
+            ->orderByDesc('started_at');
+        $this->constrainEntity($callQuery, 'call');
+        $rows = $callQuery
             ->limit(200)
             ->get();
         $drafts = [];
@@ -645,9 +692,11 @@ class AiManagerCatalogRules
             return [];
         }
         $minutes = max(1, (int) ($rule['minutes'] ?? 15));
-        $rows = DB::table('whatsapp_users')
+        $whatsappQuery = DB::table('whatsapp_users')
             ->whereNotNull('human_support_requested_at')
-            ->where('human_support_requested_at', '<', now()->subMinutes($minutes))
+            ->where('human_support_requested_at', '<', now()->subMinutes($minutes));
+        $this->constrainEntity($whatsappQuery, 'whatsapp_user');
+        $rows = $whatsappQuery
             ->limit(200)
             ->get();
         $drafts = [];
@@ -661,6 +710,18 @@ class AiManagerCatalogRules
             if ($replied) {
                 continue;
             }
+            $name = trim((string) ($row->name ?? '')) ?: 'WhatsApp customer';
+            $phone = trim((string) ($row->phone ?? ''));
+            $askedAt = ! empty($row->human_support_requested_at)
+                ? Carbon::parse($row->human_support_requested_at)->timezone(config('app.timezone'))->format('d M Y, g:i A')
+                : null;
+            $lastMessage = $this->lastInboundWhatsAppText($phone);
+            $problem = $name.($phone !== '' ? ' ('.$phone.')' : '').' asked to speak with a person'
+                .($askedAt ? ' at '.$askedAt : ' more than '.$minutes.' minutes ago')
+                .' and has not been answered.';
+            if ($lastMessage !== '') {
+                $problem .= ' Last message: "'.$lastMessage.'"';
+            }
             $drafts[] = new FindingDraft(
                 $key,
                 (string) $rule['severity'],
@@ -668,10 +729,10 @@ class AiManagerCatalogRules
                 (string) $row->id,
                 $this->humanOwner($row->handled_by ?? null),
                 (string) $rule['title'],
-                'A WhatsApp customer asked for a person more than '.$minutes.' minutes ago and has not been answered.',
+                $problem,
                 $rule['steps'],
-                $this->whatsappUrl(),
-                'Visit WhatsApp',
+                $this->whatsappUrl($phone, 'human_support'),
+                'Open chat',
             );
         }
 
@@ -688,11 +749,18 @@ class AiManagerCatalogRules
             return [];
         }
         $hours = max(1, (int) ($rule['hours'] ?? 1));
-        $rows = DB::table('whatsapp_messages')
+        $messageQuery = DB::table('whatsapp_messages')
             ->where('direction', 'IN')
             ->whereNull('admin_seen_at')
             ->where('created_at', '<', now()->subHours($hours))
-            ->orderBy('created_at')
+            ->orderBy('created_at');
+        if ($this->onlyEntityType === 'whatsapp_user' && $this->onlyEntityId) {
+            $phone = Schema::hasTable('whatsapp_users')
+                ? DB::table('whatsapp_users')->where('id', $this->onlyEntityId)->value('phone')
+                : null;
+            $messageQuery->where('phone', $phone ?: $this->onlyEntityId);
+        }
+        $rows = $messageQuery
             ->limit(200)
             ->get();
         $drafts = [];
@@ -704,6 +772,12 @@ class AiManagerCatalogRules
             }
             $seen[$phone] = true;
             $user = Schema::hasTable('whatsapp_users') ? DB::table('whatsapp_users')->where('phone', $phone)->first() : null;
+            $name = trim((string) ($user->name ?? '')) ?: 'WhatsApp customer';
+            $message = $this->clipWhatsAppText((string) ($row->message_text ?? ''));
+            $problem = $name.' ('.$phone.') sent a WhatsApp message that has been unread for more than '.$hours.' hour(s).';
+            if ($message !== '') {
+                $problem .= ' Message: "'.$message.'"';
+            }
             $drafts[] = new FindingDraft(
                 $key,
                 (string) $rule['severity'],
@@ -711,10 +785,10 @@ class AiManagerCatalogRules
                 $user ? (string) $user->id : $phone,
                 $user ? $this->humanOwner($user->handled_by ?? null) : null,
                 (string) $rule['title'],
-                'An inbound WhatsApp message has been unread for more than '.$hours.' hour(s).',
+                $problem,
                 $rule['steps'],
-                $this->whatsappUrl(),
-                'Visit WhatsApp',
+                $this->whatsappUrl($phone, 'chats'),
+                'Open chat',
             );
         }
 
@@ -732,7 +806,9 @@ class AiManagerCatalogRules
         }
         $hours = max(1, (int) ($rule['hours'] ?? 24));
         $drafts = [];
-        foreach (DB::table('web_provider_requests')->where('status', 'PENDING_REVIEW')->where('created_at', '<', now()->subHours($hours))->limit(200)->get() as $row) {
+        $webQuery = DB::table('web_provider_requests')->where('status', 'PENDING_REVIEW')->where('created_at', '<', now()->subHours($hours));
+        $this->constrainEntity($webQuery, 'web_request');
+        foreach ($webQuery->limit(200)->get() as $row) {
             $drafts[] = new FindingDraft(
                 $key,
                 (string) $rule['severity'],
@@ -761,7 +837,9 @@ class AiManagerCatalogRules
         }
         $hours = max(1, (int) ($rule['hours'] ?? 4));
         $drafts = [];
-        foreach (DB::table('app_custom_requests')->where('status', 'pending')->where('created_at', '<', now()->subHours($hours))->limit(200)->get() as $row) {
+        $appQuery = DB::table('app_custom_requests')->where('status', 'pending')->where('created_at', '<', now()->subHours($hours));
+        $this->constrainEntity($appQuery, 'web_request');
+        foreach ($appQuery->limit(200)->get() as $row) {
             $drafts[] = new FindingDraft(
                 $key,
                 (string) $rule['severity'],
@@ -836,7 +914,9 @@ class AiManagerCatalogRules
         }
         $hours = max(1, (int) ($rule['hours'] ?? 24));
         $drafts = [];
-        foreach (DB::table('provider_change_requests')->where('status', 2)->where('created_at', '<', now()->subHours($hours))->limit(200)->get() as $row) {
+        $changeQuery = DB::table('provider_change_requests')->where('status', 2)->where('created_at', '<', now()->subHours($hours));
+        $this->constrainEntity($changeQuery, 'provider', 'provider_id');
+        foreach ($changeQuery->limit(200)->get() as $row) {
             $drafts[] = new FindingDraft(
                 $key,
                 (string) $rule['severity'],
@@ -865,7 +945,9 @@ class AiManagerCatalogRules
         }
         $hours = max(1, (int) ($rule['hours'] ?? 48));
         $drafts = [];
-        foreach (DB::table('withdraw_requests')->where('request_status', 'pending')->where('created_at', '<', now()->subHours($hours))->limit(200)->get() as $row) {
+        $withdrawQuery = DB::table('withdraw_requests')->where('request_status', 'pending')->where('created_at', '<', now()->subHours($hours));
+        $this->constrainEntity($withdrawQuery, 'provider');
+        foreach ($withdrawQuery->limit(200)->get() as $row) {
             $drafts[] = new FindingDraft(
                 $key,
                 (string) $rule['severity'],
@@ -890,7 +972,7 @@ class AiManagerCatalogRules
     private function customerDuplicatePhones(string $key, array $rule): array
     {
         $groups = [];
-        foreach ($this->customers() as $user) {
+        foreach ($this->customers(false) as $user) {
             $phone = (string) $user->phone;
             $phoneKey = ProviderPhone::isValidMobile($phone)
                 ? ProviderPhone::last10($phone)
@@ -905,17 +987,23 @@ class AiManagerCatalogRules
             if (count($users) < 2) {
                 continue;
             }
-            $first = $users[0];
+            $owner = $users[0];
+            if ($this->onlyEntityType === 'customer' && $this->onlyEntityId) {
+                $owner = collect($users)->first(fn ($user) => (string) $user->id === (string) $this->onlyEntityId);
+                if (! $owner) {
+                    continue;
+                }
+            }
             $drafts[] = new FindingDraft(
                 $key,
                 (string) $rule['severity'],
                 'customer',
-                (string) $first->id,
+                (string) $owner->id,
                 null,
                 (string) $rule['title'],
                 count($users).' customers share phone ending '.$phoneKey.'.',
                 $rule['steps'],
-                route('admin.customer.detail', $first->id),
+                route('admin.customer.detail', $owner->id),
                 'Visit customer',
             );
         }
@@ -966,37 +1054,58 @@ class AiManagerCatalogRules
     {
         $query = Lead::query();
         $this->openLeads->restrictQueryToOpenLeads($query);
+        $this->constrainEntity($query, 'lead');
 
         return $query;
     }
 
     private function activeBookings()
     {
-        return Booking::query()->whereIn('booking_status', self::ACTIVE_BOOKINGS);
+        $query = Booking::query()->whereIn('booking_status', self::ACTIVE_BOOKINGS);
+        $this->constrainEntity($query, 'booking');
+
+        return $query;
     }
 
     private function openTickets()
     {
         $doneIds = DB::table('task_columns')->whereRaw('LOWER(name) = ?', ['done'])->pluck('id');
 
-        return DB::table('task_tickets')
+        $query = DB::table('task_tickets')
             ->whereNull('deleted_at')
             ->when($doneIds->isNotEmpty(), fn ($q) => $q->whereNotIn('column_id', $doneIds));
+        $this->constrainEntity($query, 'task_ticket', 'task_tickets.id');
+
+        return $query;
     }
 
     /**
      * @return list<object>
      */
-    private function customers(): array
+    private function customers(bool $constrain = true): array
     {
-        return DB::table('users')
+        $query = DB::table('users')
             ->whereIn('user_type', defined('CUSTOMER_USER_TYPES') ? CUSTOMER_USER_TYPES : ['customer'])
             ->whereNull('deleted_at')
             ->whereNotNull('phone')
-            ->where('phone', '!=', '')
+            ->where('phone', '!=', '');
+        if ($constrain) {
+            $this->constrainEntity($query, 'customer');
+        }
+
+        return $query
             ->limit(1000)
             ->get(['id', 'first_name', 'last_name', 'phone'])
             ->all();
+    }
+
+    private function constrainEntity($query, string $entityType, string $column = 'id')
+    {
+        if ($this->onlyEntityType === $entityType && $this->onlyEntityId !== null && $this->onlyEntityId !== '') {
+            $query->where($column, $this->onlyEntityId);
+        }
+
+        return $query;
     }
 
     /**
@@ -1058,6 +1167,91 @@ class AiManagerCatalogRules
         return array_values(array_map('strval', $fields));
     }
 
+    /**
+     * @return array<string, true>
+     */
+    private function providerAccountPhones(): array
+    {
+        $phones = [];
+        if (Schema::hasTable('providers')) {
+            $query = DB::table('providers');
+            if (Schema::hasColumn('providers', 'deleted_at')) {
+                $query->whereNull('deleted_at');
+            }
+            $columns = ['id'];
+            foreach (['company_phone', 'contact_person_phone', 'contact_phone_digits', 'user_id'] as $column) {
+                if (Schema::hasColumn('providers', $column)) {
+                    $columns[] = $column;
+                }
+            }
+            $providers = $query->get($columns);
+            $userIds = [];
+            foreach ($providers as $provider) {
+                foreach (['company_phone', 'contact_person_phone', 'contact_phone_digits'] as $column) {
+                    $digits = ProviderPhone::last10((string) ($provider->{$column} ?? ''));
+                    if ($digits !== null) {
+                        $phones[$digits] = true;
+                    }
+                }
+                if (! empty($provider->user_id)) {
+                    $userIds[] = (string) $provider->user_id;
+                }
+            }
+            if ($userIds !== [] && Schema::hasTable('users') && Schema::hasColumn('users', 'phone')) {
+                $users = DB::table('users')->whereIn('id', array_values(array_unique($userIds)));
+                if (Schema::hasColumn('users', 'deleted_at')) {
+                    $users->whereNull('deleted_at');
+                }
+                foreach ($users->get(['phone']) as $user) {
+                    $digits = ProviderPhone::last10((string) ($user->phone ?? ''));
+                    if ($digits !== null) {
+                        $phones[$digits] = true;
+                    }
+                }
+            }
+        }
+        if (Schema::hasTable('party_alternate_phones')) {
+            foreach (DB::table('party_alternate_phones')->where('owner_type', PartyAlternatePhone::OWNER_PROVIDER)->pluck('phone_digits') as $otherPhone) {
+                $digits = ProviderPhone::last10((string) $otherPhone);
+                if ($digits !== null) {
+                    $phones[$digits] = true;
+                }
+            }
+        }
+
+        return $phones;
+    }
+
+    /**
+     * @param  array<string, true>  $providerPhones
+     */
+    private function leadPhoneMatchesProviderAccount(Lead $lead, array $providerPhones): bool
+    {
+        $candidates = [];
+        $leadDigits = ProviderPhone::last10((string) $lead->phone_number);
+        if ($leadDigits !== null) {
+            $candidates[] = $leadDigits;
+        }
+        if (Schema::hasTable('party_alternate_phones')) {
+            foreach (DB::table('party_alternate_phones')
+                ->where('owner_type', PartyAlternatePhone::OWNER_PROVIDER_LEAD)
+                ->where('owner_id', (string) $lead->id)
+                ->pluck('phone_digits') as $otherPhone) {
+                $digits = ProviderPhone::last10((string) $otherPhone);
+                if ($digits !== null) {
+                    $candidates[] = $digits;
+                }
+            }
+        }
+        foreach ($candidates as $digits) {
+            if (isset($providerPhones[$digits])) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     private function blank(mixed $value): bool
     {
         if (is_array($value)) {
@@ -1072,9 +1266,42 @@ class AiManagerCatalogRules
         return Lead::assigneeIsHuman($handledBy) ? trim((string) $handledBy) : null;
     }
 
-    private function whatsappUrl(): string
+    private function whatsappUrl(?string $phone = null, string $tab = 'chats'): string
     {
-        return route('admin.whatsapp.conversations.index', ['channel' => 'whatsapp']);
+        $params = ['channel' => 'whatsapp', 'tab' => $tab];
+        $phone = trim((string) $phone);
+        if ($phone !== '') {
+            $params['phone'] = $phone;
+        }
+
+        return route('admin.whatsapp.conversations.index', $params);
+    }
+
+    private function lastInboundWhatsAppText(string $phone): string
+    {
+        if ($phone === '' || ! Schema::hasTable('whatsapp_messages')) {
+            return '';
+        }
+        $text = DB::table('whatsapp_messages')
+            ->where('phone', $phone)
+            ->where('direction', 'IN')
+            ->orderByDesc('created_at')
+            ->value('message_text');
+
+        return $this->clipWhatsAppText(is_string($text) ? $text : '');
+    }
+
+    private function clipWhatsAppText(string $value): string
+    {
+        $value = trim(preg_replace('/\s+/', ' ', $value) ?? $value);
+        if ($value === '') {
+            return '';
+        }
+        if (mb_strlen($value) <= 140) {
+            return $value;
+        }
+
+        return rtrim(mb_substr($value, 0, 139)).'…';
     }
 
     /**
@@ -1083,6 +1310,8 @@ class AiManagerCatalogRules
     private function leadDraft(string $key, array $rule, Lead $lead, string $problem, ?string $focus = null): FindingDraft
     {
         $name = trim((string) $lead->name) ?: 'Lead #'.$lead->id;
+        $phone = trim((string) ($lead->phone_number ?? ''));
+        $label = $name.' (#'.$lead->id.($phone !== '' ? ', '.$phone : '').')';
 
         return new FindingDraft(
             $key,
@@ -1091,7 +1320,7 @@ class AiManagerCatalogRules
             (string) $lead->id,
             $this->humanOwner($lead->handled_by),
             (string) $rule['title'],
-            $name.' (#'.$lead->id.'): '.$problem,
+            $label.': '.$problem,
             $rule['steps'],
             route('admin.lead.show', $lead->id),
             'Visit lead',

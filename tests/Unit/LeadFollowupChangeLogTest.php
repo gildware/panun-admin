@@ -46,7 +46,7 @@ class LeadFollowupChangeLogTest extends TestCase
         $missed = $logs[0]->changes['followup_missed'];
         $this->assertSame('Follow_up_missed', $missed['label']);
         $this->assertSame('18 November 2026 10:00 am', $missed['old']);
-        $this->assertSame('Missed', $missed['new']);
+        $this->assertSame('Missed follow-up', $missed['new']);
 
         $moved = $logs[1]->changes['followup_rescheduled'];
         $this->assertSame('18 November 2026 10:00 am', $moved['old']);

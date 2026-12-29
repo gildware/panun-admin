@@ -60,7 +60,7 @@ class CustomerPerformanceService
 
     /**
      * Completed / cancelled counts from bookings table (not feedback incidents).
-     * Cancelled matches BookingScopes::ofBookingStatus('canceled'): canceled + refunded.
+     * Cancelled counts customer-caused cancellations only.
      *
      * @param  array<int|string>  $customerIds
      * @return array<string|int, array{completed: int, cancelled: int}>
@@ -72,22 +72,31 @@ class CustomerPerformanceService
             $defaults[$id] = ['completed' => 0, 'cancelled' => 0];
         }
 
-        $rows = Booking::query()
+        $completedRows = Booking::query()
             ->whereIn('customer_id', $customerIds)
-            ->selectRaw(
-                'customer_id, SUM(CASE WHEN booking_status = ? THEN 1 ELSE 0 END) as completed_count, SUM(CASE WHEN booking_status IN (\'canceled\', \'refunded\') THEN 1 ELSE 0 END) as cancelled_count',
-                [ProviderPerformanceService::ACTION_COMPLETED]
-            )
+            ->where('booking_status', ProviderPerformanceService::ACTION_COMPLETED)
+            ->selectRaw('customer_id, COUNT(*) as completed_count')
             ->groupBy('customer_id')
             ->get();
 
-        foreach ($rows as $row) {
+        foreach ($completedRows as $row) {
             $cid = $row->customer_id;
             if (array_key_exists($cid, $defaults)) {
-                $defaults[$cid] = [
-                    'completed' => (int) $row->completed_count,
-                    'cancelled' => (int) $row->cancelled_count,
-                ];
+                $defaults[$cid]['completed'] = (int) $row->completed_count;
+            }
+        }
+
+        $cancelledRows = Booking::query()
+            ->whereIn('customer_id', $customerIds)
+            ->cancelledByCustomer()
+            ->selectRaw('customer_id, COUNT(*) as cancelled_count')
+            ->groupBy('customer_id')
+            ->get();
+
+        foreach ($cancelledRows as $row) {
+            $cid = $row->customer_id;
+            if (array_key_exists($cid, $defaults)) {
+                $defaults[$cid]['cancelled'] = (int) $row->cancelled_count;
             }
         }
 

@@ -68,7 +68,7 @@
                     <div class="filter-aside__section">
                         <label class="filter-aside__section-label" for="filter-booking-status">{{ translate('Booking_Status') }}</label>
                         <div class="filter-aside__field">
-                            <select class="booking-status-select theme-input-style w-100" name="booking_status" id="filter-booking-status">
+                            <select class="booking-status-select theme-input-style w-100 js-select" name="booking_status" id="filter-booking-status">
                                 @foreach ($bookingFilterStatusOptions as $statusKey => $statusLabel)
                                     <option value="{{ $statusKey }}" {{ $selectedBookingFilterStatus === $statusKey ? 'selected' : '' }}>
                                         {{ $statusLabel }}
@@ -113,7 +113,7 @@
                 <div class="filter-aside__section">
                     <label class="filter-aside__section-label">{{ translate('Select_Categories') }}</label>
                     <div class="filter-aside__field">
-                        <select class="category-select theme-input-style w-100" name="category_ids[]" multiple="multiple"
+                        <select class="category-select theme-input-style w-100 js-select js-select-multi" name="category_ids[]" multiple="multiple"
                             id="category_selector__select">
                             <option value="all">{{ translate('Select All') }}</option>
                             @foreach ($categories as $category)
@@ -128,7 +128,7 @@
                 <div class="filter-aside__section">
                     <label class="filter-aside__section-label">{{ translate('Select_Sub_Categories') }}</label>
                     <div class="filter-aside__field">
-                        <select class="subcategory-select theme-input-style w-100" name="sub_category_ids[]"
+                        <select class="subcategory-select theme-input-style w-100 js-select js-select-multi" name="sub_category_ids[]"
                             multiple="multiple" id="sub_category_selector__select">
                             <option value="all">{{ translate('Select All') }}</option>
                             @foreach ($subCategories as $subCategory)
@@ -143,7 +143,7 @@
                 <div class="filter-aside__section">
                     <label class="filter-aside__section-label">{{ translate('Select_Zones') }}</label>
                     <div class="filter-aside__field">
-                        <select class="zone-select theme-input-style w-100" name="zone_ids[]" multiple="multiple"
+                        <select class="zone-select theme-input-style w-100 js-select js-select-multi" name="zone_ids[]" multiple="multiple"
                             id="zone_selector__select">
                             <option value="all">{{ translate('Select All') }}</option>
                             @foreach ($zones as $zone)
@@ -158,7 +158,7 @@
                 <div class="filter-aside__section">
                     <label class="filter-aside__section-label">{{ translate('Select_Assignee') }}</label>
                     <div class="filter-aside__field">
-                        <select class="assignee-select theme-input-style w-100" name="assignee_ids[]" multiple="multiple"
+                        <select class="assignee-select theme-input-style w-100 js-select js-select-multi" name="assignee_ids[]" multiple="multiple"
                             id="assignee_selector__select">
                             <option value="all">{{ translate('Select All') }}</option>
                             <option value="__unassigned__"
@@ -179,7 +179,7 @@
                 <div class="filter-aside__section">
                     <label class="filter-aside__section-label">{{ translate('Select_Source') }}</label>
                     <div class="filter-aside__field">
-                        <select class="booking-source-select theme-input-style w-100" name="booking_sources[]" multiple="multiple"
+                        <select class="booking-source-select theme-input-style w-100 js-select js-select-multi" name="booking_sources[]" multiple="multiple"
                             id="booking_source_selector__select">
                             <option value="all">{{ translate('Select All') }}</option>
                             @foreach ($bookingSourceOptions ?? [] as $bookingSourceValue => $bookingSourceLabel)

@@ -32,7 +32,7 @@
                     'label' => translate('Account_status'),
                     'hint' => translate('Voice_field_hint_customer_active'),
                 ])
-                <select class="form-select" name="customer_active">
+                <select class="form-select js-select" name="customer_active">
                     <option value="all" {{ old('customer_active', 'active') === 'all' ? 'selected' : '' }}>{{ translate('All') }}</option>
                     <option value="active" {{ old('customer_active', 'active') === 'active' ? 'selected' : '' }}>{{ translate('Active') }}</option>
                     <option value="inactive" {{ old('customer_active') === 'inactive' ? 'selected' : '' }}>{{ translate('Inactive') }}</option>
@@ -43,7 +43,7 @@
                     'label' => translate('Voice_bulk_has_booking'),
                     'hint' => translate('Voice_field_hint_has_booking'),
                 ])
-                <select class="form-select" name="customer_has_booking">
+                <select class="form-select js-select" name="customer_has_booking">
                     <option value="all" {{ old('customer_has_booking', 'all') === 'all' ? 'selected' : '' }}>{{ translate('All') }}</option>
                     <option value="yes" {{ old('customer_has_booking') === 'yes' ? 'selected' : '' }}>{{ translate('Yes') }}</option>
                     <option value="no" {{ old('customer_has_booking') === 'no' ? 'selected' : '' }}>{{ translate('No') }}</option>
@@ -90,7 +90,7 @@
                     'label' => translate('Voice_bulk_last_booking_status'),
                     'hint' => translate('Voice_field_hint_last_booking_status'),
                 ])
-                <select class="form-select" name="customer_booking_status">
+                <select class="form-select js-select" name="customer_booking_status">
                     <option value="">{{ translate('All') }}</option>
                     @foreach($bookingStatuses as $status)
                         <option value="{{ $status }}" {{ old('customer_booking_status') === $status ? 'selected' : '' }}>{{ ucfirst(str_replace('_', ' ', $status)) }}</option>
@@ -165,7 +165,7 @@
                     'label' => translate('Voice_bulk_has_booking'),
                     'hint' => translate('Voice_field_hint_provider_has_booking'),
                 ])
-                <select class="form-select" name="provider_has_booking">
+                <select class="form-select js-select" name="provider_has_booking">
                     <option value="all" {{ old('provider_has_booking', 'all') === 'all' ? 'selected' : '' }}>{{ translate('All') }}</option>
                     <option value="yes" {{ old('provider_has_booking') === 'yes' ? 'selected' : '' }}>{{ translate('Yes') }}</option>
                     <option value="no" {{ old('provider_has_booking') === 'no' ? 'selected' : '' }}>{{ translate('No') }}</option>
@@ -188,7 +188,7 @@
                     'label' => translate('Voice_bulk_last_booking_status'),
                     'hint' => translate('Voice_field_hint_last_booking_status'),
                 ])
-                <select class="form-select" name="provider_booking_status">
+                <select class="form-select js-select" name="provider_booking_status">
                     <option value="">{{ translate('All') }}</option>
                     @foreach($bookingStatuses as $status)
                         <option value="{{ $status }}" {{ old('provider_booking_status') === $status ? 'selected' : '' }}>{{ ucfirst(str_replace('_', ' ', $status)) }}</option>
@@ -234,7 +234,7 @@
                     'label' => translate('Lead') . ' ' . translate('Status'),
                     'hint' => translate('Voice_field_hint_lead_open'),
                 ])
-                <select class="form-select" name="lead_open_status">
+                <select class="form-select js-select" name="lead_open_status">
                     <option value="all" {{ old('lead_open_status', 'all') === 'all' ? 'selected' : '' }}>{{ translate('All') }}</option>
                     <option value="open" {{ old('lead_open_status') === 'open' ? 'selected' : '' }}>{{ translate('Open') }}</option>
                     <option value="closed" {{ old('lead_open_status') === 'closed' ? 'selected' : '' }}>{{ translate('Closed') }}</option>

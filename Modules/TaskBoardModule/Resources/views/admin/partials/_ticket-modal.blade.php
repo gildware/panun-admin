@@ -118,7 +118,7 @@
 
                     <div class="ticket-side-field">
                         <label class="ticket-side-label" for="ticketColumnId">{{ translate('Status') }}</label>
-                        <select name="column_id" id="ticketColumnId" class="form-select form-select-sm" required>
+                        <select name="column_id" id="ticketColumnId" class="form-select form-select-sm js-select" required>
                             @foreach($columns as $column)
                                 <option value="{{ $column->id }}">{{ $column->name }}</option>
                             @endforeach
@@ -127,7 +127,7 @@
 
                     <div class="ticket-side-field">
                         <label class="ticket-side-label" for="ticketAssignees">{{ translate('Assignees') }}</label>
-                        <select name="assignee_ids[]" id="ticketAssignees" class="form-select form-select-sm" multiple>
+                        <select name="assignee_ids[]" id="ticketAssignees" class="form-select form-select-sm js-select js-select-multi" multiple>
                             @foreach($employees as $employee)
                                 <option value="{{ $employee->id }}">{{ trim($employee->first_name.' '.$employee->last_name) }}</option>
                             @endforeach
@@ -146,12 +146,12 @@
 
                     <div class="ticket-side-field">
                         <label class="ticket-side-label" for="ticketBookings">{{ translate('Linked_bookings') }}</label>
-                        <select name="booking_ids[]" id="ticketBookings" class="form-select form-select-sm" multiple></select>
+                        <select name="booking_ids[]" id="ticketBookings" class="form-select form-select-sm js-select js-select-multi" multiple></select>
                     </div>
 
                     <div class="ticket-side-field">
                         <label class="ticket-side-label" for="ticketLeads">{{ translate('Linked_leads') }}</label>
-                        <select name="lead_ids[]" id="ticketLeads" class="form-select form-select-sm" multiple></select>
+                        <select name="lead_ids[]" id="ticketLeads" class="form-select form-select-sm js-select js-select-multi" multiple></select>
                     </div>
                 </aside>
             </div>

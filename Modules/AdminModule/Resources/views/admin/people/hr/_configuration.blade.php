@@ -77,7 +77,7 @@
                 <input id="popup_interval_value" class="people-ws-hours" name="popup_interval_value" type="number" min="1" max="86400" step="1" value="{{ $popupIntervalValue }}" required>
             </div>
             <div>
-                <select id="popup_interval_unit" name="popup_interval_unit" required>
+                <select class="js-select" id="popup_interval_unit" name="popup_interval_unit" required>
                     @foreach(['seconds' => 'Seconds', 'minutes' => 'Minutes', 'hours' => 'Hours'] as $unit => $label)
                         <option value="{{ $unit }}" @selected($popupIntervalUnit === $unit)>{{ $label }}</option>
                     @endforeach
@@ -115,7 +115,7 @@
                             data-id="{{ $task->id }}"
                             data-name="{{ $task->name }}"
                         >Edit</button>
-                        <form method="post" action="{{ route('admin.hr.configuration.tasks.destroy', $task) }}" onsubmit="return confirm(@json('Remove '.$task->name.' from additional hours?'))">
+                        <form method="post" action="{{ route('admin.hr.configuration.tasks.destroy', $task) }}" data-confirm-message="{{ 'Remove '.$task->name.' from additional hours?' }}">
                             @csrf
                             @method('DELETE')
                             <button class="btn-pw danger" type="submit">Delete</button>

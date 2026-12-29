@@ -1,9 +1,13 @@
+@php
+    $zoneTreeOptions = $zoneTreeOptions ?? [];
+@endphp
 <fieldset id="lead-create-customer-details" class="mb-30 border-top pt-4"
           data-category="{{ old('service_category') }}"
           data-subcategory="{{ old('service_subcategory') }}"
           data-service="{{ old('service_name') }}"
           data-variant="{{ old('variant_key') }}">
     <h5 class="mb-3">{{ translate('Customer_Lead_Information') }}</h5>
+    <p class="text-muted small mb-3">Remarks fill these job fields. Change any field that looks wrong before you submit.</p>
     <div class="row g-3">
         <div class="col-lg-6">
             <label class="form-label" for="lead-create-zone">{{ translate('Zone') }}</label>
@@ -63,6 +67,16 @@
             <input type="number" name="estimated_service_value" id="lead-create-estimated-value" class="form-control" min="0" step="0.01"
                    value="{{ old('estimated_service_value') }}" placeholder="{{ translate('Estimated_job_value_for_providers') }}">
             @error('estimated_service_value')<div class="text-danger small mt-1">{{ $message }}</div>@enderror
+        </div>
+        <div class="col-lg-6">
+            <label class="form-label" for="lead-create-urgency">{{ translate('Urgency') }}</label>
+            <select name="urgency" id="lead-create-urgency" class="form-control js-select">
+                <option value="">{{ translate('Select_Urgency') }}</option>
+                @foreach(\Modules\LeadManagement\Support\LeadProgressCatalog::URGENCY as $value => $label)
+                    <option value="{{ $value }}" {{ old('urgency') === $value ? 'selected' : '' }}>{{ $label }}</option>
+                @endforeach
+            </select>
+            @error('urgency')<div class="text-danger small mt-1">{{ $message }}</div>@enderror
         </div>
         <div class="col-12">
             <label class="form-label" for="lead-create-service-description">{{ translate('Service_Additional_Details_(Optional)') }}</label>

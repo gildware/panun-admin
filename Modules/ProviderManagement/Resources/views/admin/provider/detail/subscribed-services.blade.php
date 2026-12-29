@@ -73,7 +73,7 @@
                                             <div class="flex-shrink-0 ms-sm-auto subscribed-services-category-filter-wrap" style="width: min(20rem, 100%);">
                                                 <label class="visually-hidden" for="subscribed-services-category-filter">{{ translate('Category') }}</label>
                                                 <select id="subscribed-services-category-filter"
-                                                        class="subscribed-services-category-filter w-100"
+                                                        class="subscribed-services-category-filter w-100 js-select js-select-multi"
                                                         name="category_ids[]"
                                                         multiple="multiple"
                                                         data-placeholder="{{ translate('Select_Categories') }}">

@@ -70,7 +70,7 @@
                 <div class="filter-aside__category_select">
                     <h4 class="fw-normal mb-2">{{translate('Select_Categories')}}</h4>
                     <div class="mb-30">
-                        <select class="category-select theme-input-style w-100" name="category_ids[]"
+                        <select class="category-select theme-input-style w-100 js-select js-select-multi" name="category_ids[]"
                                 multiple="multiple">
                             @foreach($categories as $category)
                                 <option
@@ -84,7 +84,7 @@
                 <div class="filter-aside__category_select">
                     <h4 class="fw-normal mb-2">{{translate('Select_Sub_Categories')}}</h4>
                     <div class="mb-30">
-                        <select class="sub-category-select theme-input-style w-100" name="sub_category_ids[]"
+                        <select class="sub-category-select theme-input-style w-100 js-select js-select-multi" name="sub_category_ids[]"
                                 multiple="multiple">
                             @foreach($subCategories as $sub_category)
                                 <option

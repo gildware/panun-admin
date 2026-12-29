@@ -302,7 +302,7 @@
                     </p>
                     <div class="mb-3">
                         <label class="form-label" for="contacted_by">{{translate('Contacted_by')}}</label>
-                        <select class="js-select-modal form-control" name="contacted_by" id="contacted_by">
+                        <select class="js-select-modal form-control js-select" name="contacted_by" id="contacted_by">
                             @foreach($employees as $employee)
                                 <option value="{{ $employee->id }}" {{ auth()->id() == $employee->id ? 'selected' : '' }}>
                                     {{ trim($employee->first_name . ' ' . $employee->last_name) ?: $employee->id }}

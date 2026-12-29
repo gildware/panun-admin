@@ -175,7 +175,7 @@
                             <div class="col-md-6">
                                 <div class="mb-3">
                                     <label class="form-label">{{ translate('Booking_Source') }} *</label>
-                                    <select name="booking_source" class="form-control" required>
+                                    <select name="booking_source" class="form-control js-select" required>
                                         <option value="">{{ translate('Select_Source') }}</option>
                                         <option value="whatsapp" {{ old('booking_source', request('booking_source')) == 'whatsapp' ? 'selected' : '' }}>{{ translate('Whatsapp') }}</option>
                                         <option value="call" {{ old('booking_source', request('booking_source')) == 'call' ? 'selected' : '' }}>{{ translate('Call') }}</option>

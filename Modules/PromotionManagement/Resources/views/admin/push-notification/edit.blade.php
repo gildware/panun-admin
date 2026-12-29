@@ -39,7 +39,7 @@
                                         <div class="row">
                                             <div class="col-lg-6">
                                                 <div class="mb-30">
-                                                    <select class="select-zone theme-input-style w-100"
+                                                    <select class="select-zone theme-input-style w-100 js-select js-select-multi"
                                                             name="zone_ids[]" id="zone_selector__select" multiple="multiple">
                                                         <option value="all">{{translate('Select All')}}</option>
                                                         @foreach($zones as $zone)
@@ -50,7 +50,7 @@
                                             </div>
                                             <div class="col-lg-6">
                                                 <div class="mb-30">
-                                                    <select class="select-user theme-input-style w-100"
+                                                    <select class="select-user theme-input-style w-100 js-select js-select-multi"
                                                             name="to_users[]" id="user_selector__select" multiple="multiple">
                                                         <option value="all">{{translate('all')}}</option>
                                                         <option value="customer" {{in_array('customer',$pushNotification->to_users)?'selected':''}}>

@@ -85,7 +85,7 @@
                                         <div class="form-floating mb-30">
                                             <label class="input-label d-block mb-2">{{ translate('Service_Zones') }} <span class="text-danger">*</span></label>
                                             <p class="text-muted fz-12 mb-2">{{ translate('Hold_Ctrl_or_Cmd_to_select_multiple_zones') }}</p>
-                                            <select class="select-zone theme-input-style w-100" name="zone_ids[]" multiple required size="8">
+                                            <select class="select-zone theme-input-style w-100 js-select js-select-multi" name="zone_ids[]" multiple required>
                                                 @foreach($zones as $zone)
                                                     <option value="{{ $zone->id }}" {{ $provider->zones->contains('id', $zone->id) ? 'selected' : '' }}>{{ $zone->name }}</option>
                                                 @endforeach

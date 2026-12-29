@@ -48,7 +48,7 @@
     <p class="people-ws-note">Choose a new date to record an appraisal. That keeps every earlier salary. Choosing a date already on file replaces only that date.</p>
     <div class="people-ws-form-grid">
         <div class="field"><label for="salary_user">Person</label>
-            <select id="salary_user" name="user_id" required>
+            <select class="js-select" id="salary_user" name="user_id" required>
                 @foreach($staff as $person)
                     <option value="{{ $person->id }}" @selected(old('user_id') === $person->id)>{{ $workspace->displayName($person) }}</option>
                 @endforeach

@@ -39,7 +39,7 @@
                 <div class="filter-aside__category_select">
                     <h4 class="fw-normal mb-2">{{translate('Select_Categories')}}</h4>
                     <div class="mb-30">
-                        <select class="category-select theme-input-style w-100" name="category_ids[]"
+                        <select class="category-select theme-input-style w-100 js-select js-select-multi" name="category_ids[]"
                                 multiple="multiple">
                             @foreach($categories as $category)
                                 <option
@@ -53,7 +53,7 @@
                 <div class="filter-aside__category_select">
                     <h4 class="fw-normal mb-2">{{translate('Select_Sub_Categories')}}</h4>
                     <div class="mb-30">
-                        <select class="subcategory-select theme-input-style w-100" name="sub_category_ids[]"
+                        <select class="subcategory-select theme-input-style w-100 js-select js-select-multi" name="sub_category_ids[]"
                                 multiple="multiple">
                             @foreach($subCategories as $subCategory)
                                 <option
@@ -67,7 +67,7 @@
                 <div class="filter-aside__zone_select">
                     <h4 class="mb-2 fw-normal">{{translate('Select_Zones')}}</h4>
                     <div class="mb-30">
-                        <select class="zone-select theme-input-style w-100" name="zone_ids[]" multiple="multiple">
+                        <select class="zone-select theme-input-style w-100 js-select js-select-multi" name="zone_ids[]" multiple="multiple">
                             @foreach($zones as $zone)
                                 <option
                                     value="{{$zone->id}}" {{in_array($zone->id,$queryParams['zone_ids']??[])?'selected':''}}>

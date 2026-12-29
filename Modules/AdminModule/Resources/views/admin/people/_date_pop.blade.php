@@ -62,6 +62,9 @@
             }
             monthSelect.value = String(month);
             yearSelect.value = String(year);
+            if (typeof window.initAdminCompactPickers === "function") {
+                window.initAdminCompactPickers(pop);
+            }
             grid.replaceChildren();
             var start = (new Date(year, month, 1).getDay() + 6) % 7;
             var days = new Date(year, month + 1, 0).getDate();

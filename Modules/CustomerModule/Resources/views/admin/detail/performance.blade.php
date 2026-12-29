@@ -132,7 +132,7 @@
                         </div>
                         <div class="col-xl-3 col-md-6">
                             <div class="perf-metric">
-                                <div class="perf-metric__label">{{ translate('Total_Bookings_Cancelled') }}</div>
+                                <div class="perf-metric__label">{{ translate('Customer cancellations') }}</div>
                                 <div class="perf-metric__value">{{ $bookingsCancelled }}</div>
                             </div>
                         </div>
@@ -176,11 +176,18 @@
                                     <th>{{ translate('Action') }}</th>
                                     <th>{{ translate('Type') }}</th>
                                     <th>{{ translate('Tags') }}</th>
+                                    <th>{{ translate('Score') }}</th>
                                     <th>{{ translate('Booking_Id') }}</th>
                                     <th>{{ translate('Notes') }}</th>
+                                    <th>{{ translate('Action') }}</th>
                                 </tr>
                                 </thead>
                                 <tbody>
+                                @php
+                                    $customerTagLabels = \Modules\ProviderManagement\Entities\FeedbackTagConfig::query()
+                                        ->where('entity_type', 'customer')
+                                        ->pluck('label', 'tag_key');
+                                @endphp
                                 @forelse($incidents as $incident)
                                     @php
                                         $actionLabel = match($incident->action_type) {
@@ -191,19 +198,25 @@
                                         $typeLabel = match($incident->incident_type) {
                                             'COMPLAINT' => translate('Complaint'),
                                             'POSITIVE_FEEDBACK' => translate('Positive Feedback'),
-                                            'NON_COMPLAINT' => translate('Non-Complaint'),
+                                            'NON_COMPLAINT' => translate('No issue'),
                                             default => $incident->incident_type,
                                         };
                                         $tagsLabel = collect((array)($incident->tags ?? []))
-                                            ->map(fn ($tag) => str_replace('_', ' ', ucfirst($tag)))
+                                            ->map(fn ($tag) => $customerTagLabels[$tag] ?? str_replace('_', ' ', ucfirst($tag)))
                                             ->implode(', ');
                                         $notes = $incident->notes ?: '-';
+                                        $editType = match($incident->incident_type) {
+                                            'COMPLAINT' => 'complaint',
+                                            'POSITIVE_FEEDBACK' => 'positive_feedback',
+                                            default => 'non_complaint',
+                                        };
                                     @endphp
                                     <tr>
                                         <td class="text-nowrap">{{ $incident->created_at?->format('Y-m-d H:i') }}</td>
                                         <td class="fw-bold">{{ $actionLabel }}</td>
                                         <td>{{ $typeLabel }}</td>
                                         <td style="max-width:420px;">{{ $tagsLabel ?: '-' }}</td>
+                                        <td>{{ (int) ($incident->score_delta ?? 0) }}</td>
                                         <td>
                                             @if($incident->booking)
                                                 <a href="{{ route('admin.booking.details', [$incident->booking_id]) }}"
@@ -215,10 +228,23 @@
                                             @endif
                                         </td>
                                         <td style="max-width:420px;">{{ $notes }}</td>
+                                        <td>
+                                            @if($incident->isStaffFeedback())
+                                                <button type="button" class="btn btn-sm btn-outline-primary js-edit-performance-incident"
+                                                        data-incident-id="{{ $incident->id }}"
+                                                        data-incident-type="{{ $editType }}"
+                                                        data-tags="{{ implode(',', (array) ($incident->tags ?? [])) }}"
+                                                        data-notes="{{ $incident->notes }}">
+                                                    {{ translate('Correct') }}
+                                                </button>
+                                            @else
+                                                <span class="text-muted fs-12">{{ translate('Automatic') }}</span>
+                                            @endif
+                                        </td>
                                     </tr>
                                 @empty
                                     <tr>
-                                        <td colspan="6" class="text-center text-muted py-4">
+                                        <td colspan="8" class="text-center text-muted py-4">
                                             {{ translate('No_incidents_found') }}
                                         </td>
                                     </tr>
@@ -235,6 +261,8 @@
             </div>
         </div>
     </div>
+
+    @include('providermanagement::admin.partials.performance-incident-edit-modal', ['feedbackEntity' => 'customer'])
 
     <div class="modal fade" id="customerStatusConfirmModal" tabindex="-1" aria-hidden="true">
         <div class="modal-dialog modal-dialog-centered">

@@ -172,7 +172,7 @@
                                     <div class="mb-30">
                                         <label class="input-label d-block mb-2">{{ translate('Service_Zones') }} <span class="text-danger">*</span></label>
                                         <p class="text-muted fz-12 mb-2">{{ translate('Hold_Ctrl_or_Cmd_to_select_multiple_zones') }}</p>
-                                        <select class="select-identity theme-input-style w-100" name="zone_ids[]" multiple required size="8">
+                                        <select class="select-identity theme-input-style w-100 js-select js-select-multi" name="zone_ids[]" multiple required>
                                             @foreach($zones as $zone)
                                                 <option value="{{ $zone->id }}"
                                                     {{ in_array((string) $zone->id, array_map('strval', (array) old('zone_ids', [])), true) ? 'selected' : '' }}>
@@ -229,7 +229,7 @@
 
                                         <div class="mb-30">
                                             <div class="form-error-wrap">
-                                                <select class="select-identity theme-input-style w-100"
+                                                <select class="select-identity theme-input-style w-100 js-select"
                                                         name="company_identity_type" required>
                                                     <option selected disabled>{{translate('Select_Identity_Type')}}</option>
                                                     <option value="trade_license"
@@ -284,7 +284,7 @@
                                     <h4 class="c1 mb-20">{{translate('Business_Information')}}</h4>
                                     <div class="mb-30">
                                         <div class="form-error-wrap">
-                                            <select class="select-identity theme-input-style w-100" name="identity_type" required>
+                                            <select class="select-identity theme-input-style w-100 js-select" name="identity_type" required>
                                                 <option selected disabled>{{translate('Select_Identity_Type')}}</option>
                                                 <option value="nid"
                                                         {{old('identity_type', 'nid') == 'nid' ? 'selected' : ''}}>

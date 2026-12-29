@@ -2108,7 +2108,7 @@ class QuickPhoneLookupService
         $threadStatus = null;
         if ($chatPhone && Schema::hasTable('whatsapp_chat_thread_meta') && Schema::hasTable('whatsapp_chat_statuses')) {
             $meta = WhatsAppChatThreadMeta::query()
-                ->with('status:id,name,color')
+                ->with('status:id,name')
                 ->whereIn('phone', WhatsAppThreadPhoneKeys::keys($chatPhone))
                 ->first();
             if ($meta?->status) {

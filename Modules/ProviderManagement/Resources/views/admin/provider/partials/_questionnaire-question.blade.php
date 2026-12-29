@@ -28,7 +28,7 @@
                 : $selectedSingle === 'other';
         @endphp
         <select
-            class="form-control pk-q-select js-pk-q-select2"
+            class="form-control pk-q-select js-pk-q-select2 js-select js-select-multi"
             id="q-{{ $qid }}"
             name="answers[{{ $qid }}]{{ $type === 'multi_select' ? '[]' : '' }}"
             @if($type === 'multi_select') multiple @endif
@@ -115,7 +115,7 @@
             </div>
             <div class="col-sm-2 col-md-2">
                 <label class="form-label" for="q-{{ $question['from_period_key'] }}">AM/PM</label>
-                <select class="form-control" id="q-{{ $question['from_period_key'] }}" name="answers[{{ $question['from_period_key'] }}]">
+                <select class="form-control js-select" id="q-{{ $question['from_period_key'] }}" name="answers[{{ $question['from_period_key'] }}]">
                     <option value="AM" {{ $val($question['from_period_key'], 'AM') === 'AM' ? 'selected' : '' }}>AM</option>
                     <option value="PM" {{ $val($question['from_period_key']) === 'PM' ? 'selected' : '' }}>PM</option>
                 </select>
@@ -126,7 +126,7 @@
             </div>
             <div class="col-sm-2 col-md-2">
                 <label class="form-label" for="q-{{ $question['to_period_key'] }}">AM/PM</label>
-                <select class="form-control" id="q-{{ $question['to_period_key'] }}" name="answers[{{ $question['to_period_key'] }}]">
+                <select class="form-control js-select" id="q-{{ $question['to_period_key'] }}" name="answers[{{ $question['to_period_key'] }}]">
                     <option value="AM" {{ $val($question['to_period_key']) === 'AM' ? 'selected' : '' }}>AM</option>
                     <option value="PM" {{ $val($question['to_period_key'], 'PM') === 'PM' ? 'selected' : '' }}>PM</option>
                 </select>

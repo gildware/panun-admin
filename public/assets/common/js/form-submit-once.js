@@ -29,6 +29,12 @@
         if (tag !== 'BUTTON' && !(tag === 'INPUT' && (el.type === 'submit' || el.type === 'button'))) {
             return false;
         }
+        if (el.form && el.form.getAttribute('data-wrapup-async-link') === '1') {
+            return false;
+        }
+        if (el.closest && el.closest('#call-link-lead-modal, #call-wrapup-link-confirm-modal')) {
+            return false;
+        }
         if (el.type === 'submit') {
             return true;
         }
@@ -112,6 +118,11 @@
 
         queueMicrotask(function () {
             if (event.defaultPrevented) {
+                armed = null;
+                return;
+            }
+            if (form.getAttribute('data-wrapup-async-link') === '1') {
+                armed = null;
                 return;
             }
 

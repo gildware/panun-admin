@@ -11,7 +11,7 @@
         {{ translate('Lead_Temperature') }}@if($temperatureRequired) *@endif
     </label>
     <select name="{{ $temperatureName }}"
-            class="{{ $temperatureClass }}"
+            class="{{ $temperatureClass }} js-select"
             @if($temperatureId) id="{{ $temperatureId }}" @endif
             @if($temperatureRequired) required @endif
             @if($temperatureDisabled) disabled @endif>

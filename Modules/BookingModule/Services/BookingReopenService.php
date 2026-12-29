@@ -209,6 +209,7 @@ class BookingReopenService
             'booking_id' => $source->id,
             'action_type' => ProviderPerformanceService::ACTION_REOPENED,
             'incident_type' => ProviderPerformanceService::INCIDENT_COMPLAINT,
+            'source' => \Modules\ProviderManagement\Services\BookingAdminFeedbackService::SOURCE_SYSTEM,
             'tags' => $tags,
             'score_delta' => $score,
             'notes' => $notes ?: null,

@@ -183,8 +183,8 @@ return [
             'severity' => 'medium',
             'tier' => 'standard',
             'group' => 'leads',
-            'fields' => ['zone_id', 'area_id', 'service_category', 'service_subcategory', 'estimated_service_at', 'service_description', 'remarks'],
-            'field_choices' => ['zone_id', 'area_id', 'service_category', 'service_subcategory', 'estimated_service_at', 'service_description', 'remarks'],
+            'fields' => ['service_subcategory', 'zone_id', 'area_id', 'estimated_service_at', 'service_description'],
+            'field_choices' => ['service_subcategory', 'zone_id', 'area_id', 'estimated_service_at', 'service_description'],
             'title' => 'Customer lead is missing details',
             'steps' => [
                 'Open the lead.',
@@ -197,10 +197,10 @@ return [
             'severity' => 'high',
             'tier' => 'standard',
             'group' => 'leads',
-            'title' => 'Lead is marked booked but has no booking',
+            'title' => 'Booked lead booking is not linked',
             'steps' => [
                 'Open the lead.',
-                'Create the booking, or link the existing booking.',
+                'Link the existing booking to this lead, or create the booking.',
                 'Save.',
             ],
         ],
@@ -474,7 +474,7 @@ return [
             'group' => 'comms',
             'minutes' => 15,
             'title' => 'WhatsApp customer is waiting for a person',
-            'steps' => ['Open the WhatsApp chat.', 'Reply to the customer.', 'Hand the chat back when done.'],
+            'steps' => ['Open the customer WhatsApp chat.', 'Read the last message and reply.', 'Stay with the chat until it is handed back.'],
         ],
         'whatsapp.unread_inbound' => [
             'enabled' => true,
@@ -483,7 +483,7 @@ return [
             'group' => 'comms',
             'hours' => 1,
             'title' => 'WhatsApp message is unread',
-            'steps' => ['Open the WhatsApp chat.', 'Read the message.', 'Reply if needed.'],
+            'steps' => ['Open the customer WhatsApp chat.', 'Read the unread message.', 'Reply if the customer needs help.'],
         ],
         'intake.web_provider_request_stale' => [
             'enabled' => true,

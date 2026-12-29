@@ -12,6 +12,15 @@
     .aim-field { margin-bottom: 12px; }
     .aim-field label { display: block; font-size: 12px; font-weight: 700; margin-bottom: 4px; }
     .aim-field input[type="text"], .aim-field input[type="number"], .aim-field input[type="time"], .aim-field select, .aim-field textarea { width: 100%; max-width: 420px; min-height: 36px; border: 1px solid #d1d5db; border-radius: 8px; padding: 6px 10px; }
+    .aim-field .select2-container, .aim-rule-grid .select2-container { width: 100% !important; max-width: 420px; }
+    .aim-rule-grid .select2-container { max-width: none; }
+    .aim-field .select2-container--default .select2-selection--single,
+    .aim-field .select2-container--default .select2-selection--multiple,
+    .aim-rule-grid .select2-container--default .select2-selection--single {
+        min-height: 36px;
+        border: 1px solid #d1d5db;
+        border-radius: 8px;
+    }
     .aim-check { display: flex; align-items: center; gap: 8px; font-size: 13px; margin-bottom: 6px; }
     .aim-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
     .aim-rule { border-top: 1px solid #f1f5f9; padding: 10px 0; }
@@ -76,14 +85,14 @@
                 @endforeach
                 <div class="aim-field">
                     <label>Employee data scope</label>
-                    <select name="assistant_scope">
+                    <select name="assistant_scope" class="js-select" data-placeholder="Search scope">
                         <option value="own" @selected(config('ai_manager.assistant.scope') === 'own')>Own records only</option>
                         <option value="permitted" @selected(config('ai_manager.assistant.scope', 'permitted') === 'permitted')>Records they can view</option>
                     </select>
                 </div>
                 <div class="aim-field">
                     <label>Turn the assistant off for these employees</label>
-                    <select name="assistant_disabled_user_ids[]" multiple size="5">
+                    <select name="assistant_disabled_user_ids[]" class="js-select" multiple data-placeholder="Search employees">
                         @foreach($employees as $employee)
                             <option value="{{ $employee->id }}" @selected(in_array($employee->id, config('ai_manager.assistant.disabled_user_ids', []), true))>{{ trim($employee->first_name.' '.$employee->last_name) }}</option>
                         @endforeach
@@ -131,7 +140,7 @@
                 <div class="aim-field"><label>Holidays, comma-separated dates</label><input type="text" name="holidays" value="{{ implode(', ', config('ai_manager.notifications.holidays', [])) }}"></div>
                 <div class="aim-field">
                     <label>Outside working hours</label>
-                    <select name="outside_hours">
+                    <select name="outside_hours" class="js-select" data-placeholder="Search hours option">
                         <option value="digest" @selected(config('ai_manager.notifications.outside_hours') === 'digest')>Hold push and add to the next digest</option>
                         <option value="send" @selected(config('ai_manager.notifications.outside_hours') === 'send')>Send anyway</option>
                     </select>
@@ -139,7 +148,7 @@
                 <div class="aim-field"><label>Max push per user per hour</label><input type="number" min="1" name="max_per_hour" value="{{ config('ai_manager.notifications.max_per_hour') }}"></div>
                 <div class="aim-field">
                     <label>Minimum severity for a push</label>
-                    <select name="min_severity">
+                    <select name="min_severity" class="js-select" data-placeholder="Search severity">
                         @foreach(['critical', 'high', 'medium', 'low'] as $sev)
                             <option value="{{ $sev }}" @selected(config('ai_manager.notifications.min_severity') === $sev)>{{ $sev }}</option>
                         @endforeach
@@ -147,7 +156,7 @@
                 </div>
                 <div class="aim-field">
                     <label>Re-notify</label>
-                    <select name="renotify">
+                    <select name="renotify" class="js-select" data-placeholder="Search re-notify">
                         <option value="severity_bump" @selected(config('ai_manager.notifications.renotify', 'severity_bump') === 'severity_bump')>Only on severity bump</option>
                         <option value="hours" @selected(config('ai_manager.notifications.renotify') === 'hours')>Every N hours while open</option>
                     </select>
@@ -164,7 +173,7 @@
                 <label class="aim-check"><input type="checkbox" name="escalation_enabled" value="1" @checked(config('ai_manager.escalation.enabled'))> Escalation enabled</label>
                 <div class="aim-field">
                     <label>Chain</label>
-                    <select name="escalation_chain">
+                    <select name="escalation_chain" class="js-select" data-placeholder="Search chain">
                         <option value="team_lead_then_super" @selected(config('ai_manager.escalation.chain', 'team_lead_then_super') === 'team_lead_then_super')>Team Lead, then super-admin</option>
                         <option value="super_admin" @selected(config('ai_manager.escalation.chain') === 'super_admin')>Super-admin only</option>
                         <option value="none" @selected(config('ai_manager.escalation.chain') === 'none')>No escalation</option>
@@ -175,14 +184,14 @@
                 <div class="aim-field"><label>Super-admin after, hours</label><input type="number" min="1" name="super_admin_hours" value="{{ config('ai_manager.escalation.super_admin_hours') }}"></div>
                 <div class="aim-field">
                     <label>Unowned findings</label>
-                    <select name="escalation_triage">
+                    <select name="escalation_triage" class="js-select" data-placeholder="Search unowned option">
                         <option value="gate_holders" @selected(config('ai_manager.escalation.triage', 'gate_holders') === 'gate_holders')>Team leads, then super-admins</option>
                         <option value="selected" @selected(config('ai_manager.escalation.triage') === 'selected')>Selected employees</option>
                     </select>
                 </div>
                 <div class="aim-field">
                     <label>Selected triage employees</label>
-                    <select name="triage_user_ids[]" multiple size="5">
+                    <select name="triage_user_ids[]" class="js-select" multiple data-placeholder="Search employees">
                         @foreach($employees as $employee)
                             <option value="{{ $employee->id }}" @selected(in_array($employee->id, config('ai_manager.escalation.triage_user_ids', []), true))>{{ trim($employee->first_name.' '.$employee->last_name) }}</option>
                         @endforeach
@@ -193,7 +202,7 @@
                     @if($employee->user_type !== 'super-admin')
                         <div class="aim-field">
                             <label>{{ trim($employee->first_name.' '.$employee->last_name) }}</label>
-                            <select name="team_lead_by_user[{{ $employee->id }}]">
+                            <select class="js-select" name="team_lead_by_user[{{ $employee->id }}]" class="js-select" data-placeholder="Search team lead">
                                 <option value="">Team Lead role</option>
                                 @foreach($employees as $lead)
                                     <option value="{{ $lead->id }}" @selected(config('ai_manager.escalation.team_lead_by_user.'.$employee->id) === $lead->id)>{{ trim($lead->first_name.' '.$lead->last_name) }}</option>
@@ -216,7 +225,7 @@
                             <div class="aim-muted">{{ $key }}</div>
                             <div class="aim-rule-grid">
                                 <label class="aim-check"><input type="checkbox" name="rules[{{ $key }}][enabled]" value="1" @checked(!empty($rule['enabled']))> Enabled</label>
-                                <select name="rules[{{ $key }}][severity]">
+                                <select name="rules[{{ $key }}][severity]" class="js-select" data-placeholder="Search severity">
                                     @foreach(['critical','high','medium','low'] as $sev)
                                         <option value="{{ $sev }}" @selected(($rule['severity'] ?? '') === $sev)>{{ $sev }}</option>
                                     @endforeach
@@ -247,7 +256,7 @@
             <div class="aim-card">
                 <div class="aim-field">
                     <label>Provider</label>
-                    <select name="model_provider">
+                    <select name="model_provider" class="js-select" data-placeholder="Search provider">
                         <option value="gemini" selected>Gemini</option>
                         <option value="openai" disabled>OpenAI (needs a key in AI Configuration)</option>
                         <option value="claude" disabled>Claude (needs a key in AI Configuration)</option>

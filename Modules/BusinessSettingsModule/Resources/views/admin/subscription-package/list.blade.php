@@ -261,7 +261,7 @@
                                         $ActiveSubscriptionPackages = Modules\BusinessSettingsModule\Entities\SubscriptionPackage::ofStatus(1)->get();
                                         ?>
                                     <label class="test-start my-2">{{ translate('Business Plan') }}</label>
-                                    <select class="form-select mb-3 js-select-modal" name="new_subscription" id="choose_subscription">
+                                    <select class="form-select mb-3 js-select-modal js-select" name="new_subscription" id="choose_subscription">
                                         <option value="" selected>{{ translate('select_plan') }}</option>
                                         @foreach($ActiveSubscriptionPackages as $package)
                                         <option value="{{ $package->id }}">{{ $package->name}}</option>

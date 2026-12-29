@@ -599,7 +599,7 @@
                             <input type="hidden" name="user_type" value="staff">
                             <div class="form-group mb-30" id="staff">
                                 <label class="form-label fw-semibold mb-2">{{ translate('Select_Staff_Member') }}</label>
-                                <select class="form-control chat-js-select" name="staff_id">
+                                <select class="form-control chat-js-select js-select" name="staff_id">
                                     <option value="" selected disabled>{{ translate('Select_Staff_Member') }}</option>
                                     @foreach($staffMembers ?? [] as $member)
                                         <option value="{{ $member['id'] }}">
@@ -610,7 +610,7 @@
                             </div>
                         @else
                             <div class="form-group mb-30">
-                                <select class="form-control" name="user_type" id="user_type">
+                                <select class="form-control js-select" name="user_type" id="user_type">
                                     <option value="" selected disabled>{{translate('Select_User_Type')}}</option>
                                     <option value="customer">{{translate('customer')}}</option>
                                     <option value="provider-admin">{{translate('provider')}}</option>
@@ -618,7 +618,7 @@
                             </div>
 
                             <div class="form-group mb-30" id="customer">
-                                <select class="form-control chat-js-select chat-entity-select" name="customer_id"
+                                <select class="form-control chat-js-select chat-entity-select js-select" name="customer_id"
                                         data-entity-type="customer"
                                         data-placeholder="{{ translate('Select_Customer') }}">
                                     <option value=""></option>
@@ -626,7 +626,7 @@
                             </div>
 
                             <div class="form-group mb-30 d--none" id="provider">
-                                <select class="form-control chat-js-select chat-entity-select" name="provider_id"
+                                <select class="form-control chat-js-select chat-entity-select js-select" name="provider_id"
                                         data-entity-type="provider-admin"
                                         data-placeholder="{{ translate('Select_Provider') }}">
                                     <option value=""></option>

@@ -64,6 +64,11 @@ final class AdminReportsRegistry
                 self::item(translate('Outbound_Lead_Reports'), route('admin.lead.reports.outbound'), [
                     'admin/lead/reports/outbound*',
                 ], ['admin.lead.reports.outbound'], 'lead_report_view'),
+                ...(\Modules\LeadManagement\Services\LeadProgressService::ready() ? [
+                    self::item('Lead Insights', route('admin.lead.progress.report'), [
+                        'admin/lead/progress/report*',
+                    ], ['admin.lead.progress.report'], 'lead_report_view'),
+                ] : []),
             ]),
             self::section('customer_reports', translate('Customers'), 'groups', [
                 self::item(translate('Referral_Report'), route('admin.customer.referral-earning.report'), [

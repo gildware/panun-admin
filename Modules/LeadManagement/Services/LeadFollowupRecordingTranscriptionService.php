@@ -91,6 +91,8 @@ PROMPT;
         $context = trim(implode("\n", array_filter([
             $followup->remarks ? 'Agent remarks: '.$followup->remarks : null,
             $followup->contact_channel ? 'Channel: '.$followup->contact_channel : null,
+            $followup->called_party_type === LeadFollowup::CALLED_PARTY_PROVIDER ? 'The other party is a service provider: '.$followup->called_name : null,
+            $followup->isConferenceCall() ? 'This is a conference call with: '.$followup->conferenceSummaryLabel().'. Start each "User:" turn with the speaker role in brackets, e.g. "User: (Provider) ...".' : null,
         ])));
 
         $userParts = [
@@ -116,7 +118,7 @@ PROMPT;
             ]],
             'generationConfig' => [
                 'temperature' => 0.2,
-                'maxOutputTokens' => 4096,
+                'maxOutputTokens' => 16000,
                 'responseMimeType' => 'application/json',
             ],
         ];
@@ -165,7 +167,7 @@ PROMPT;
                 $parsed = $this->parseJsonResponse($text);
 
                 return [
-                    'transcript' => $this->truncateTranscript($parsed['transcript'], 12000),
+                    'transcript' => $this->truncateTranscript($parsed['transcript'], 40000),
                     'summary' => $this->truncateSummary($parsed['summary'], 1900),
                 ];
             } catch (\Throwable $e) {

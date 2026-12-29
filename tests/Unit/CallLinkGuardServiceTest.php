@@ -218,4 +218,38 @@ class CallLinkGuardServiceTest extends TestCase
         $this->assertSame(BookingFollowup::CALLED_PARTY_PROVIDER, $otherProviderOpen['suggested_called_party_type']);
         $this->assertCount(1, $otherProviderOpen['warnings']);
     }
+
+    public function test_closed_phone_match_requires_closed_record_confirm(): void
+    {
+        $lead = CallLinkGuardService::evaluateLeadDecision([
+            'caller_kind' => CallLinkGuardService::CALLER_CUSTOMER,
+            'caller_label' => 'Aamir',
+            'call_phone' => '+919876543210',
+            'lead_id' => 201,
+            'lead_type' => Lead::TYPE_CUSTOMER,
+            'lead_phone' => '+919876543210',
+            'lead_trashed' => false,
+            'lead_is_open' => false,
+            'lead_is_non_responsive' => false,
+            'phone_matches' => true,
+        ]);
+
+        $this->assertSame(CallLinkGuardService::STATUS_CONFIRM, $lead['status']);
+        $this->assertSame(CallLinkGuardService::REASON_CLOSED_RECORD, $lead['default_reason']);
+        $this->assertSame([CallLinkGuardService::REASON_CLOSED_RECORD], $lead['allowed_reasons']);
+
+        $booking = CallLinkGuardService::evaluateBookingDecision([
+            'caller_kind' => CallLinkGuardService::CALLER_CUSTOMER,
+            'caller_label' => 'Aamir',
+            'call_phone' => '+919876543210',
+            'booking_label' => '#PK13NOV26006',
+            'booking_status' => 'Completed',
+            'booking_is_open' => false,
+            'phone_matches' => true,
+        ]);
+
+        $this->assertSame(CallLinkGuardService::STATUS_CONFIRM, $booking['status']);
+        $this->assertSame(CallLinkGuardService::REASON_CLOSED_RECORD, $booking['default_reason']);
+        $this->assertSame([CallLinkGuardService::REASON_CLOSED_RECORD], $booking['allowed_reasons']);
+    }
 }

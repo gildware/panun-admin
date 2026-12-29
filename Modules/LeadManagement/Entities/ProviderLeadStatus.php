@@ -24,6 +24,11 @@ class ProviderLeadStatus extends Model
     /**
      * Active status row with base_type pending (default for new / converted provider leads).
      */
+    public static function isHoldName(?string $name): bool
+    {
+        return $name !== null && $name !== '' && str_contains(strtolower($name), 'hold');
+    }
+
     public static function defaultPendingStatusId(): ?int
     {
         $id = static::query()

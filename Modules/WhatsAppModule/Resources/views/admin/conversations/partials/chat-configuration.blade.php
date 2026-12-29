@@ -57,7 +57,7 @@
                                     <form method="post"
                                           action="{{ route('admin.whatsapp.chat-config.statuses.destroy', ['channel' => $siInboxCh, 'status' => $st]) }}"
                                           class="d-inline"
-                                          onsubmit="return confirm({{ json_encode(translate('are_you_sure')) }});">
+                                          data-confirm-message={{ json_encode(translate('are_you_sure')) }}>
                                         @csrf
                                         @method('DELETE')
                                         <button type="submit" class="btn btn-sm btn-outline-danger">{{ translate('delete') }}</button>
@@ -122,7 +122,7 @@
                                         <form method="post"
                                               action="{{ route('admin.whatsapp.chat-config.tags.destroy', ['channel' => $siInboxCh, 'tag' => $tg]) }}"
                                               class="d-inline"
-                                              onsubmit="return confirm({{ json_encode(translate('are_you_sure')) }});">
+                                              data-confirm-message={{ json_encode(translate('are_you_sure')) }}>
                                             @csrf
                                             @method('DELETE')
                                             <button type="submit" class="btn btn-sm btn-outline-danger">{{ translate('delete') }}</button>
@@ -158,7 +158,7 @@
                         </div>
                         <div class="mb-3">
                             <label class="form-label">{{ translate('whatsapp_status_bucket') }}</label>
-                            <select name="status_bucket" class="form-select" required>
+                            <select name="status_bucket" class="form-select js-select" required>
                                 <option value="open">{{ $strOpen }}</option>
                                 <option value="closed">{{ $strClosed }}</option>
                             </select>
@@ -195,7 +195,7 @@
                         </div>
                         <div class="mb-3">
                             <label class="form-label">{{ translate('whatsapp_status_bucket') }}</label>
-                            <select name="status_bucket" id="waChatStatusEditBucket" class="form-select" required>
+                            <select name="status_bucket" id="waChatStatusEditBucket" class="form-select js-select" required>
                                 <option value="open">{{ $strOpen }}</option>
                                 <option value="closed">{{ $strClosed }}</option>
                             </select>

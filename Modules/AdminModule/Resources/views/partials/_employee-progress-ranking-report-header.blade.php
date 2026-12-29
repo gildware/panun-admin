@@ -49,7 +49,7 @@
         @if($showEmployeePicker)
             <div class="shell-toolbar-group shell-toolbar-group--employee">
                 <label class="shell-field-label" for="ranking-report-employee">{{ translate('Employee') ?? 'Employee' }}</label>
-                <select id="ranking-report-employee" name="employee_id" class="shell-control shell-control--select" onchange="this.form.submit()">
+                <select id="ranking-report-employee" name="employee_id" class="shell-control shell-control--select js-select" onchange="this.form.submit()">
                     @foreach($employeeOptions as $option)
                         <option value="{{ $option['id'] }}" @selected((string) $option['id'] === $employeeId)>{{ $option['name'] }}</option>
                     @endforeach

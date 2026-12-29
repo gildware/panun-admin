@@ -160,7 +160,7 @@
                                         @if(isset($parentZoneTreeOptions))
                                             <div class="zone-parent-select2-wrap">
                                                 <label class="input-label d-block mb-2">{{ translate('Parent_zone') }}</label>
-                                                <select name="parent_id" id="zone-parent-select" class="form-select theme-input-style w-100" @disabled($viewOnly)>
+                                                <select name="parent_id" id="zone-parent-select" class="form-select theme-input-style w-100 js-select" @disabled($viewOnly)>
                                                     <option value="">{{ translate('No_parent_root_zone') }}</option>
                                                     @foreach($parentZoneTreeOptions as $row)
                                                         <option value="{{ $row['id'] }}" @selected(old('parent_id', $zone->parent_id ?? '') == $row['id'])>{{ $row['label'] }}</option>

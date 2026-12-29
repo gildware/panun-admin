@@ -62,7 +62,7 @@
                                 </label>
                             </td>
                             <td style="min-width: 14rem; width: 14rem;">
-                                <select class="form-select form-select-sm w-100" style="min-width: 13rem;" name="commission_service_tiers[{{ $ti }}][amount_type]">
+                                <select class="form-select form-select-sm w-100 js-select" style="min-width: 13rem;" name="commission_service_tiers[{{ $ti }}][amount_type]">
                                     <option value="percentage" {{ ($tr['amount_type'] ?? '') === 'percentage' ? 'selected' : '' }}>{{ translate('Percentage') }}</option>
                                     <option value="fixed" {{ ($tr['amount_type'] ?? '') === 'fixed' ? 'selected' : '' }}>{{ translate('Fixed_amount') }}</option>
                                 </select>
@@ -165,7 +165,7 @@
                                 </label>
                             </td>
                             <td style="min-width: 14rem; width: 14rem;">
-                                <select class="form-select form-select-sm w-100" style="min-width: 13rem;" name="commission_spare_tiers[{{ $ti }}][amount_type]">
+                                <select class="form-select form-select-sm w-100 js-select" style="min-width: 13rem;" name="commission_spare_tiers[{{ $ti }}][amount_type]">
                                     <option value="percentage" {{ ($tr['amount_type'] ?? '') === 'percentage' ? 'selected' : '' }}>{{ translate('Percentage') }}</option>
                                     <option value="fixed" {{ ($tr['amount_type'] ?? '') === 'fixed' ? 'selected' : '' }}>{{ translate('Fixed_amount') }}</option>
                                 </select>

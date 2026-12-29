@@ -259,7 +259,7 @@
                         </div>
                         <div class="col-md-3">
                             <label class="form-label" for="calls-export-outcome">{{ translate('Call_result') }}</label>
-                            <select id="calls-export-outcome" name="outcome" class="form-select">
+                            <select id="calls-export-outcome" name="outcome" class="form-select js-select">
                                 <option value="">{{ translate('All') }}</option>
                                 @foreach($outcomeOptions as $value => $label)
                                     <option value="{{ $value }}" @selected($outcome === $value)>{{ $label }}</option>
@@ -268,7 +268,7 @@
                         </div>
                         <div class="col-md-3">
                             <label class="form-label" for="calls-export-agent">{{ translate('Employee') }}</label>
-                            <select id="calls-export-agent" name="agent" class="form-select">
+                            <select id="calls-export-agent" name="agent" class="form-select js-select">
                                 <option value="">{{ translate('All') }}</option>
                                 @foreach($agents as $agentName)
                                     <option value="{{ $agentName }}" @selected($agent === $agentName)>{{ $agentName }}</option>
@@ -277,7 +277,7 @@
                         </div>
                         <div class="col-md-3">
                             <label class="form-label" for="calls-export-matched">{{ translate('Match_type') }}</label>
-                            <select id="calls-export-matched" name="matched" class="form-select">
+                            <select id="calls-export-matched" name="matched" class="form-select js-select">
                                 <option value="">{{ translate('All') }}</option>
                                 <option value="yes" @selected($matched === 'yes')>{{ translate('Matched') }}</option>
                                 <option value="no" @selected($matched === 'no')>{{ translate('Unmatched') }}</option>
@@ -285,7 +285,7 @@
                         </div>
                         <div class="col-md-3">
                             <label class="form-label" for="calls-export-direction">{{ translate('Direction') }}</label>
-                            <select id="calls-export-direction" name="direction" class="form-select">
+                            <select id="calls-export-direction" name="direction" class="form-select js-select">
                                 <option value="">{{ translate('All') }}</option>
                                 <option value="INBOUND" @selected($callDirection === 'INBOUND')>{{ translate('Inbound') }}</option>
                                 <option value="OUTBOUND" @selected($callDirection === 'OUTBOUND')>{{ translate('Outbound') }}</option>
@@ -301,7 +301,7 @@
                         </div>
                         <div class="col-md-3">
                             <label class="form-label" for="calls-export-sort">{{ translate('Sort_by') }}</label>
-                            <select id="calls-export-sort" name="sort" class="form-select">
+                            <select id="calls-export-sort" name="sort" class="form-select js-select">
                                 @foreach($sortOptions as $sortKey => $sortLabel)
                                     <option value="{{ $sortKey }}" @selected($sort === $sortKey)>{{ $sortLabel }}</option>
                                 @endforeach
@@ -309,7 +309,7 @@
                         </div>
                         <div class="col-md-3">
                             <label class="form-label" for="calls-export-dir">{{ translate('Sort_order') }}</label>
-                            <select id="calls-export-dir" name="dir" class="form-select">
+                            <select id="calls-export-dir" name="dir" class="form-select js-select">
                                 <option value="desc" @selected($dir === 'desc')>{{ translate('descending') }}</option>
                                 <option value="asc" @selected($dir === 'asc')>{{ translate('ascending') }}</option>
                             </select>

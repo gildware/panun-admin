@@ -16,6 +16,7 @@
     <link rel="stylesheet" href="{{ asset('assets/common/css/common.css') }}"/>
     <link rel="stylesheet" href="{{ asset('assets/admin-module/css/admin-ai-manager.css') }}?v={{ @filemtime(public_path('assets/admin-module/css/admin-ai-manager.css')) ?: time() }}"/>
     <link rel="stylesheet" href="{{ asset('assets/admin-module/css/ai-improvise.css') }}?v={{ @filemtime(public_path('assets/admin-module/css/ai-improvise.css')) ?: time() }}"/>
+    @include('adminmodule::layouts.partials._admin-ui-controls-assets')
     <style>
         body { background: #f4f5f7; }
         .main-content {
@@ -29,12 +30,16 @@
 </head>
 <body>
     <div class="container-fluid py-3">
+        @include('adminmodule::admin.ai-manager._fix-guide')
         @yield('content')
     </div>
+    @include('adminmodule::layouts.partials._admin-ui-dialog')
     <script src="{{ asset('assets/admin-module/js/jquery-3.6.0.min.js') }}"></script>
     <script src="{{ asset('assets/admin-module/js/bootstrap.bundle.min.js') }}"></script>
     <script src="{{ asset('assets/admin-module/js/bootstrap-jquery-modal-bridge.js') }}"></script>
     <script src="{{ asset('assets/admin-module/plugins/select2/select2.min.js') }}"></script>
+    <script src="{{ asset('assets/admin-module/js/custom.js') }}"></script>
+    @include('adminmodule::layouts.partials._admin-ui-controls-scripts')
     <script src="{{ asset('assets/admin-module/js/toastr.js') }}"></script>
     <script src="{{ asset('assets/admin-module/js/sweet_alert.js') }}"></script>
     <script src="{{ asset('assets/common/js/common.js') }}"></script>
@@ -44,7 +49,13 @@
     {!! str_replace('<script type="text/javascript">', '<script type="text/javascript" data-admin-flash-toasts="1">', Toastr::message()) !!}
     @stack('script')
     <script>
-        $(document).ready(function () { $('.js-select').not('.js-select-manual').select2({ width: '100%' }); });
+        $(document).ready(function () {
+            if (typeof window.initAdminPageSelect2 === 'function') {
+                window.initAdminPageSelect2(document, { includeRemaining: true });
+            } else {
+                $('.js-select').not('.js-select-manual').select2({ width: '100%', minimumResultsForSearch: 0 });
+            }
+        });
         document.querySelectorAll('form').forEach(function (form) {
             if (form.querySelector('input[name="in_modal"]')) {
                 return;

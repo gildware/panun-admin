@@ -24,6 +24,20 @@
         'medium' => 'Medium',
         'low' => 'Low',
     ];
+    $openLabel = function (array $item): string {
+        $rule = (string) ($item['rule_key'] ?? '');
+        return match (true) {
+            str_starts_with($rule, 'lead.') => 'Open lead',
+            str_starts_with($rule, 'booking.') => 'Open booking',
+            str_starts_with($rule, 'whatsapp.') => 'Open chat',
+            str_starts_with($rule, 'call.') => 'Open call',
+            str_starts_with($rule, 'provider.') => 'Open provider',
+            str_starts_with($rule, 'customer.') => 'Open customer',
+            str_starts_with($rule, 'task.') => 'Open task',
+            str_starts_with($rule, 'intake.') => 'Open request',
+            default => 'Open record',
+        };
+    };
 @endphp
 
 <div class="ai-digest {{ $compact ? 'ai-digest--compact' : '' }}">
@@ -111,7 +125,7 @@
                             <span class="ai-digest-count ai-digest-count--high">{{ (int) $skipEmp['flagged_24h'] }} flagged</span>
                         @endif
                         @if($showFix && !empty($skipEmp['calls_url']))
-                            <a href="{{ $skipEmp['calls_url'] }}" class="btn btn-sm btn-outline-secondary ai-digest-issue__fix">Calls</a>
+                            <a href="{{ $skipEmp['calls_url'] }}" class="ai-btn ai-btn--ghost ai-digest-issue__fix">Calls</a>
                         @endif
                     </li>
                 @endforeach
@@ -135,7 +149,7 @@
                             </p>
                         </div>
                         @if($showFix && !empty($flagged['url']))
-                            <a href="{{ $flagged['url'] }}" class="btn btn-sm btn-primary ai-digest-issue__fix">Review</a>
+                            <a href="{{ $flagged['url'] }}" class="ai-btn ai-btn--primary ai-digest-issue__fix">Review</a>
                         @endif
                     </li>
                 @endforeach
@@ -152,7 +166,7 @@
                     <span>{{ (int) ($waEmp['skipped_24h'] ?? 0) }} in 24h</span>
                     <span class="ai-digest-count ai-digest-count--high">{{ (int) ($waEmp['skipped_7d'] ?? 0) }}/{{ (int) ($waEmp['eligible_7d'] ?? 0) }} ({{ (int) ($waEmp['skip_rate_7d'] ?? 0) }}%) in 7d</span>
                     @if($showFix && !empty($waEmp['calls_url']))
-                        <a href="{{ $waEmp['calls_url'] }}" class="btn btn-sm btn-outline-secondary ai-digest-issue__fix">Calls</a>
+                        <a href="{{ $waEmp['calls_url'] }}" class="ai-btn ai-btn--ghost ai-digest-issue__fix">Calls</a>
                     @endif
                 </li>
             @endforeach
@@ -181,7 +195,10 @@
                         @endif
                     </div>
                     @if($showFix && !empty($item['fix_url']))
-                        <a href="{{ $item['fix_url'] }}" class="btn btn-sm btn-primary ai-digest-issue__fix">Fix</a>
+                        <a href="{{ $item['fix_url'] }}" class="ai-btn ai-btn--primary ai-digest-issue__fix">
+                            <span class="material-icons" aria-hidden="true">open_in_new</span>
+                            {{ $openLabel($item) }}
+                        </a>
                     @endif
                 </li>
             @endforeach

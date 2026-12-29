@@ -311,7 +311,7 @@
                     </div>
                     <div class="plu-sort">
                         <span>{{ translate('Sort') }}</span>
-                        <select id="plu-sort">
+                        <select class="js-select" id="plu-sort">
                             <option value="match-first">{{ translate('Match_first') }}</option>
                             <option value="no-match-first">{{ translate('No_match_first') }}</option>
                             <option value="phone-asc">{{ translate('Phone_A_to_Z') }}</option>

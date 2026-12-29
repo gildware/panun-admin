@@ -620,7 +620,7 @@
                         </span>
                         <div>
                             <h5 class="modal-title">{{ translate('Link_call') }}</h5>
-                            <p class="call-link-modal__sub">{{ translate('Attach_this_call_to_an_open_lead_or_booking') }}</p>
+                            <p class="call-link-modal__sub">Attach this call to a lead or booking, including closed records.</p>
                         </div>
                     </div>
                     <button type="button" class="call-link-modal__close" data-bs-dismiss="modal" aria-label="{{ translate('Close') }}">
@@ -659,9 +659,9 @@
                                 <input id="call-link-lead-q" type="search" class="form-control" placeholder="{{ translate('Name_phone_or_lead_id') }}" autocomplete="off">
                             </div>
                             <div class="call-link-caption-row">
-                                <p class="call-link-caption" id="call-link-lead-caption">{{ translate('Open_leads') }}</p>
+                                <p class="call-link-caption" id="call-link-lead-caption">Leads for this number</p>
                                 <label class="call-link-closed-toggle" for="call-link-lead-include-closed">
-                                    <input type="checkbox" id="call-link-lead-include-closed">
+                                    <input type="checkbox" id="call-link-lead-include-closed" checked>
                                     <span>Include closed</span>
                                 </label>
                             </div>
@@ -673,9 +673,9 @@
                                 <input id="call-link-booking-q" type="search" class="form-control" placeholder="{{ translate('Booking_number_customer_or_provider') }}" autocomplete="off">
                             </div>
                             <div class="call-link-caption-row">
-                                <p class="call-link-caption" id="call-link-booking-caption">{{ translate('Open_bookings') }}</p>
+                                <p class="call-link-caption" id="call-link-booking-caption">Bookings for this number</p>
                                 <label class="call-link-closed-toggle" for="call-link-booking-include-closed">
-                                    <input type="checkbox" id="call-link-booking-include-closed">
+                                    <input type="checkbox" id="call-link-booking-include-closed" checked>
                                     <span>Include closed</span>
                                 </label>
                             </div>
@@ -779,16 +779,16 @@
             var statusLabelKey = @json(translate('Status')).toLowerCase();
             var remarksLabelKey = @json(translate('Remarks')).toLowerCase();
             var openLeadCaption = {
-                provider: @json(translate('Open_leads_for_this_provider')),
-                customer: @json(translate('Open_leads_for_this_customer')),
-                lead: @json(translate('Open_leads_for_this_number')),
-                none: @json(translate('Open_leads_for_this_number'))
+                provider: 'Leads for this provider',
+                customer: 'Leads for this customer',
+                lead: 'Leads for this number',
+                none: 'Leads for this number'
             };
             var openBookingCaption = {
-                provider: @json(translate('Open_bookings_for_this_provider')),
-                customer: @json(translate('Open_bookings_for_this_customer')),
-                lead: @json(translate('Open_bookings_for_this_number')),
-                none: @json(translate('Open_bookings_for_this_number'))
+                provider: 'Bookings for this provider',
+                customer: 'Bookings for this customer',
+                lead: 'Bookings for this number',
+                none: 'Bookings for this number'
             };
 
             function hiddenToken() {
@@ -1062,7 +1062,7 @@
             function showLeads(leads) {
                 leadResults.textContent = '';
                 if (!leads.length) {
-                    emptyNote(leadResults, 'No open lead for this number. Search above or create a new lead.', 'search_off');
+                    emptyNote(leadResults, 'No lead for this number. Search above or create a new lead.', 'search_off');
                     return;
                 }
                 leads.forEach(function (lead) {
@@ -1073,7 +1073,7 @@
             function showBookings(bookings) {
                 bookingResults.textContent = '';
                 if (!bookings.length) {
-                    emptyNote(bookingResults, 'No open booking for this number.', 'event_busy');
+                    emptyNote(bookingResults, 'No booking for this number.', 'event_busy');
                     return;
                 }
                 bookings.forEach(function (booking) {
@@ -1095,8 +1095,8 @@
                 var total = leadsTotal + bookingsTotal;
                 if (total > 0) {
                     var parts = [];
-                    if (leadsTotal > 0) parts.push(leadsTotal + ' open ' + (leadsTotal === 1 ? 'lead' : 'leads'));
-                    if (bookingsTotal > 0) parts.push(bookingsTotal + ' open ' + (bookingsTotal === 1 ? 'booking' : 'bookings'));
+                    if (leadsTotal > 0) parts.push(leadsTotal + ' ' + (leadsTotal === 1 ? 'lead' : 'leads'));
+                    if (bookingsTotal > 0) parts.push(bookingsTotal + ' ' + (bookingsTotal === 1 ? 'booking' : 'bookings'));
                     kind.textContent = parts.join(' · ');
                     kind.classList.add('is-found');
                     if (name && party === 'none') {
@@ -1128,8 +1128,8 @@
                     }
                 }
                 hideConfirmPanel();
-                if (leadIncludeClosed) leadIncludeClosed.checked = false;
-                if (bookingIncludeClosed) bookingIncludeClosed.checked = false;
+                if (leadIncludeClosed) leadIncludeClosed.checked = true;
+                if (bookingIncludeClosed) bookingIncludeClosed.checked = true;
                 leadInput.value = '';
                 bookingInput.value = '';
                 savedLeads = [];
@@ -1150,7 +1150,7 @@
                 }
                 if (name) {
                     name.textContent = party === 'none'
-                        ? 'Checking open leads and bookings…'
+                        ? 'Checking leads and bookings…'
                         : ((partyLabels[party] || 'Contact') + ': ' + partyName);
                 }
                 if (kind) {
@@ -1265,9 +1265,7 @@
                     if (currentCallId) {
                         params += '&call_id=' + encodeURIComponent(currentCallId);
                     }
-                    if (includeClosedCheckbox && includeClosedCheckbox.checked) {
-                        params += '&include_closed=1';
-                    }
+                    params += '&include_closed=' + (includeClosedCheckbox && includeClosedCheckbox.checked ? '1' : '0');
                     timer = setTimeout(function () {
                         fetch(modal.getAttribute(urlName) + '?' + params, {
                             headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' }

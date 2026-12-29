@@ -1,4 +1,4 @@
-@extends('adminmodule::layouts.master')
+@extends((request()->boolean('in_modal') || request()->boolean('inModal')) ? 'bookingmodule::admin.booking.layout-modal' : 'adminmodule::layouts.master')
 
 @section('title', translate('Booking_Details'))
 
@@ -447,6 +447,13 @@
                 <div class="col-12 booking-detail-v2 booking-detail-v2--{{ $__detailStatusClass }}">
                     <div class="booking-detail-v2__wrap">
                         @include('adminmodule::admin.ai-manager._record-banner')
+                        @include('leadmanagement::admin.partials._record-ai-review', [
+                            'recordAiReview' => app(\Modules\LeadManagement\Services\RecordAiReviewService::class)->find('booking', $booking->id),
+                            'aiReviewCanRun' => auth()->user()?->can('booking_view'),
+                            'aiReviewRunUrl' => route('admin.booking.ai-review', $booking->id),
+                            'aiReviewKind' => 'booking',
+                            'aiReviewCardClass' => 'record-ai-review-card',
+                        ])
                         @include('bookingmodule::admin.booking.partials._booking-detail-compact-topbar', ['booking' => $booking])
 
             @php
@@ -603,7 +610,15 @@
                     @endif
                     @if($needProviderAdminFb || $needCustomerAdminFb)
                         <div class="alert alert-warning mb-0 w-100" role="alert" style="max-width: 640px;">
-                            <div class="fw-semibold mb-2">{{ translate('Internal_booking_feedback') }}</div>
+                            <div class="fw-semibold mb-1">{{ translate('Internal_booking_feedback') }}</div>
+                            <div class="small mb-2">
+                                @if($needProviderAdminFb)
+                                    {{ translate('Provider feedback is required.') }}
+                                @endif
+                                @if($needCustomerAdminFb)
+                                    {{ translate('Customer feedback is optional.') }}
+                                @endif
+                            </div>
                             <div class="d-flex flex-wrap gap-2 align-items-center">
                                 @if($needProviderAdminFb)
                                     <button type="button" class="btn btn-sm btn--primary open-feedback-manual">
@@ -1114,7 +1129,7 @@
                                 </div>
                                 <div class="mb-3">
                                     <label class="form-label">{{ translate('Source') }}</label>
-                                    <select name="booking_source" class="form-control">
+                                    <select name="booking_source" class="form-control js-select">
                                         @php
                                             $currentBookingSource = strtolower((string) old('booking_source', $booking->booking_source ?? ''));
                                             $bookingSourceMatched = false;
@@ -1175,7 +1190,7 @@
                                 </div>
                                 <div class="mb-3">
                                     <label class="form-label">{{ translate('Type') }} <span class="text-danger">*</span></label>
-                                    <select name="type" class="form-control js-extra-type" required>
+                                    <select name="type" class="form-control js-extra-type js-select" required>
                                         <option value="service" {{ old('type', 'service') == 'service' ? 'selected' : '' }}>{{ translate('Service') }}</option>
                                         <option value="spare_part" {{ old('type') == 'spare_part' ? 'selected' : '' }}>{{ translate('Spare_Part') }}</option>
                                     </select>
@@ -2168,7 +2183,7 @@
                                                                     data-commission-amount="{{ $extra->commission_amount ?? 0 }}">
                                                                 {{ translate('Edit') }}
                                                             </button>
-                                                            <form method="post" action="{{ route('admin.booking.extra-service.destroy', [$booking->id, $extra->id]) }}" class="d-inline" onsubmit="return confirm('{{ translate('Remove_this_item') }}?');">
+                                                            <form method="post" action="{{ route('admin.booking.extra-service.destroy', [$booking->id, $extra->id]) }}" class="d-inline" data-confirm-message="{{ translate('Remove_this_item') }}?">
                                                                 @csrf
                                                                 @method('DELETE')
                                                                 <button type="submit" class="btn btn-sm btn-link text-danger p-0">{{ translate('Remove') }}</button>
@@ -2549,7 +2564,7 @@
                                     $__statusSelectNext = booking_admin_allowed_next_statuses_for_booking($booking);
                                     $__statusCashBlock = $booking['payment_method'] == 'cash_after_service' && $booking->is_verified == '2' && $booking->total_booking_amount >= $maxBookingAmount;
                                 @endphp
-                                <select class="js-select without-search" id="booking_status" data-current="{{ $booking->booking_status }}" data-can-complete="{{ booking_can_be_completed($booking) ? '1' : '0' }}">
+                                <select class="js-select" id="booking_status" data-current="{{ $booking->booking_status }}" data-can-complete="{{ booking_can_be_completed($booking) ? '1' : '0' }}">
                                     <option value="0" disabled selected>{{ translate('Booking_Status') }}: {{ ucwords(str_replace('_', ' ', $booking->booking_status)) }}</option>
                                     @foreach ($__statusSelectNext as $__selSt)
                                         @php
@@ -2962,14 +2977,20 @@
         })
 
         // Provider performance feedback must be submitted before reassigning/changing provider.
-        let pendingReassignProviderId = null;
-        let pendingPostFeedbackAction = null; // 'reload' | 'reassign'
+        // Use var so this script can run again after the admin frame rewrites its HTML.
+        var pendingReassignProviderId = null;
+        var pendingPostFeedbackAction = null; // 'reload' | 'reassign'
 
-        const bookingContextId = @json($booking->id);
-        const bookingCurrentProviderId = @json($booking->provider_id);
-        const bookingCustomerId = @json($booking->customer_id);
+        var bookingContextId = @json($booking->id);
+        var bookingCurrentProviderId = @json($booking->provider_id);
+        var bookingCustomerId = @json($booking->customer_id);
+        var bookingNeedCustomerAdminFb = @json($needCustomerAdminFb ?? false);
+        window.bookingCurrentProviderId = bookingCurrentProviderId;
+        window.bookingCustomerId = bookingCustomerId;
+        window.bookingNeedCustomerAdminFb = bookingNeedCustomerAdminFb;
+        window.pendingPostFeedbackAction = pendingPostFeedbackAction;
 
-        const skipBookingFeedbackUrl = @json(route('admin.provider.booking-admin-feedback.skip'));
+        var skipBookingFeedbackUrl = @json(route('admin.provider.booking-admin-feedback.skip'));
 
         function postBookingAdminFeedbackSkip(side, done) {
             $.ajax({
@@ -2994,7 +3015,7 @@
             });
         }
 
-        $('#customerPerformanceFeedbackSkip').on('click', function () {
+        $(document).off('click.pkCustomerFeedbackSkip').on('click.pkCustomerFeedbackSkip', '#customerPerformanceFeedbackSkip', function () {
             postBookingAdminFeedbackSkip('customer', function () {
                 const modalEl = document.getElementById('customerPerformanceFeedbackModal');
                 bootstrap.Modal.getInstance(modalEl)?.hide();
@@ -3002,7 +3023,7 @@
             });
         });
 
-        function openCustomerPerformanceFeedbackModal(customerId, actionType = 'completed') {
+        window.openCustomerPerformanceFeedbackModal = function openCustomerPerformanceFeedbackModal(customerId, actionType = 'completed') {
             if (!customerId) {
                 toastr.error('{{ translate('Customer not found for feedback.') }}');
                 return;
@@ -3092,6 +3113,12 @@
             if (pendingPostFeedbackAction !== 'reassign') {
                 pendingReassignProviderId = null;
                 pendingPostFeedbackAction = null;
+                if (window.bookingNeedCustomerAdminFb && window.bookingCustomerId && typeof openCustomerPerformanceFeedbackModal === 'function') {
+                    e.preventDefault();
+                    const st = @json($booking->booking_status);
+                    const at = st === 'canceled' ? 'canceled' : 'completed';
+                    openCustomerPerformanceFeedbackModal(window.bookingCustomerId, at);
+                }
                 return;
             }
 
@@ -3133,19 +3160,21 @@
             openProviderPerformanceFeedbackModal(bookingCurrentProviderId, 'provider_changed');
         })
 
-        $('.open-feedback-manual').on('click', function() {
+        $(document).off('click.pkOpenFeedbackManual').on('click.pkOpenFeedbackManual', '.open-feedback-manual', function() {
             if (!bookingCurrentProviderId) {
                 toastr.error('{{ translate('Provider not found for feedback.') }}');
                 return;
             }
             pendingPostFeedbackAction = 'reload';
+            window.pendingPostFeedbackAction = 'reload';
             const st = @json($booking->booking_status);
             const at = st === 'canceled' ? 'canceled' : 'completed';
             openProviderPerformanceFeedbackModal(bookingCurrentProviderId, at);
         });
 
-        $('.open-customer-feedback-manual').on('click', function() {
+        $(document).off('click.pkOpenCustomerFeedbackManual').on('click.pkOpenCustomerFeedbackManual', '.open-customer-feedback-manual', function() {
             pendingPostFeedbackAction = 'reload';
+            window.pendingPostFeedbackAction = 'reload';
             const st = @json($booking->booking_status);
             const at = st === 'canceled' ? 'canceled' : 'completed';
             openCustomerPerformanceFeedbackModal(bookingCustomerId, at);
@@ -3899,7 +3928,12 @@
                                 if (componentId === 'booking_status' && (updatedValue === 'completed' || updatedValue === 'canceled' || updatedValue === 'cancelled')) {
                                     if (bookingCurrentProviderId) {
                                         pendingPostFeedbackAction = 'reload';
+                                        window.bookingNeedCustomerAdminFb = !!bookingCustomerId;
                                         openProviderPerformanceFeedbackModal(bookingCurrentProviderId, updatedValue);
+                                        return;
+                                    }
+                                    if (bookingCustomerId && typeof openCustomerPerformanceFeedbackModal === 'function') {
+                                        openCustomerPerformanceFeedbackModal(bookingCustomerId, updatedValue);
                                         return;
                                     }
                                 }
@@ -3919,7 +3953,7 @@
                         error: function(xhr) {
                             var res = xhr.responseJSON || {};
                             var msg = res.message ? res.message : '{{ translate('Something went wrong. Please try again.') }}';
-                            if (xhr.status === 422 && res.workflow_gate && window.WorkflowGate && componentId === 'booking_status' && updatedValue === 'completed') {
+                            if (xhr.status === 422 && res.workflow_gate && window.WorkflowGate && componentId === 'booking_status' && updatedValue === 'completed' && Array.isArray(res.workflow_gate.hard_pending) && res.workflow_gate.hard_pending.length) {
                                 window.WorkflowGate.showConfirmModal(res.workflow_gate, '{{ \Modules\AdminModule\Support\WorkflowStepDefinitions::ACTION_BOOKING_COMPLETED }}', function () {
                                     var retryRoute = '{{ route('admin.booking.status_update', [$booking->id]) }}' + '?booking_status=completed&workflow_confirmed=1';
                                     update_booking_details(retryRoute, bookingDetailsStatusUpdateMessage('completed'), 'booking_status', 'completed', revertValue);
@@ -4885,12 +4919,5 @@
 
 
     </script>
-    <script>
-        $(document).ready(function() {
-            $('.without-search').select2({
-                minimumResultsForSearch: Infinity
-            });
-        });
 
-    </script>
 @endpush

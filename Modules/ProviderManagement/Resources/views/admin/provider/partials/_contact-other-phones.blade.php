@@ -99,7 +99,9 @@
 
                     function confirmRemove(message) {
                         if (typeof Swal === 'undefined') {
-                            return Promise.resolve(window.confirm(message));
+                            return typeof window.adminConfirm === 'function'
+                                ? window.adminConfirm(message, { danger: true })
+                                : Promise.resolve(false);
                         }
                         return Swal.fire({
                             title: @json((translate('are_you_sure') ?: 'Are you sure') . '?'),

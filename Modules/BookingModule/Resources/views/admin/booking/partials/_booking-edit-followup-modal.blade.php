@@ -22,7 +22,7 @@
 
                     <div class="mb-3">
                         <label class="form-label">{{ translate('For') }} <span class="text-danger">*</span></label>
-                        <select name="for" id="booking-edit-followup-for" class="form-control" required>
+                        <select name="for" id="booking-edit-followup-for" class="form-control js-select" required>
                             <option value="customer">{{ translate('Customer') }}</option>
                             <option value="provider">{{ translate('Provider') }}</option>
                         </select>
@@ -51,7 +51,7 @@
 
                     <div class="mb-3 d-none" id="booking-edit-followup-channel-group">
                         <label class="form-label">{{ translate('Follow_up_Taken_on') }}</label>
-                        <select name="contact_channel" id="booking-edit-followup-channel" class="form-control">
+                        <select name="contact_channel" id="booking-edit-followup-channel" class="form-control js-select">
                             <option value="">{{ translate('None') }}</option>
                             <option value="{{ \Modules\BookingModule\Entities\BookingFollowup::CHANNEL_CALL }}">{{ translate('Call') }}</option>
                             <option value="{{ \Modules\BookingModule\Entities\BookingFollowup::CHANNEL_WHATSAPP }}">{{ translate('WhatsApp') }}</option>
@@ -60,7 +60,7 @@
 
                     <div class="mb-3">
                         <label class="form-label">{{ translate('Urgency') }}</label>
-                        <select name="urgency" id="booking-edit-followup-urgency" class="form-control">
+                        <select name="urgency" id="booking-edit-followup-urgency" class="form-control js-select">
                             <option value="high">{{ translate('High') }}</option>
                             <option value="medium">{{ translate('Medium') }}</option>
                             <option value="low">{{ translate('Low') }}</option>

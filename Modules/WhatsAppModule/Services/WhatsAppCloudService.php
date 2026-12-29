@@ -1071,6 +1071,8 @@ class WhatsAppCloudService
         ?string $headerMediaFormat = null,
         ?array $bodyPlan = null,
         ?array $headerTextPlan = null,
+        ?string $urlButtonSuffix = null,
+        string $urlButtonIndex = '0',
     ): ?string {
         $graphContext = null;
         $token = (string) config('services.whatsapp_cloud.token');
@@ -1157,6 +1159,18 @@ class WhatsAppCloudService
             $components[] = [
                 'type' => 'body',
                 'parameters' => $bodyParamsForApi,
+            ];
+        }
+
+        $urlButtonSuffix = $urlButtonSuffix !== null ? trim($urlButtonSuffix) : '';
+        if ($urlButtonSuffix !== '') {
+            $components[] = [
+                'type' => 'button',
+                'sub_type' => 'url',
+                'index' => $urlButtonIndex,
+                'parameters' => [
+                    ['type' => 'text', 'text' => $urlButtonSuffix],
+                ],
             ];
         }
 

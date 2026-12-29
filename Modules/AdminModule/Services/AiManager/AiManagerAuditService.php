@@ -2,18 +2,25 @@
 
 namespace Modules\AdminModule\Services\AiManager;
 
+use App\Support\ProviderPhone;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Modules\AdminModule\Entities\AiManagerFinding;
 use Modules\BookingModule\Entities\Booking;
 use Modules\LeadManagement\Entities\Lead;
+use Modules\LeadManagement\Entities\PartyAlternatePhone;
 use Modules\LeadManagement\Entities\SuperfoneCall;
+use Modules\LeadManagement\Services\LeadHuntingBoardService;
 use Modules\LeadManagement\Services\LeadOpenStatusService;
 use Modules\ProviderManagement\Entities\Provider;
 
 class AiManagerAuditService
 {
+    private ?string $onlyEntityType = null;
+
+    private ?string $onlyEntityId = null;
+
     public function __construct(
         private readonly LeadOpenStatusService $openLeads,
         private readonly AiManagerNotifier $notifier,
@@ -127,10 +134,141 @@ class AiManagerAuditService
     }
 
     /**
+     * Recheck one finding against its own record only.
+     *
+     * @return array{still_open: bool, resolved: bool, message: string}
+     */
+    public function recheckFinding(AiManagerFinding $finding): array
+    {
+        AiManagerSettings::apply();
+
+        if (! config('ai_manager.enabled') || ! Schema::hasTable('ai_manager_findings')) {
+            return [
+                'still_open' => $finding->isCurrentlyOpen(),
+                'resolved' => false,
+                'message' => 'Issue checks are turned off.',
+            ];
+        }
+
+        $rule = config('ai_manager.rules')[$finding->rule_key] ?? null;
+        if (! is_array($rule)) {
+            return [
+                'still_open' => $finding->isCurrentlyOpen(),
+                'resolved' => false,
+                'message' => 'This issue type is no longer checked.',
+            ];
+        }
+
+        $drafts = $this->detect(
+            (string) $finding->rule_key,
+            $rule,
+            (string) $finding->entity_type,
+            (string) $finding->entity_id,
+        );
+
+        $match = null;
+        foreach ($drafts as $draft) {
+            if ($draft->fingerprint() === $finding->fingerprint) {
+                $match = $draft;
+                break;
+            }
+        }
+
+        if ($match) {
+            $this->upsert($match);
+            $finding->refresh();
+
+            return [
+                'still_open' => true,
+                'resolved' => false,
+                'message' => 'Refreshed this issue. It is still open.',
+            ];
+        }
+
+        $closed = false;
+        if (in_array($finding->status, ['open', 'snoozed', 'dismissed'], true)) {
+            $finding->status = 'auto_resolved';
+            $finding->resolved_at = now();
+            $finding->snoozed_until = null;
+            $finding->save();
+            $closed = true;
+        }
+
+        return [
+            'still_open' => false,
+            'resolved' => $closed,
+            'message' => $closed
+                ? 'Refreshed this issue. It is fixed and closed.'
+                : 'Refreshed this issue. It is already closed.',
+        ];
+    }
+
+    /**
+     * Recheck every still-actionable finding on one record so the lead/booking
+     * banner matches the current record instead of the last scheduled audit.
+     */
+    public function recheckRecord(string $entityType, string $entityId): void
+    {
+        AiManagerSettings::apply();
+
+        if (! config('ai_manager.enabled') || ! Schema::hasTable('ai_manager_findings')) {
+            return;
+        }
+        if ($entityType === '' || $entityId === '') {
+            return;
+        }
+
+        $query = AiManagerFinding::query()->whereIn('status', ['open', 'snoozed', 'dismissed']);
+        if ($entityType === 'booking') {
+            $followupIds = [];
+            if (Schema::hasTable('booking_followups')) {
+                $followupIds = DB::table('booking_followups')
+                    ->where('booking_id', $entityId)
+                    ->pluck('id')
+                    ->map(fn ($id) => (string) $id)
+                    ->all();
+            }
+            $query->where(function ($inner) use ($entityId, $followupIds) {
+                $inner->where(function ($booking) use ($entityId) {
+                    $booking->where('entity_type', 'booking')->where('entity_id', $entityId);
+                });
+                if ($followupIds !== []) {
+                    $inner->orWhere(function ($followup) use ($followupIds) {
+                        $followup->where('entity_type', 'booking_followup')->whereIn('entity_id', $followupIds);
+                    });
+                }
+            });
+        } else {
+            $query->where('entity_type', $entityType)->where('entity_id', $entityId);
+        }
+
+        foreach ($query->get() as $finding) {
+            $this->recheckFinding($finding);
+        }
+    }
+
+    /**
      * @param  array<string, mixed>  $rule
      * @return list<FindingDraft>
      */
-    private function detect(string $ruleKey, array $rule): array
+    private function detect(string $ruleKey, array $rule, ?string $onlyEntityType = null, ?string $onlyEntityId = null): array
+    {
+        $this->onlyEntityType = $onlyEntityType;
+        $this->onlyEntityId = $onlyEntityId;
+
+        try {
+            return $this->detectRule($ruleKey, $rule);
+        } finally {
+            $this->onlyEntityType = null;
+            $this->onlyEntityId = null;
+        }
+    }
+
+    /**
+     * @param  array<string, mixed>  $rule
+     * @return list<FindingDraft>
+     */
+    private function detectRule(string $ruleKey, array $rule): array
     {
         return match ($ruleKey) {
             'lead.no_followup' => $this->leadsNoFollowup($ruleKey, $rule),
@@ -144,7 +282,7 @@ class AiManagerAuditService
             'call.unlinked' => $this->callsUnlinked($ruleKey, $rule),
             'booking.accepted_past_schedule' => $this->bookingsAcceptedPast($ruleKey, $rule),
             'booking.followup_overdue' => $this->bookingFollowupsOverdue($ruleKey, $rule),
-            default => $this->catalog->detect($ruleKey, $rule),
+            default => $this->catalog->detect($ruleKey, $rule, $this->onlyEntityType, $this->onlyEntityId),
         };
     }
 
@@ -152,6 +290,16 @@ class AiManagerAuditService
     {
         $query = Lead::query();
         $this->openLeads->restrictQueryToOpenLeads($query);
+        $this->constrainEntity($query, 'lead');
+
+        return $query;
+    }
+
+    private function constrainEntity($query, string $entityType, string $column = 'id')
+    {
+        if ($this->onlyEntityType === $entityType && $this->onlyEntityId !== null && $this->onlyEntityId !== '') {
+            $query->where($column, $this->onlyEntityId);
+        }
 
         return $query;
     }
@@ -250,53 +398,40 @@ class AiManagerAuditService
     private function customerLeadsMissingFields(string $key, array $rule): array
     {
         $drafts = [];
-        $required = $rule['fields'] ?? ['zone_id', 'area_id', 'service_category', 'service_subcategory', 'estimated_service_at', 'service_description', 'remarks'];
+        $hunting = app(LeadHuntingBoardService::class);
         $labels = [
-            'zone_id' => 'zone',
-            'area_id' => 'area',
-            'service_category' => 'service category',
-            'service_subcategory' => 'sub-category',
-            'estimated_service_at' => 'expected service date',
-            'service_description' => 'job details',
-            'remarks' => 'remarks',
+            'subcategory' => 'sub-category',
+            'zone' => 'zone',
+            'area' => 'area',
+            'datetime' => 'expected service date',
+            'job_text' => 'job details',
         ];
+        $focusKeys = [
+            'subcategory' => 'service_subcategory',
+            'zone' => 'zone_id',
+            'area' => 'area_id',
+            'datetime' => 'estimated_service_at',
+            'job_text' => 'service_description',
+        ];
+        $checkRemarks = in_array('remarks', (array) ($rule['fields'] ?? []), true);
         $leads = $this->openLeadQuery()->where('lead_type', 'customer')->limit(300)->get();
         foreach ($leads as $lead) {
-            $data = DB::table('lead_type_histories')
-                ->where('lead_id', $lead->id)
-                ->where('type', 'customer')
-                ->orderByDesc('id')
-                ->value('data');
-            $fields = is_string($data) ? (json_decode($data, true) ?: []) : [];
             $missing = [];
-            foreach ((array) $required as $column) {
-                $column = (string) $column;
-                if ($column === 'remarks') {
-                    $isMissing = trim((string) ($lead->remarks ?? '')) === '';
-                } elseif ($column === 'service_description') {
-                    $isMissing = trim((string) ($fields['service_description'] ?? '')) === ''
-                        && trim((string) ($fields['service_name'] ?? '')) === '';
-                } else {
-                    $value = $fields[$column] ?? null;
-                    $isMissing = is_string($value) ? trim($value) === '' : empty($value);
+            $focus = null;
+            foreach ($hunting->huntReadyFlags($hunting->latestCustomerData($lead)) as $flag => $ok) {
+                if ($ok) {
+                    continue;
                 }
-                if ($isMissing) {
-                    $missing[] = $labels[$column] ?? $column;
-                }
+                $missing[] = $labels[$flag] ?? $flag;
+                $focus ??= $focusKeys[$flag] ?? null;
+            }
+            if ($checkRemarks && trim((string) ($lead->remarks ?? '')) === '') {
+                $missing[] = 'remarks';
+                $focus ??= 'remarks';
             }
             if ($missing === []) {
                 continue;
             }
-            $focus = match (true) {
-                in_array('zone', $missing, true) => 'zone_id',
-                in_array('area', $missing, true) => 'area_id',
-                in_array('service category', $missing, true) => 'service_category',
-                in_array('sub-category', $missing, true) => 'service_subcategory',
-                in_array('expected service date', $missing, true) => 'estimated_service_at',
-                in_array('job details', $missing, true) => 'service_description',
-                in_array('remarks', $missing, true) => 'remarks',
-                default => 'estimated_service_at',
-            };
             $drafts[] = $this->leadDraft($key, $rule, $lead, 'Missing: '.implode(', ', $missing).'.', $focus);
         }
 
@@ -319,24 +454,134 @@ class AiManagerAuditService
         }
 
         $drafts = [];
-        $leads = Lead::query()->whereNull('deleted_at')->where('lead_type', 'customer')->limit(500)->get();
+        $leadQuery = Lead::query()->whereNull('deleted_at')->where('lead_type', 'customer');
+        $this->constrainEntity($leadQuery, 'lead');
+        $leads = $leadQuery->limit(500)->get();
+        $customerIdsByPhone = $this->customerIdsByPhone();
+        $bookingsByCustomer = $this->bookingsByCustomerId();
         foreach ($leads as $lead) {
             $data = DB::table('lead_type_histories')->where('lead_id', $lead->id)->where('type', 'customer')->orderByDesc('id')->value('data');
-            $fields = is_string($data) ? (json_decode($data, true) ?: []) : [];
+            $fields = is_string($data) ? (json_decode($data, true) ?: []) : (is_array($data) ? $data : []);
             if (! in_array((int) ($fields['customer_lead_status_id'] ?? 0), $statusIds, true)) {
                 continue;
             }
-            if (! empty($fields['booking_id'])) {
+            if (! empty($fields['booking_id']) && Booking::query()->whereKey($fields['booking_id'])->exists()) {
                 continue;
             }
-            $hasBooking = Booking::query()->where('lead_id', $lead->id)->exists();
-            if ($hasBooking) {
+            $linkedBooking = Booking::query()->where('lead_id', $lead->id)->orderByDesc('created_at')->first(['id', 'readable_id']);
+            if ($linkedBooking) {
                 continue;
             }
-            $drafts[] = $this->leadDraft($key, $rule, $lead, 'The lead status says booked or completed, but no booking is linked.');
+
+            $unlinked = $this->unlinkedCustomerBooking($lead, $customerIdsByPhone, $bookingsByCustomer);
+            if ($unlinked !== null) {
+                $bookingLabel = trim((string) ($unlinked->readable_id ?? '')) ?: (string) $unlinked->id;
+                $drafts[] = $this->leadDraft($key, $rule, $lead, 'Booking '.$bookingLabel.' exists, but it is not linked with this lead.');
+                continue;
+            }
+
+            $drafts[] = $this->leadDraft($key, $rule, $lead, 'The lead is marked booked, but no booking is linked with this lead.');
         }
 
         return $drafts;
+    }
+
+    /**
+     * @return array<string, list<string>>
+     */
+    private function customerIdsByPhone(): array
+    {
+        $map = [];
+        if (Schema::hasTable('users') && Schema::hasColumn('users', 'phone')) {
+            $users = DB::table('users')->where('user_type', 'customer');
+            if (Schema::hasColumn('users', 'deleted_at')) {
+                $users->whereNull('deleted_at');
+            }
+            foreach ($users->get(['id', 'phone']) as $user) {
+                $digits = ProviderPhone::last10((string) ($user->phone ?? ''));
+                if ($digits === null) {
+                    continue;
+                }
+                $map[$digits][] = (string) $user->id;
+            }
+        }
+        if (Schema::hasTable('party_alternate_phones')) {
+            foreach (DB::table('party_alternate_phones')->where('owner_type', PartyAlternatePhone::OWNER_CUSTOMER)->get(['owner_id', 'phone_digits']) as $row) {
+                $digits = ProviderPhone::last10((string) ($row->phone_digits ?? ''));
+                if ($digits === null) {
+                    continue;
+                }
+                $map[$digits][] = (string) $row->owner_id;
+            }
+        }
+
+        return $map;
+    }
+
+    /**
+     * @return array<string, list<object>>
+     */
+    private function bookingsByCustomerId(): array
+    {
+        if (! Schema::hasTable('bookings') || ! Schema::hasColumn('bookings', 'customer_id')) {
+            return [];
+        }
+        $query = DB::table('bookings')->whereNotNull('customer_id');
+        if (Schema::hasColumn('bookings', 'deleted_at')) {
+            $query->whereNull('deleted_at');
+        }
+        $columns = ['id', 'customer_id', 'lead_id', 'created_at'];
+        if (Schema::hasColumn('bookings', 'readable_id')) {
+            $columns[] = 'readable_id';
+        }
+        $map = [];
+        foreach ($query->orderByDesc('created_at')->get($columns) as $booking) {
+            $map[(string) $booking->customer_id][] = $booking;
+        }
+
+        return $map;
+    }
+
+    /**
+     * @param  array<string, list<string>>  $customerIdsByPhone
+     * @param  array<string, list<object>>  $bookingsByCustomer
+     */
+    private function unlinkedCustomerBooking(Lead $lead, array $customerIdsByPhone, array $bookingsByCustomer): ?object
+    {
+        $phones = [];
+        $leadDigits = ProviderPhone::last10((string) $lead->phone_number);
+        if ($leadDigits !== null) {
+            $phones[] = $leadDigits;
+        }
+        if (Schema::hasTable('party_alternate_phones')) {
+            foreach (DB::table('party_alternate_phones')
+                ->where('owner_type', PartyAlternatePhone::OWNER_CUSTOMER_LEAD)
+                ->where('owner_id', (string) $lead->id)
+                ->pluck('phone_digits') as $otherPhone) {
+                $digits = ProviderPhone::last10((string) $otherPhone);
+                if ($digits !== null) {
+                    $phones[] = $digits;
+                }
+            }
+        }
+
+        $customerIds = [];
+        foreach (array_unique($phones) as $digits) {
+            foreach ($customerIdsByPhone[$digits] ?? [] as $customerId) {
+                $customerIds[$customerId] = true;
+            }
+        }
+
+        foreach (array_keys($customerIds) as $customerId) {
+            foreach ($bookingsByCustomer[$customerId] ?? [] as $booking) {
+                $bookingLeadId = $booking->lead_id ?? null;
+                if ($bookingLeadId === null || $bookingLeadId === '' || (int) $bookingLeadId === (int) $lead->id) {
+                    return $booking;
+                }
+            }
+        }
+
+        return null;
     }
 
     /**
@@ -345,6 +590,8 @@ class AiManagerAuditService
     private function leadDraft(string $key, array $rule, Lead $lead, string $problem, ?string $focusKey = null, ?string $severity = null): FindingDraft
     {
         $name = trim((string) $lead->name) ?: 'Lead #'.$lead->id;
+        $phone = trim((string) ($lead->phone_number ?? ''));
+        $label = $name.' (#'.$lead->id.($phone !== '' ? ', '.$phone : '').')';
 
         return new FindingDraft(
             $key,
@@ -353,7 +600,7 @@ class AiManagerAuditService
             (string) $lead->id,
             $this->humanOwner($lead->handled_by),
             (string) $rule['title'],
-            $name.' (#'.$lead->id.'): '.$problem,
+            $label.': '.$problem,
             $rule['steps'],
             $this->leadUrl($lead),
             'Visit lead',
@@ -369,7 +616,9 @@ class AiManagerAuditService
     {
         $hours = (int) ($rule['hours'] ?? 48);
         $drafts = [];
-        $rows = Provider::query()->where('is_approved', 2)->where('created_at', '<', now()->subHours($hours))->limit(200)->get();
+        $providerQuery = Provider::query()->where('is_approved', 2)->where('created_at', '<', now()->subHours($hours));
+        $this->constrainEntity($providerQuery, 'provider');
+        $rows = $providerQuery->limit(200)->get();
         foreach ($rows as $provider) {
             $name = trim((string) $provider->company_name) ?: 'Provider';
             $drafts[] = new FindingDraft(
@@ -399,7 +648,9 @@ class AiManagerAuditService
         $minutes = (int) ($rule['minutes'] ?? 30);
         $drafts = [];
         $criticalMinutes = (int) ($rule['critical_minutes'] ?? 120);
-        $calls = SuperfoneCall::query()->awaitingCallback()->where('started_at', '<', now()->subMinutes($minutes))->limit(200)->get();
+        $callQuery = SuperfoneCall::query()->awaitingCallback()->where('started_at', '<', now()->subMinutes($minutes));
+        $this->constrainEntity($callQuery, 'call');
+        $calls = $callQuery->limit(200)->get();
         foreach ($calls as $call) {
             $severity = $call->started_at && Carbon::parse($call->started_at)->lt(now()->subMinutes($criticalMinutes))
                 ? 'critical'
@@ -439,6 +690,8 @@ class AiManagerAuditService
         if (Schema::hasColumn('superfone_calls', 'wrapup_skip_reason')) {
             $query->where(fn ($w) => $w->whereNull('wrapup_skip_reason')->orWhere('wrapup_skip_reason', ''));
         }
+
+        $this->constrainEntity($query, 'call');
 
         $drafts = [];
         $calls = $query
@@ -488,7 +741,9 @@ class AiManagerAuditService
     {
         $hours = (int) ($rule['hours'] ?? 2);
         $drafts = [];
-        $bookings = Booking::query()->where('booking_status', 'accepted')->where('service_schedule', '<', now()->subHours($hours))->limit(200)->get();
+        $bookingQuery = Booking::query()->where('booking_status', 'accepted')->where('service_schedule', '<', now()->subHours($hours));
+        $this->constrainEntity($bookingQuery, 'booking');
+        $bookings = $bookingQuery->limit(200)->get();
         foreach ($bookings as $booking) {
             $drafts[] = $this->bookingDraft($key, $rule, $booking, ($booking->readable_id ?: 'Booking').' is accepted but the scheduled time passed more than '.$hours.' hours ago.');
         }
@@ -503,12 +758,14 @@ class AiManagerAuditService
     private function bookingFollowupsOverdue(string $key, array $rule): array
     {
         $hours = (int) ($rule['hours'] ?? 1);
-        $rows = DB::table('booking_followups')
+        $followupQuery = DB::table('booking_followups')
             ->join('bookings', 'bookings.id', '=', 'booking_followups.booking_id')
             ->whereNull('bookings.deleted_at')
             ->whereIn('bookings.booking_status', ['pending', 'accepted', 'ongoing', 'on_hold'])
             ->where('booking_followups.status', 'scheduled')
-            ->where('booking_followups.date', '<', now()->subHours($hours))
+            ->where('booking_followups.date', '<', now()->subHours($hours));
+        $this->constrainEntity($followupQuery, 'booking_followup', 'booking_followups.id');
+        $rows = $followupQuery
             ->limit(200)
             ->get(['booking_followups.id', 'booking_followups.booking_id', 'booking_followups.for', 'booking_followups.date', 'bookings.assignee_id', 'bookings.readable_id']);
 

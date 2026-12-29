@@ -65,7 +65,7 @@
                                 </div>
                                 <div class="col-auto">
                                     <label class="form-label">{{ translate('Type') }}</label>
-                                    <select name="type" class="form-select">
+                                    <select name="type" class="form-select js-select">
                                         <option value="all" {{ $type === 'all' ? 'selected' : '' }}>{{ translate('all') }}</option>
                                         <option value="IN" {{ $type === 'IN' ? 'selected' : '' }}>{{ translate('In') }}</option>
                                         <option value="OUT" {{ $type === 'OUT' ? 'selected' : '' }}>{{ translate('Out') }}</option>

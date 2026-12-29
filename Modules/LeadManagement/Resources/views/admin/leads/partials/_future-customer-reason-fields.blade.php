@@ -23,17 +23,19 @@
     });
     $selectedReason = (string) old($reasonField, $selectedReasonId ?? '');
     $selectedOption = (string) old($optionField, $selectedOptionId ?? '');
+    $dropdownParent = $dropdownParent ?? '';
 @endphp
 
 <div class="{{ $marginClass }}">
     <label class="form-label" for="{{ $selectId }}">{{ $reasonLabel }}</label>
     <select name="{{ $reasonField }}"
             id="{{ $selectId }}"
-            class="{{ $selectClass }} js-future-customer-reason"
+            class="{{ $selectClass }} js-future-customer-reason js-select"
             required
             data-followup-source="{{ $sourceId }}"
             data-option-wrap="{{ $optionWrapId }}"
-            data-option-select="{{ $optionSelectId }}">
+            data-option-select="{{ $optionSelectId }}"
+            @if($dropdownParent !== '') data-dropdown-parent="{{ $dropdownParent }}" @endif>
         <option value="">{{ translate('Select_Reason') }}</option>
         @foreach($reasons as $reason)
             <option value="{{ $reason->id }}" {{ $selectedReason === (string) $reason->id ? 'selected' : '' }}>
@@ -49,10 +51,11 @@
     <label class="form-label" for="{{ $optionSelectId }}" data-followup-label>{{ translate('Details') }}</label>
     <select name="{{ $optionField }}"
             id="{{ $optionSelectId }}"
-            class="form-select js-reason-followup-option"
+            class="form-select js-reason-followup-option js-select"
             data-placeholder="{{ $optionPlaceholder }}"
             data-allow-custom="{{ $allowCustomOption ? '1' : '0' }}"
             data-selected="{{ $selectedOption }}"
+            @if($dropdownParent !== '') data-dropdown-parent="{{ $dropdownParent }}" @endif
             disabled>
         <option value="">{{ $optionPlaceholder }}</option>
     </select>
@@ -77,22 +80,31 @@
             }
 
             function initFollowupSelect(optionSelect) {
-                if (optionSelect.getAttribute('data-allow-custom') !== '1') return;
-                if (!window.jQuery || !window.jQuery.fn.select2) return;
+                if (!window.jQuery || !window.jQuery.fn.select2 || !optionSelect) return;
                 const $el = window.jQuery(optionSelect);
+                if ($el.data('select2')) {
+                    $el.select2('destroy');
+                }
+                const allowCustom = optionSelect.getAttribute('data-allow-custom') === '1';
                 const opts = {
                     width: '100%',
-                    tags: true,
-                    placeholder: optionSelect.getAttribute('data-placeholder') || 'Select or type to add',
-                    allowClear: true,
-                    createTag: function (params) {
+                    minimumResultsForSearch: 0,
+                    placeholder: optionSelect.getAttribute('data-placeholder') || (allowCustom ? 'Select or type to add' : 'Select'),
+                    allowClear: allowCustom
+                };
+                if (allowCustom) {
+                    opts.tags = true;
+                    opts.createTag = function (params) {
                         const term = (params.term || '').trim();
                         if (!term || term.length > 255) return null;
                         return { id: term, text: term, newTag: true };
-                    }
-                };
+                    };
+                }
+                const parent = optionSelect.getAttribute('data-dropdown-parent');
                 const modal = optionSelect.closest('.modal');
-                if (modal) {
+                if (parent) {
+                    opts.dropdownParent = window.jQuery(parent);
+                } else if (modal) {
                     opts.dropdownParent = window.jQuery(modal);
                 }
                 $el.select2(opts);

@@ -152,7 +152,7 @@
         <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
             <h5 class="mb-0">{{ translate('Voice_cron_execution_report') }}</h5>
             <div class="d-flex gap-2 align-items-center">
-                <select class="form-select form-select-sm" id="voice-cron-runs-filter" style="min-width:200px;">
+                <select class="form-select form-select-sm js-select" id="voice-cron-runs-filter" style="min-width:200px;">
                     <option value="">{{ translate('All_cron_jobs') }}</option>
                     @foreach($automationRules as $rule)
                         <option value="{{ $rule->id }}">{{ $rule->name }}</option>
@@ -230,7 +230,7 @@
                                                    step="1"
                                                    value="1"
                                                    required>
-                                            <select class="form-select" name="interval_unit" id="voice-cron-interval-unit" style="max-width:7rem;">
+                                            <select class="form-select js-select" name="interval_unit" id="voice-cron-interval-unit" style="max-width:7rem;">
                                                 <option value="minutes">{{ translate('minutes') }}</option>
                                                 <option value="hours" selected>{{ translate('hours') }}</option>
                                                 <option value="days">{{ translate('days') }}</option>
@@ -257,7 +257,7 @@
                                             'label' => translate('Voice_cron_dispatch_mode'),
                                             'hint' => translate('Voice_field_hint_cron_dispatch_mode'),
                                         ])
-                                        <select class="form-select" name="dispatch_mode" id="voice-cron-dispatch-mode">
+                                        <select class="form-select js-select" name="dispatch_mode" id="voice-cron-dispatch-mode">
                                             <option value="approval" selected>{{ translate('Voice_cron_dispatch_approval') }}</option>
                                             <option value="auto">{{ translate('Voice_cron_dispatch_auto') }}</option>
                                         </select>
@@ -298,7 +298,7 @@
                                                    step="1"
                                                    value="1"
                                                    required>
-                                            <select class="form-select" name="silent_min_unit" id="voice-cron-silent-min-unit" style="max-width:7rem;">
+                                            <select class="form-select js-select" name="silent_min_unit" id="voice-cron-silent-min-unit" style="max-width:7rem;">
                                                 <option value="minutes">{{ translate('minutes') }}</option>
                                                 <option value="hours" selected>{{ translate('hours') }}</option>
                                                 <option value="days">{{ translate('days') }}</option>
@@ -310,7 +310,7 @@
                                             'label' => translate('Silent_at_most'),
                                             'hint' => translate('Voice_field_hint_silent_max_hours'),
                                         ])
-                                        <select class="form-select" name="silent_max_hours" id="voice-cron-silent-max-hours">
+                                        <select class="form-select js-select" name="silent_max_hours" id="voice-cron-silent-max-hours">
                                             <option value="">{{ translate('None') }}</option>
                                             @foreach([12, 24, 48, 72, 168] as $h)
                                                 <option value="{{ $h }}">{{ $h }}h</option>
@@ -322,7 +322,7 @@
                                             'label' => translate('Exclude_called_within'),
                                             'hint' => translate('Voice_field_hint_exclude_called'),
                                         ])
-                                        <select class="form-select" name="exclude_called_within_hours" id="voice-cron-exclude-called">
+                                        <select class="form-select js-select" name="exclude_called_within_hours" id="voice-cron-exclude-called">
                                             @foreach([0, 6, 12, 24, 48, 168] as $h)
                                                 <option value="{{ $h }}" {{ $h === 24 ? 'selected' : '' }}>{{ $h === 0 ? translate('None') : ($h . 'h') }}</option>
                                             @endforeach
@@ -392,7 +392,7 @@
                                             'label' => translate('Voice_cron_other_jobs_mode'),
                                             'hint' => translate('Voice_field_hint_cron_other_jobs_mode'),
                                         ])
-                                        <select class="form-select" name="other_cron_job_mode" id="voice-cron-other-job-mode">
+                                        <select class="form-select js-select" name="other_cron_job_mode" id="voice-cron-other-job-mode">
                                             <option value="">{{ translate('Voice_cron_other_jobs_none') }}</option>
                                             <option value="exclude_all_active">{{ translate('Voice_cron_other_jobs_exclude_all_active') }}</option>
                                             <option value="exclude">{{ translate('Voice_cron_other_jobs_exclude') }}</option>
@@ -441,7 +441,7 @@
                                             'label' => translate('Retry_Schedule'),
                                             'hint' => translate('Voice_field_hint_retry_schedule'),
                                         ])
-                                        <select class="form-select" name="auto_retry_schedule" id="voice-cron-retry-schedule">
+                                        <select class="form-select js-select" name="auto_retry_schedule" id="voice-cron-retry-schedule">
                                             <option value="immediately">{{ translate('Retry_immediately') }}</option>
                                             <option value="next_day" selected>{{ translate('Retry_next_day') }}</option>
                                             <option value="scheduled_time">{{ translate('Retry_scheduled_time') }}</option>

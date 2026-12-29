@@ -41,6 +41,7 @@ class AdminNavRegistry
             self::callsItems(),
             self::huntingBoardItems(),
             self::bookingsItems(),
+            self::paymentsItems(),
             self::openWorkItems(),
             self::taskBoardItems(),
             self::peopleItems(),
@@ -205,7 +206,7 @@ class AdminNavRegistry
         $match = self::match($request);
         $groupKey = $match['group_key'] ?? null;
 
-        if (! $groupKey || $groupKey === 'dashboard' || $groupKey === 'settings' || $groupKey === 'communications' || $groupKey === 'progress' || $groupKey === 'hunting_board' || $groupKey === 'open_work' || $groupKey === 'people' || $groupKey === 'accounts_pay') {
+        if (! $groupKey || $groupKey === 'dashboard' || $groupKey === 'settings' || $groupKey === 'communications' || $groupKey === 'progress' || $groupKey === 'hunting_board' || $groupKey === 'payments' || $groupKey === 'open_work' || $groupKey === 'people' || $groupKey === 'accounts_pay') {
             return self::$cachedGroupSubmenu = null;
         }
 
@@ -398,11 +399,25 @@ class AdminNavRegistry
             self::entry('leads', $group, null, translate('WhatsApp_Provider_Leads'), route('admin.whatsapp.conversations.index', ['channel' => 'whatsapp', 'tab' => 'leads']), [], [], 'lead.whatsapp-provider-leads'),
         ] : [];
 
+        $leadProgress = [];
+        $progressService = \Modules\LeadManagement\Services\LeadProgressService::class;
+        if ($progressService::ready()) {
+            $leadProgress[] = self::entry('leads', $group, null, 'Lead Progress', route('admin.lead.progress.board'), [
+                'admin/lead/progress',
+            ], ['admin.lead.progress.board'], 'lead.progress');
+            if ($progressService::isManager()) {
+                $leadProgress[] = self::entry('leads', $group, null, 'Manager Review', route('admin.lead.progress.reviews'), [
+                    'admin/lead/progress/reviews*',
+                ], ['admin.lead.progress.reviews'], 'lead.progress.reviews');
+            }
+        }
+
         if (is_admin_employee()) {
             return [
                 self::entry('leads', $group, null, translate('All_Leads'), route('admin.lead.index'), [
                     'admin/lead', 'admin/lead/show*', 'admin/lead/edit*', 'admin/lead/create*',
                 ], ['admin.lead.index', 'admin.lead.show'], 'lead.index'),
+                ...$leadProgress,
                 self::entry('leads', $group, null, translate('Web_Bookings'), route('admin.booking.web-bookings.index'), [
                     'admin/booking/web-bookings*',
                 ], ['admin.booking.web-bookings.index', 'admin.booking.web-bookings.show']),
@@ -424,6 +439,7 @@ class AdminNavRegistry
             self::entry('leads', $group, null, translate('All_Leads'), route('admin.lead.index'), [
                 'admin/lead', 'admin/lead/show*', 'admin/lead/edit*', 'admin/lead/create*',
             ], ['admin.lead.index', 'admin.lead.show'], 'lead.index'),
+            ...$leadProgress,
             self::entry('leads', $group, null, translate('Web_Bookings'), route('admin.booking.web-bookings.index'), [
                 'admin/booking/web-bookings*',
             ], ['admin.booking.web-bookings.index', 'admin.booking.web-bookings.show']),
@@ -491,6 +507,20 @@ class AdminNavRegistry
             self::entry('bookings', $group, null, translate('verify_requests'), route('admin.booking.list.verification', ['booking_status' => 'pending', 'type' => 'pending']), ['admin/booking/list/verification*'], [], 'booking.verify'),
             self::entry('bookings', $group, null, translate('Booking_Review'), route('admin.booking.reviews.list'), ['admin/booking/reviews/list*']),
         ]);
+    }
+
+    private static function paymentsItems(): array
+    {
+        if (! Gate::allows('payment_link_manage')) {
+            return [];
+        }
+
+        return [
+            self::entry('payments', translate('Razorpay_payment'), null, translate('Razorpay_payment'), route('admin.payments.index', ['tab' => 'generate']), [
+                'admin/payments*',
+                'admin/payment-links*',
+            ], ['admin.payments.index', 'admin.payment-links.index']),
+        ];
     }
 
     private static function peopleItems(): array
@@ -648,6 +678,7 @@ class AdminNavRegistry
 
         if (is_admin_employee()) {
             return array_merge([
+                self::entry('finance', $group, null, translate('Razorpay_payment'), route('admin.payments.index', ['tab' => 'generate']), ['admin/payments*', 'admin/payment-links*'], ['admin.payments.index', 'admin.payment-links.index']),
                 self::entry('finance', $group, null, translate('Ledger'), route('admin.ledger.index'), ['admin/ledger*']),
                 self::entry('finance', $group, null, translate('Transactions'), route('admin.transaction.list', ['trx_type' => 'all']), ['admin/transaction/list*']),
                 self::entry('finance', $group, null, translate('Withdraw Requests'), route('admin.withdraw.request.list', ['status' => 'all']), ['admin/withdraw/request*']),
@@ -655,6 +686,7 @@ class AdminNavRegistry
         }
 
         return array_merge([
+            self::entry('finance', $group, null, translate('Razorpay_payment'), route('admin.payments.index', ['tab' => 'generate']), ['admin/payments*', 'admin/payment-links*'], ['admin.payments.index', 'admin.payment-links.index']),
             self::entry('finance', $group, null, translate('All Transactions'), route('admin.transaction.list', ['trx_type' => 'all']), ['admin/transaction/list*']),
             self::entry('finance', $group, null, translate('Ledger'), route('admin.ledger.index'), ['admin/ledger*']),
             self::entry('finance', $group, null, translate('Wallet Transactions'), route('admin.customer.wallet.report'), ['admin/customer/wallet/report']),

@@ -394,7 +394,7 @@
                         </div>
                         <div class="catalog-toolbar-field">
                             <label class="mb-0">{{ translate('status') }}</label>
-                            <select name="status" class="form-select theme-input-style" id="catalog-status-filter">
+                            <select name="status" class="form-select theme-input-style js-select" id="catalog-status-filter">
                                 <option value="all" @selected($status === 'all')>{{ translate('all') }}</option>
                                 <option value="active" @selected($status === 'active')>{{ translate('active') }}</option>
                                 <option value="inactive" @selected($status === 'inactive')>{{ translate('inactive') }}</option>

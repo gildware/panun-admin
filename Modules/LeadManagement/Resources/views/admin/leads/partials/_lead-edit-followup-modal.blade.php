@@ -42,7 +42,7 @@
 
                     <div class="mb-3 d-none" id="lead-edit-followup-channel-group">
                         <label class="form-label">{{ translate('Follow_up_Taken_on') }}</label>
-                        <select name="contact_channel" id="lead-edit-followup-channel" class="form-control">
+                        <select name="contact_channel" id="lead-edit-followup-channel" class="form-control js-select">
                             <option value="">{{ translate('None') }}</option>
                             <option value="{{ \Modules\LeadManagement\Entities\LeadFollowup::CHANNEL_CALL }}">{{ translate('Call') }}</option>
                             <option value="{{ \Modules\LeadManagement\Entities\LeadFollowup::CHANNEL_WHATSAPP }}">{{ translate('WhatsApp') }}</option>
@@ -51,7 +51,7 @@
 
                     <div class="mb-3">
                         <label class="form-label">{{ translate('Urgency') }}</label>
-                        <select name="urgency" id="lead-edit-followup-urgency" class="form-control">
+                        <select name="urgency" id="lead-edit-followup-urgency" class="form-control js-select">
                             <option value="high">{{ translate('High') }}</option>
                             <option value="medium">{{ translate('Medium') }}</option>
                             <option value="low">{{ translate('Low') }}</option>

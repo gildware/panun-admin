@@ -74,7 +74,7 @@
 
             <div class="ow-field ow-field--booking" id="ow-booking-status-field" hidden>
                 <label class="ow-field__label" for="ow-booking-status">{{ translate('Booking_status') }}</label>
-                <select id="ow-booking-status" class="ow-control" aria-label="{{ translate('Booking_status') }}" disabled>
+                <select id="ow-booking-status" class="ow-control js-select" aria-label="{{ translate('Booking_status') }}" disabled>
                     <option value="" selected>{{ translate('All') }}</option>
                     <option value="pending">{{ translate('Pending') }}</option>
                     <option value="accepted">{{ translate('Accepted') }}</option>
@@ -103,13 +103,13 @@
                 <div class="ow-field ow-field--sort">
                     <label class="ow-field__label" for="ow-sort-by">{{ translate('Sort_by') }}</label>
                     <div class="ow-sort-pair">
-                        <select id="ow-sort-by" class="ow-control" aria-label="{{ translate('Sort_by') }}">
+                        <select id="ow-sort-by" class="ow-control js-select" aria-label="{{ translate('Sort_by') }}">
                             <option value="followup" selected>{{ translate('Follow_up') }}</option>
                             <option value="priority">{{ translate('Priority') }}</option>
                             <option value="age">{{ translate('Open_for') }}</option>
                             <option value="name">{{ translate('Name') }}</option>
                         </select>
-                        <select id="ow-sort-dir" class="ow-control" aria-label="{{ translate('Sort_order') }}">
+                        <select id="ow-sort-dir" class="ow-control js-select" aria-label="{{ translate('Sort_order') }}">
                             <option value="asc" selected>{{ translate('Oldest_first') }}</option>
                             <option value="desc">{{ translate('Newest_first') }}</option>
                         </select>

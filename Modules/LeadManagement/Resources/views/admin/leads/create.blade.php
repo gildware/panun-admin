@@ -27,7 +27,7 @@
 
                     <div class="{{ $leadCreateInModal ? '' : 'card' }}">
                         <div class="{{ $leadCreateInModal ? '' : 'card-body p-30' }}">
-                            <form action="{{ route('admin.lead.store') }}" method="post" id="lead-add-form" @if($leadCreateInModal) class="lead-create-compact" @endif>
+                            <form action="{{ route('admin.lead.store') }}" method="post" id="lead-add-form" enctype="multipart/form-data" @if($leadCreateInModal) class="lead-create-compact" @endif>
                                 @csrf
                                 @if($leadCreateInModal)
                                     <input type="hidden" name="in_modal" value="1">
@@ -166,11 +166,43 @@
                                         </div>
                                     </div>
 
-                                    @if(!empty($whatsAppBooking))
+                                    <div class="col-12 mb-30" id="lead-create-general-remarks-wrap">
+                                        <label class="form-label">{{ translate('Remarks') }}</label>
+                                        <textarea class="form-control" name="remarks" id="lead-create-remarks" rows="{{ $leadCreateInModal ? 2 : 3 }}" placeholder="{{ translate('Remarks') }}">{{ old('remarks') }}</textarea>
+                                        @error('remarks')
+                                            <div class="text-danger small mt-1">{{ $message }}</div>
+                                        @enderror
+                                    </div>
+
+                                    <div class="col-12 mb-30">
+                                        <label class="form-label">Other contact</label>
+                                        <p class="text-muted small mb-2">Needed when there is no Superfone call, official inbox chat, or AI voice call for this number. Official call-line leads need the Superfone call or a recording.</p>
+                                        <input type="file" name="initial_call_recording" class="form-control mb-2" accept="audio/*,.webm,.mp3,.m4a,.wav,.ogg">
+                                        @error('initial_call_recording')<div class="text-danger small mt-1">{{ $message }}</div>@enderror
+                                        <div class="row g-2">
+                                            <div class="col-md-4">
+                                                <select name="contact_proof_channel" class="form-select js-select">
+                                                    @foreach(collect(\Modules\LeadManagement\Support\LeadProgressCatalog::PROOF_CHANNELS)->except(['sim_call']) as $k => $v)
+                                                        <option value="{{ $k }}" @selected(old('contact_proof_channel') === $k)>{{ $v }}</option>
+                                                    @endforeach
+                                                </select>
+                                            </div>
+                                            <div class="col-md-4">
+                                                <input name="contact_proof_account" class="form-control" maxlength="100" placeholder="Number or account used" value="{{ old('contact_proof_account') }}">
+                                            </div>
+                                            <div class="col-md-4">
+                                                <input type="file" name="contact_proof" class="form-control" accept=".jpg,.jpeg,.png,.webp,.pdf,.txt,.mp3,.m4a,.wav,.ogg,.aac,.webm,.mp4">
+                                            </div>
+                                        </div>
+                                        @error('phone_number')<div class="text-danger small mt-1">{{ $message }}</div>@enderror
+                                    </div>
+
+                                    @if(empty($whatsAppProviderLead))
                                         <div class="col-12">
                                             @include('leadmanagement::admin.leads.partials._create-customer-details')
                                         </div>
-                                    @elseif(!empty($whatsAppProviderLead))
+                                    @endif
+                                    @if(!empty($whatsAppProviderLead))
                                         <div class="col-12">
                                             @include('leadmanagement::admin.leads.partials._create-provider-details')
                                         </div>
@@ -188,7 +220,7 @@
                                             ])
                                             <div class="mb-0">
                                                 <label class="form-label">{{ translate('Remarks') }}</label>
-                                                <textarea name="invalid_remarks" class="form-control" rows="{{ $leadCreateInModal ? 2 : 3 }}" placeholder="{{ translate('Remarks') }}">{{ old('invalid_remarks') }}</textarea>
+                                                <textarea name="invalid_remarks" class="form-control" rows="{{ $leadCreateInModal ? 2 : 3 }}" minlength="20" placeholder="Explain why this lead is invalid (at least 20 characters)">{{ old('invalid_remarks') }}</textarea>
                                                 @error('invalid_remarks')
                                                     <div class="text-danger small mt-1">{{ $message }}</div>
                                                 @enderror
@@ -222,19 +254,13 @@
                                             ])
                                             <div class="mb-0">
                                                 <label class="form-label">{{ translate('Remarks') }}</label>
-                                                <textarea name="future_customer_remarks" class="form-control" rows="{{ $leadCreateInModal ? 2 : 3 }}" placeholder="{{ translate('Remarks') }}">{{ old('future_customer_remarks') }}</textarea>
+                                                <textarea name="future_customer_remarks" class="form-control" rows="{{ $leadCreateInModal ? 2 : 3 }}" minlength="20" placeholder="Explain why this is a future customer (at least 20 characters)">{{ old('future_customer_remarks') }}</textarea>
+                                                <label class="form-label mt-2">Follow-up date</label>
+                                                <input type="datetime-local" name="next_followup_at" id="lead-create-future-followup" class="form-control" value="{{ old('next_followup_at') }}" disabled>
                                                 @error('future_customer_remarks')
                                                     <div class="text-danger small mt-1">{{ $message }}</div>
                                                 @enderror
                                             </div>
-                                        </div>
-
-                                        <div class="mb-30" id="lead-create-general-remarks-wrap">
-                                            <label class="form-label">{{ translate('Remarks') }}</label>
-                                            <textarea class="form-control" name="remarks" id="lead-create-remarks" rows="{{ $leadCreateInModal ? 2 : 3 }}" placeholder="{{ translate('Remarks') }}">{{ old('remarks') }}</textarea>
-                                            @error('remarks')
-                                                <div class="text-danger small mt-1">{{ $message }}</div>
-                                            @enderror
                                         </div>
 
                                         <div class="mb-30 d-none" data-lead-open-duplicates-alert></div>
@@ -272,9 +298,7 @@
     </div>
 @endsection
 
-@if(!empty($whatsAppBooking) || !empty($whatsAppProviderLead))
-    @include('zonemanagement::admin.partials._zone-select2-assets')
-@endif
+@include('zonemanagement::admin.partials._zone-select2-assets')
 
 @push('script')
     <script>
@@ -362,6 +386,7 @@
 
                 $followInput.prop('disabled', hidesFollowup);
                 $generalRemarks.prop('disabled', hidesFollowup);
+                $('#lead-create-future-followup').prop('disabled', !isFuture).prop('required', isFuture);
 
                 syncCreateReasonFollowup($invalidReason, isInvalid);
                 syncCreateReasonFollowup($futureReason, isFuture);
@@ -374,9 +399,9 @@
         });
     </script>
     @include('leadmanagement::admin.leads.partials._lead_open_phone_check_script')
-    @if(!empty($whatsAppBooking))
+    @if(empty($whatsAppProviderLead))
         @include('leadmanagement::admin.leads.partials._create-customer-details-script')
-    @elseif(!empty($whatsAppProviderLead))
+    @else
         @include('leadmanagement::admin.leads.partials._create-provider-details-script')
     @endif
 @endpush

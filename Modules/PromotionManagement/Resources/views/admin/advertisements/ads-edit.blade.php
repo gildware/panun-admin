@@ -56,7 +56,7 @@
                                             </select>
                                         </div>
                                         <div class="form-floating form-floating__icon mb-30">
-                                            <select class="theme-input-style w-100" name="priority">
+                                            <select class="theme-input-style w-100 js-select" name="priority">
                                                 <option selected disabled>Priority</option>
                                                 @for($i=1; $i<=$maxPriority; $i++)
                                                     <option

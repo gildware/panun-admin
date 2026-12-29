@@ -13,6 +13,9 @@
         (int) @filemtime(public_path('assets/admin-module/js/admin-image-fallback.js')),
         (int) @filemtime(public_path('assets/admin-module/js/admin-global-search.js')),
         (int) @filemtime(public_path('assets/admin-module/js/bootstrap-jquery-modal-bridge.js')),
+        (int) @filemtime(public_path('assets/admin-module/css/admin-ui-controls.css')),
+        (int) @filemtime(public_path('assets/admin-module/js/admin-ui-dialogs.js')),
+        (int) @filemtime(public_path('assets/admin-module/js/admin-compact-picker.js')),
     ) ?: time());
 @endphp
 <html lang="{{ str_replace('_', '-', app()->getLocale()) }}" dir="{{$site_direction}}">
@@ -51,6 +54,7 @@
     <link rel="stylesheet" href="{{asset('assets/admin-module')}}/css/dev.css?v={{$adminAssetVersion}}"/>
     <link rel="stylesheet" href="{{ asset('assets/admin-module/css/admin-ai-manager.css') }}?v={{ @filemtime(public_path('assets/admin-module/css/admin-ai-manager.css')) ?: time() }}"/>
     <link rel="stylesheet" href="{{ asset('assets/admin-module/css/ai-improvise.css') }}?v={{ @filemtime(public_path('assets/admin-module/css/ai-improvise.css')) ?: time() }}"/>
+    @include('adminmodule::layouts.partials._admin-ui-controls-assets')
     @if($adminUsesTopNav)
         <link rel="stylesheet" href="{{asset('assets/admin-module')}}/css/top-nav.css?v={{$adminAssetVersion}}"/>
         @include('adminmodule::layouts.partials._top-chrome-critical')
@@ -125,6 +129,7 @@
 
     @include('adminmodule::partials._pending-timesheet-banner')
     @include('adminmodule::partials._away-reason-modal')
+    @include('adminmodule::admin.ai-manager._fix-guide')
 
     @if(admin_in_settings_module() && ! request()->routeIs('admin.settings.index', 'admin.settings.home-cache'))
         <div class="settings-module settings-module--embedded">
@@ -178,6 +183,7 @@
     @endif
 </main>
 
+@include('adminmodule::layouts.partials._admin-ui-dialog')
 
 @if(!$adminUsesPartialNav)
 <script src="{{asset('assets/admin-module')}}/js/jquery-3.6.0.min.js"></script>
@@ -190,6 +196,7 @@
 <script src="{{asset('assets/admin-module')}}/js/main.js"></script>
 <script src="{{asset('assets/admin-module')}}/js/admin-global-search.js?v={{$adminAssetVersion}}"></script>
 <script src="{{asset('assets/admin-module')}}/js/custom.js?v={{$adminAssetVersion}}"></script>
+@include('adminmodule::layouts.partials._admin-ui-controls-scripts')
 <script src="{{asset('assets/admin-module')}}/js/admin-image-fallback.js?v={{$adminAssetVersion}}"></script>
 @if($adminUsesTopNav)
     <script src="{{asset('assets/admin-module')}}/js/top-nav.js?v={{$adminAssetVersion}}"></script>
@@ -508,8 +515,13 @@
         if (!data) {
             return;
         }
-        if (window.aiAssistSetCount && typeof data.ai_manager_open_count !== 'undefined') {
-            window.aiAssistSetCount(data.ai_manager_open_count);
+        if (typeof data.ai_manager_open_count !== 'undefined') {
+            if (window.aiAssistSetCount) {
+                window.aiAssistSetCount(data.ai_manager_open_count);
+            }
+            if (window.pkUpdateMyIssuesBadge) {
+                window.pkUpdateMyIssuesBadge(data.ai_manager_open_count);
+            }
         }
         var staffCountEl = document.getElementById("staff_message_count");
         if (staffCountEl) {

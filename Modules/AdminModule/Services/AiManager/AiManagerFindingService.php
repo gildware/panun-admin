@@ -59,6 +59,12 @@ class AiManagerFindingService
             return collect();
         }
 
+        try {
+            app(AiManagerAuditService::class)->recheckRecord($entityType, $entityId);
+        } catch (\Throwable $e) {
+            report($e);
+        }
+
         $query = $this->visibleOpenQuery($user);
         if ($entityType === 'booking') {
             $followupIds = [];
@@ -199,7 +205,62 @@ class AiManagerFindingService
 
     public function fixUrl(AiManagerFinding $finding): string
     {
-        return AiManagerFocus::url((string) $finding->visit_url, $this->focusKey($finding));
+        return $this->withIssueParam(
+            AiManagerFocus::url((string) $finding->visit_url, $this->focusKey($finding)),
+            (string) $finding->id
+        );
+    }
+
+    public function withIssueParam(string $url, string $findingId): string
+    {
+        $findingId = trim($findingId);
+        if ($url === '' || $findingId === '') {
+            return $url;
+        }
+
+        $parts = parse_url($url);
+        $query = [];
+        if (! empty($parts['query'])) {
+            parse_str($parts['query'], $query);
+        }
+        $query['ai_issue'] = $findingId;
+
+        $built = '';
+        if (! empty($parts['scheme']) && ! empty($parts['host'])) {
+            $built .= $parts['scheme'].'://'.$parts['host'];
+            if (! empty($parts['port'])) {
+                $built .= ':'.$parts['port'];
+            }
+        }
+        $built .= $parts['path'] ?? '';
+        $built .= '?'.http_build_query($query);
+        if (! empty($parts['fragment'])) {
+            $built .= '#'.$parts['fragment'];
+        }
+
+        return $built;
+    }
+
+    /**
+     * @return array{finding: AiManagerFinding, detail: array<string, mixed>}|null
+     */
+    public function guideForRequest(?User $user = null): ?array
+    {
+        $user = $user ?? auth()->user();
+        $findingId = trim((string) request()->query('ai_issue', ''));
+        if (! $user instanceof User || $findingId === '' || ! $this->tablesReady()) {
+            return null;
+        }
+
+        $finding = $this->visibleQuery($user)->whereKey($findingId)->first();
+        if (! $finding instanceof AiManagerFinding) {
+            return null;
+        }
+
+        return [
+            'finding' => $finding,
+            'detail' => app(AiManagerIssuePresenter::class)->present($finding),
+        ];
     }
 
     /**

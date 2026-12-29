@@ -63,7 +63,7 @@
                             </div>
                             <div class="col-lg-3 col-sm-6">
                                 <label class="mb-2">{{ translate('Handled_By') }}</label>
-                                <select name="handled_by" class="form-select">
+                                <select name="handled_by" class="form-select js-select">
                                     <option value="">{{ translate('All') }}</option>
                                     <option value="{{ \Modules\LeadManagement\Entities\Lead::FILTER_UNASSIGNED_VALUE }}" {{ (string) ($selectedHandledById ?? '') === \Modules\LeadManagement\Entities\Lead::FILTER_UNASSIGNED_VALUE ? 'selected' : '' }}>{{ translate('AI_handled_or_Unassigned') }}</option>
                                     @foreach($assignees ?? [] as $assignee)
@@ -79,7 +79,7 @@
                             </div>
                             <div class="col-lg-3 col-sm-6">
                                 <label class="mb-2">{{ translate('Lead_Type') }}</label>
-                                <select name="lead_type" class="form-select">
+                                <select name="lead_type" class="form-select js-select">
                                     <option value="">{{ translate('All') }}</option>
                                     @foreach($leadTypeOptions ?? [] as $typeValue => $typeLabel)
                                         <option value="{{ $typeValue }}" {{ (string) $typeValue === (string) ($selectedLeadType ?? '') ? 'selected' : '' }}>
@@ -90,7 +90,7 @@
                             </div>
                             <div class="col-lg-3 col-sm-6">
                                 <label class="mb-2">{{ translate('Urgency') }}</label>
-                                <select name="urgency" class="form-select">
+                                <select name="urgency" class="form-select js-select">
                                     <option value="">{{ translate('All') }}</option>
                                     @foreach($urgencyOptions ?? [] as $urgency)
                                         <option value="{{ $urgency }}" {{ (string) $urgency === (string) ($selectedUrgency ?? '') ? 'selected' : '' }}>

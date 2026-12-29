@@ -128,7 +128,7 @@
                     @if($hasBaseTypeField)
                     <div class="mb-3">
                         <label class="form-label">{{ translate('Base_Type') }}</label>
-                        <select name="base_type" class="form-select">
+                        <select name="base_type" class="form-select js-select">
                             <option value="pending">{{ translate('Pending') }}</option>
                             <option value="cancel">{{ translate('Cancelled') }}</option>
                             <option value="completed">{{ translate('Completed') }}</option>

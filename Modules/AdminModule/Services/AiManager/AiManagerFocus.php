@@ -14,7 +14,7 @@ class AiManagerFocus
             'lead.followup_overdue' => 'next_followup_at',
             'lead.never_contacted' => 'add_followup',
             'lead.unassigned' => 'handled_by',
-            'lead.customer_missing_fields' => 'zone_id',
+            'lead.customer_missing_fields' => 'service_subcategory',
             'lead.booked_without_booking' => 'create_booking',
             'provider.onboarding_pending' => 'provider_approve',
             'booking.accepted_past_schedule' => 'booking_status',

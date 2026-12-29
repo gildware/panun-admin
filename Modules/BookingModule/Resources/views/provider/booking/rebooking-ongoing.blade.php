@@ -382,7 +382,7 @@
 
                             <div class="mt-3">
                                 <div class="mt-3">
-                                    <select class="js-select without-search" id="booking_status">
+                                    <select class="js-select" id="booking_status">
                                         @if($booking->booking_status == 'completed')
                                             <option
                                                     value="completed" {{$booking['booking_status'] == 'completed' ? 'selected' : ''}}>{{translate('Completed')}}</option>
@@ -1601,11 +1601,5 @@
             }
         })
     </script>
-    <script>
-        $(document).ready(function() {
-            $('.without-search').select2({
-                minimumResultsForSearch: Infinity
-            });
-        });
-    </script>
+
 @endpush

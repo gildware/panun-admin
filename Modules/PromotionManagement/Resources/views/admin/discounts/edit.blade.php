@@ -48,7 +48,7 @@
                                     </div>
                                     <div class="mb-30" id="category_selector"
                                          style="display: {{($discount->discount_type=='category' || $discount->discount_type=='mixed')?'block':'none'}}">
-                                        <select class="category-select theme-input-style w-100" name="category_ids[]"
+                                        <select class="category-select theme-input-style w-100 js-select js-select-multi" name="category_ids[]"
                                                 multiple="multiple" id="category_selector__select" {{($discount->discount_type=='category' || $discount->discount_type=='mixed')?'required':''}}>
                                             <option value="all">{{translate('Select All')}}</option>
                                             @foreach($categories as $category)
@@ -60,7 +60,7 @@
                                     </div>
                                     <div class="mb-30" id="service_selector"
                                          style="display: {{($discount->discount_type=='service' || $discount->discount_type=='mixed')?'block':'none'}}">
-                                        <select class="service-select theme-input-style w-100" name="service_ids[]"
+                                        <select class="service-select theme-input-style w-100 js-select js-select-multi" name="service_ids[]"
                                                 multiple="multiple" id="service_selector__select">
                                             <option value="all">{{translate('Select All')}}</option>
                                             @foreach($services as $service)
@@ -71,7 +71,7 @@
                                         </select>
                                     </div>
                                     <div class="mb-30">
-                                        <select class="zone-select theme-input-style w-100" name="zone_ids[]"
+                                        <select class="zone-select theme-input-style w-100 js-select js-select-multi" name="zone_ids[]"
                                                 multiple="multiple" id="zone_selector__select" required>
                                             <option value="all">{{translate('Select All')}}</option>
                                             @foreach($zones as $zone)

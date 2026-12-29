@@ -62,7 +62,7 @@
                         </a>
                     @endif
                     @if($canManageAll && $staffList->count() > 1)
-                        <select id="sa-emp-switcher" class="sa-input" aria-label="Switch employee">
+                        <select id="sa-emp-switcher" class="sa-input js-select" aria-label="Switch employee">
                             @foreach($staffList as $member)
                                 <option value="{{ route('admin.staff-activity.timeline', ['user' => $member->id, 'date' => $timeline['date']]) }}" @selected((string) $member->id === (string) $emp->id)>
                                     {{ trim($member->first_name.' '.$member->last_name) ?: $member->email }}
@@ -569,12 +569,12 @@
                                        class="sa-input sa-events-filter-input"
                                        placeholder="Search activity..."
                                        aria-label="Search activity">
-                                <select id="sa-filter-shift" class="sa-input sa-events-filter-select" aria-label="Filter by shift">
+                                <select id="sa-filter-shift" class="sa-input sa-events-filter-select js-select" aria-label="Filter by shift">
                                     <option value="">All Shifts</option>
                                     <option value="on_shift">On-Shift</option>
                                     <option value="off_shift">Off-Shift</option>
                                 </select>
-                                <select id="sa-filter-action-type" class="sa-input sa-events-filter-select" aria-label="Filter by category">
+                                <select id="sa-filter-action-type" class="sa-input sa-events-filter-select js-select" aria-label="Filter by category">
                                     <option value="">All Categories</option>
                                     @foreach($actionTypeOptions as $atKey => $atLabel)
                                         @php $atCount = (int) ($actionTypeCounts[$atKey] ?? 0); @endphp
@@ -582,7 +582,7 @@
                                     @endforeach
                                 </select>
                                 @if($canManageAll)
-                                    <select id="sa-filter-device" class="sa-input sa-events-filter-select" aria-label="Filter by device">
+                                    <select id="sa-filter-device" class="sa-input sa-events-filter-select js-select" aria-label="Filter by device">
                                         <option value="">All Devices</option>
                                         <option value="desktop">Laptop</option>
                                         <option value="mobile">Phone</option>
@@ -590,7 +590,7 @@
                                     </select>
                                 @endif
                                 @if(!empty($statusOptions))
-                                    <select id="sa-filter-status" class="sa-input sa-events-filter-select" aria-label="Filter by status">
+                                    <select id="sa-filter-status" class="sa-input sa-events-filter-select js-select" aria-label="Filter by status">
                                         <option value="">All Statuses</option>
                                         @foreach($statusOptions as $stLabel)
                                             <option value="{{ strtolower($stLabel) }}">{{ $stLabel }}</option>

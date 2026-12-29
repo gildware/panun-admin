@@ -32,7 +32,7 @@
                             data-id="{{ $department->id }}"
                             data-name="{{ $department->name }}"
                         >Edit</button>
-                        <form method="post" action="{{ route('admin.hr.departments.destroy', $department) }}" onsubmit="return confirm(@json('Delete '.$department->name.'?'))">
+                        <form method="post" action="{{ route('admin.hr.departments.destroy', $department) }}" data-confirm-message="{{ 'Delete '.$department->name.'?' }}">
                             @csrf
                             @method('DELETE')
                             <button class="btn-pw danger" type="submit" @if($count > 0) title="Move people out of this department before you delete it." @endif>Delete</button>

@@ -37,7 +37,9 @@
             return;
         }
         if (type === 'error' || type === 'warning') {
-            window.alert(message);
+            if (typeof window.adminAlert === 'function') {
+                window.adminAlert(message);
+            }
         }
     }
 

@@ -238,8 +238,12 @@
                     confirmDelete();
                 }
             });
-        } else if (window.confirm(message)) {
-            confirmDelete();
+        } else if (typeof window.adminConfirm === 'function') {
+            window.adminConfirm(message, { danger: true }).then(function (ok) {
+                if (ok) {
+                    confirmDelete();
+                }
+            });
         }
     }
 

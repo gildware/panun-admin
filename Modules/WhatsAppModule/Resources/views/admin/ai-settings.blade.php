@@ -468,7 +468,7 @@
                                 <input type="hidden" name="save_ai_config" value="1">
                                 <div class="col-md-6">
                                     <label class="form-label">{{ __('whatsapp_ai.ai_support_enabled') }}</label>
-                                    <select name="db_ai_support_enabled" class="form-select">
+                                    <select name="db_ai_support_enabled" class="form-select js-select">
                                         @php $v = old('db_ai_support_enabled', $settings->db_ai_support_enabled === null ? '' : ((int) (bool) $settings->db_ai_support_enabled)); @endphp
                                         <option value="" @selected($v === '' || $v === null)>{{ __('whatsapp_ai.inherit_env') }}</option>
                                         <option value="1" @selected((string) $v === '1')>{{ __('whatsapp_ai.yes') }}</option>
@@ -481,7 +481,7 @@
                                 </div>
                                 <div class="col-md-6">
                                     <label class="form-label">{{ __('whatsapp_ai.dispatch_mode') }}</label>
-                                    <select name="db_ai_dispatch_sync" class="form-select">
+                                    <select name="db_ai_dispatch_sync" class="form-select js-select">
                                         @php $vd = old('db_ai_dispatch_sync', $settings->db_ai_dispatch_sync === null ? '' : ((int) (bool) $settings->db_ai_dispatch_sync)); @endphp
                                         <option value="" @selected($vd === '' || $vd === null)>{{ __('whatsapp_ai.inherit_env') }}</option>
                                         <option value="1" @selected((string) $vd === '1')>{{ __('whatsapp_ai.dispatch_sync_inline') }}</option>

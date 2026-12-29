@@ -1,5 +1,6 @@
 @php
     $areaSelectId = $areaSelectId ?? 'lead-area-select';
+    $areaDropdownParent = $areaDropdownParent ?? '';
     $areaMultiple = ! empty($areaMultiple);
     $areaFieldName = $areaFieldName ?? ($areaMultiple ? 'area_ids[]' : 'area_id');
     $areaSelected = $areaSelected ?? '';
@@ -25,6 +26,7 @@
         class="form-control lead-area-select js-select-manual"
         data-ai-focus="area_id"
         data-placeholder="{{ translate('Select_or_type_to_add_area') }}"
+        @if(!empty($areaDropdownParent)) data-dropdown-parent="{{ $areaDropdownParent }}" @endif
         @if($areaMultiple) multiple @endif>
     @unless($areaMultiple)
         <option value="">{{ translate('Select_or_type_to_add_area') }}</option>

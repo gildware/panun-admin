@@ -16,23 +16,28 @@
 </style>
 
 @php
+    $feedbackBooking = $booking ?? null;
+    $customerFeedbackName = trim(($feedbackBooking?->customer?->first_name ?? '') . ' ' . ($feedbackBooking?->customer?->last_name ?? ''));
     $customerComplaintTags = \Modules\ProviderManagement\Entities\FeedbackTagConfig::query()
         ->where('entity_type', 'customer')
         ->where('feedback_type', 'complaint')
         ->where('is_active', 1)
-        ->orderBy('tag_key')
+        ->whereNotIn('tag_key', \Modules\ProviderManagement\Services\BookingAdminFeedbackService::SYSTEM_TAGS)
+        ->orderBy('label')
         ->get();
     $customerPositiveTags = \Modules\ProviderManagement\Entities\FeedbackTagConfig::query()
         ->where('entity_type', 'customer')
         ->where('feedback_type', 'positive_feedback')
         ->where('is_active', 1)
-        ->orderBy('tag_key')
+        ->whereNotIn('tag_key', \Modules\ProviderManagement\Services\BookingAdminFeedbackService::SYSTEM_TAGS)
+        ->orderBy('label')
         ->get();
     $customerNonComplaintTags = \Modules\ProviderManagement\Entities\FeedbackTagConfig::query()
         ->where('entity_type', 'customer')
         ->where('feedback_type', 'non_complaint')
         ->where('is_active', 1)
-        ->orderBy('tag_key')
+        ->whereNotIn('tag_key', \Modules\ProviderManagement\Services\BookingAdminFeedbackService::SYSTEM_TAGS)
+        ->orderBy('label')
         ->get();
 @endphp
 
@@ -47,7 +52,16 @@
                 <div class="modal-header border-0 pb-1 align-items-start">
                     <div class="d-flex flex-column gap-1 flex-grow-1 pe-2">
                         <h5 class="mb-0" id="customerPerformanceFeedbackModalLabel">{{ translate('Customer Performance Feedback') }}</h5>
-                        <div class="text-muted fs-12">{{ translate('Internal admin feedback for this customer on this booking.') }}</div>
+                        <div class="text-muted fs-12">{{ translate('Optional internal feedback for this customer on this booking.') }}</div>
+                        <div class="fs-12" id="customerPerformanceFeedbackContext">
+                            @if($feedbackBooking)
+                                {{ translate('Booking') }} #{{ $feedbackBooking->readable_id }}
+                                @if($customerFeedbackName)
+                                    · {{ $customerFeedbackName }}
+                                @endif
+                                · <span id="customerPerformanceFeedbackOutcome">{{ translate(ucfirst($feedbackBooking->booking_status === 'canceled' ? 'cancelled' : ($feedbackBooking->booking_status ?: 'completed'))) }}</span>
+                            @endif
+                        </div>
                     </div>
                     <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ translate('Close') }}"></button>
                 </div>
@@ -57,22 +71,24 @@
                     <input type="hidden" name="customer_id" id="customerPerformanceCustomerId">
                     <input type="hidden" name="action_type" id="customerPerformanceActionType" value="completed">
 
+                    <div class="alert alert-danger d-none py-2" id="customerPerformanceFeedbackError" role="alert"></div>
+
                     <div class="row g-3">
                         <div class="col-12">
                             <div class="mb-2">
-                                <label class="form-label" id="customerPerformanceTypeLabel">{{ translate('Select Type') }}</label>
+                                <label class="form-label" id="customerPerformanceTypeLabel">{{ translate('Select Type') }} <span class="text-danger">*</span></label>
                                 <div class="d-flex gap-4 flex-wrap">
                                     <div class="custom-radio">
-                                        <input type="radio" id="cust_feedback_incident_complaint" name="incident_type" value="complaint" required>
+                                        <input type="radio" id="cust_feedback_incident_complaint" name="incident_type" value="complaint">
                                         <label for="cust_feedback_incident_complaint">{{ translate('Complaint') }}</label>
                                     </div>
                                     <div class="custom-radio">
-                                        <input type="radio" id="cust_feedback_incident_positive_feedback" name="incident_type" value="positive_feedback" required>
+                                        <input type="radio" id="cust_feedback_incident_positive_feedback" name="incident_type" value="positive_feedback">
                                         <label for="cust_feedback_incident_positive_feedback">{{ translate('Positive Feedback') }}</label>
                                     </div>
                                     <div class="custom-radio">
-                                        <input type="radio" id="cust_feedback_incident_non_complaint" name="incident_type" value="non_complaint" required>
-                                        <label for="cust_feedback_incident_non_complaint">{{ translate('No Complaint (No Feedback)') }}</label>
+                                        <input type="radio" id="cust_feedback_incident_non_complaint" name="incident_type" value="non_complaint">
+                                        <label for="cust_feedback_incident_non_complaint">{{ translate('No issue') }}</label>
                                     </div>
                                 </div>
                             </div>
@@ -80,13 +96,13 @@
 
                         <div class="col-12">
                             <div class="mb-2 d-none" id="customerComplaintTagsBlock">
-                                <label class="form-label">{{ translate('Select Complaint Tags') }}</label>
+                                <label class="form-label">{{ translate('Select Complaint Tags') }} <span class="text-danger">*</span></label>
                                 <div class="d-flex gap-3 flex-wrap">
                                     @foreach($customerComplaintTags as $tag)
                                         <div class="form-check">
                                             <input class="form-check-input customer-feedback-tag-checkbox" type="checkbox"
                                                    id="cust_tag_complaint_{{ $tag->tag_key }}" name="tags[]" value="{{ $tag->tag_key }}">
-                                            <label class="form-check-label" for="cust_tag_complaint_{{ $tag->tag_key }}">{{ translate(ucwords(str_replace('_', ' ', $tag->tag_key))) }}</label>
+                                            <label class="form-check-label" for="cust_tag_complaint_{{ $tag->tag_key }}">{{ $tag->label }}</label>
                                         </div>
                                     @endforeach
                                 </div>
@@ -95,13 +111,13 @@
 
                         <div class="col-12">
                             <div class="mb-2 d-none" id="customerPositiveFeedbackTagsBlock">
-                                <label class="form-label">{{ translate('Select Positive Feedback Tags') }}</label>
+                                <label class="form-label">{{ translate('Select Positive Feedback Tags') }} <span class="text-danger">*</span></label>
                                 <div class="d-flex gap-3 flex-wrap">
                                     @foreach($customerPositiveTags as $tag)
                                         <div class="form-check">
                                             <input class="form-check-input customer-feedback-tag-checkbox" type="checkbox"
                                                    id="cust_tag_positive_{{ $tag->tag_key }}" name="tags[]" value="{{ $tag->tag_key }}">
-                                            <label class="form-check-label" for="cust_tag_positive_{{ $tag->tag_key }}">{{ translate(ucwords(str_replace('_', ' ', $tag->tag_key))) }}</label>
+                                            <label class="form-check-label" for="cust_tag_positive_{{ $tag->tag_key }}">{{ $tag->label }}</label>
                                         </div>
                                     @endforeach
                                 </div>
@@ -110,13 +126,13 @@
 
                         <div class="col-12">
                             <div class="mb-2 d-none" id="customerNonComplaintTagsBlock">
-                                <label class="form-label">{{ translate('Select Non-Complaint Tags') }}</label>
+                                <label class="form-label">{{ translate('Optional tags') }}</label>
                                 <div class="d-flex gap-3 flex-wrap">
                                     @foreach($customerNonComplaintTags as $tag)
                                         <div class="form-check">
                                             <input class="form-check-input customer-feedback-tag-checkbox" type="checkbox"
                                                    id="cust_tag_non_{{ $tag->tag_key }}" name="tags[]" value="{{ $tag->tag_key }}">
-                                            <label class="form-check-label" for="cust_tag_non_{{ $tag->tag_key }}">{{ translate(ucwords(str_replace('_', ' ', $tag->tag_key))) }}</label>
+                                            <label class="form-check-label" for="cust_tag_non_{{ $tag->tag_key }}">{{ $tag->label }}</label>
                                         </div>
                                     @endforeach
                                 </div>
@@ -137,7 +153,7 @@
                         {{ translate('Submit_Feedback') }}
                     </button>
                     <button type="button" class="btn btn-outline-secondary w-100" id="customerPerformanceFeedbackSkip">
-                        {{ translate('Skip_no_feedback') }}
+                        {{ translate('Skip') }}
                     </button>
                 </div>
             </form>
@@ -146,6 +162,26 @@
 </div>
 
 <script>
+    function customerFeedbackShowError(message) {
+        const errorEl = document.getElementById('customerPerformanceFeedbackError');
+        if (!errorEl) {
+            if (window.toastr) {
+                toastr.error(message);
+            }
+            return;
+        }
+        errorEl.textContent = message;
+        errorEl.classList.remove('d-none');
+    }
+
+    function customerFeedbackClearError() {
+        const errorEl = document.getElementById('customerPerformanceFeedbackError');
+        if (errorEl) {
+            errorEl.textContent = '';
+            errorEl.classList.add('d-none');
+        }
+    }
+
     function customerFeedbackToggleTagsByType() {
         const selectedType = document.querySelector('#customerPerformanceFeedbackForm input[name="incident_type"]:checked')?.value;
         const complaintBlock = document.getElementById('customerComplaintTagsBlock');
@@ -169,6 +205,20 @@
         });
     }
 
+    function customerFeedbackValidateForm(form) {
+        const selectedType = form.querySelector('input[name="incident_type"]:checked')?.value;
+        if (!selectedType) {
+            return @json(translate('Please select a feedback type.'));
+        }
+        if (selectedType === 'complaint' || selectedType === 'positive_feedback') {
+            const checked = form.querySelectorAll('input[name="tags[]"]:checked');
+            if (!checked.length) {
+                return @json(translate('Select at least one tag'));
+            }
+        }
+        return null;
+    }
+
     document.addEventListener('shown.bs.modal', function (event) {
         if (event?.target?.id !== 'customerPerformanceFeedbackModal') {
             return;
@@ -186,12 +236,21 @@
                     el.disabled = false;
                 }
             });
+            const actionType = document.getElementById('customerPerformanceActionType')?.value;
+            const outcomeEl = document.getElementById('customerPerformanceFeedbackOutcome');
+            if (outcomeEl && actionType) {
+                outcomeEl.textContent = (actionType === 'cancelled' || actionType === 'canceled')
+                    ? @json(translate('Cancelled'))
+                    : @json(translate('Completed'));
+            }
+            customerFeedbackClearError();
             customerFeedbackToggleTagsByType();
         }
     });
 
     document.addEventListener('change', function (event) {
         if (event.target?.form?.id === 'customerPerformanceFeedbackForm' && event.target?.name === 'incident_type') {
+            customerFeedbackClearError();
             customerFeedbackToggleTagsByType();
         }
     });
@@ -211,11 +270,11 @@
 
             form.addEventListener('submit', function (e) {
                 e.preventDefault();
+                customerFeedbackClearError();
 
-                if (!form.querySelector('input[name="incident_type"]:checked')) {
-                    if (window.toastr) {
-                        toastr.error(@json(translate('Please select a feedback type.')));
-                    }
+                const validationMessage = customerFeedbackValidateForm(form);
+                if (validationMessage) {
+                    customerFeedbackShowError(validationMessage);
                     return;
                 }
 
@@ -257,9 +316,7 @@
                         window.location.reload();
                     }
                 }).catch(function (err) {
-                    if (window.toastr) {
-                        toastr.error(err.message || @json(translate('Failed to store feedback')));
-                    }
+                    customerFeedbackShowError(err.message || @json(translate('Failed to store feedback')));
                 }).finally(function () {
                     if (submitBtn) {
                         submitBtn.disabled = false;
@@ -274,5 +331,4 @@
             bindCustomerPerformanceFeedbackForm();
         }
     })();
-
 </script>

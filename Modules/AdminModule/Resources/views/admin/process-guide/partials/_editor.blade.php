@@ -16,7 +16,7 @@
                     <textarea rows="3" data-pg-edit-node-text placeholder="Shape label"></textarea>
                 </label>
                 <label class="pg-editor-label">Shape type
-                    <select data-pg-edit-node-shape>
+                    <select class="js-select" data-pg-edit-node-shape>
                         <option value="rectangle">Action / channel box</option>
                         <option value="round_rectangle">Rounded box</option>
                         <option value="rhombus">Decision</option>

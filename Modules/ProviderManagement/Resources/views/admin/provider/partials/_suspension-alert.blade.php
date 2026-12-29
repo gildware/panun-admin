@@ -119,9 +119,14 @@
                             const message = btn.dataset.message || '{{ translate('are_you_sure') }}?';
 
                             if (typeof Swal === 'undefined') {
-                                if (confirm(message)) {
-                                    form.submit();
-                                }
+                                var ask = typeof window.adminConfirm === 'function'
+                                    ? window.adminConfirm(message)
+                                    : Promise.resolve(false);
+                                ask.then(function (ok) {
+                                    if (ok) {
+                                        form.submit();
+                                    }
+                                });
                                 return;
                             }
 

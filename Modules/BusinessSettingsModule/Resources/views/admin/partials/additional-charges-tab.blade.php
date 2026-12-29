@@ -35,7 +35,7 @@
                                         <a href="{{ route('admin.business-settings.additional-charges.edit', $t->id) }}"
                                            class="btn btn-sm btn-outline-primary">{{ translate('edit') }}</a>
                                         <form action="{{ route('admin.business-settings.additional-charges.destroy', $t->id) }}"
-                                              method="post" class="d-inline" onsubmit="return confirm(@json(translate('are_you_sure')));">
+                                              method="post" class="d-inline" data-confirm-message="{{ translate('are_you_sure') }}">
                                             @csrf
                                             @method('DELETE')
                                             <button type="submit" class="btn btn-sm btn-outline-danger">{{ translate('delete') }}</button>

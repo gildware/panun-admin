@@ -45,6 +45,13 @@
             'label' => translate('Outbound_Lead_Reports'),
             'active' => request()->routeIs('admin.lead.reports.outbound'),
         ])
+        @if(\Modules\LeadManagement\Services\LeadProgressService::ready())
+        @include('adminmodule::layouts.partials.top-nav._link', [
+            'href' => route('admin.lead.progress.report'),
+            'label' => 'Lead insights',
+            'active' => request()->routeIs('admin.lead.progress.report'),
+        ])
+        @endif
         @include('adminmodule::layouts.partials.top-nav._link', [
             'href' => route('admin.lead.reports.user', ['user_id' => auth()->id()]),
             'label' => translate('User_Report'),

@@ -57,7 +57,7 @@
                                     {{ translate('edit') }}
                                 </button>
                                 <form action="{{ route('admin.whatsapp.conversation-templates.destroy', ['channel' => $siInboxCh, 'template' => $tpl]) }}" method="post" class="d-inline"
-                                      onsubmit="return confirm({{ json_encode(translate('are_you_sure')) }});">
+                                      data-confirm-message={{ json_encode(translate('are_you_sure')) }}>
                                     @csrf
                                     @method('delete')
                                     <button type="submit" class="btn btn-sm btn-outline-danger">{{ translate('delete') }}</button>

@@ -102,7 +102,7 @@
                                 <div class="row g-3 align-items-start">
                                     <div class="col-md-4">
                                         <label class="form-label" for="contacted_by">{{translate('Contacted_by')}}</label>
-                                        <select class="form-control" name="contacted_by" id="contacted_by">
+                                        <select class="form-control js-select" name="contacted_by" id="contacted_by">
                                             @foreach($employees as $employee)
                                                 <option value="{{ $employee->id }}"
                                                     {{ ($contact->contacted_by ?? auth()->id()) == $employee->id ? 'selected' : '' }}>

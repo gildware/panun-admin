@@ -54,7 +54,7 @@ class RazorPayController extends Controller
         $this->completionService = $completionService;
     }
 
-    public function index(Request $request): View|Factory|JsonResponse|Application
+    public function index(Request $request): View|Factory|JsonResponse|RedirectResponse|Application
     {
         $validator = Validator::make($request->all(), [
             'payment_id' => 'required|uuid'
@@ -67,6 +67,14 @@ class RazorPayController extends Controller
         $data = $this->payment::where(['id' => $request['payment_id']])->where(['is_paid' => 0])->first();
         if (!isset($data)) {
             return response()->json($this->response_formatter(GATEWAYS_DEFAULT_204), 200);
+        }
+
+        if ((string) $data->attribute === 'payment_link') {
+            $link = app(\Modules\PaymentModule\Services\PaymentLinkService::class)
+                ->findByPaymentRequestId((string) $data->id);
+            if ($link) {
+                return redirect()->to($link->shareUrl());
+            }
         }
         $payer = json_decode($data['payer_information']);
 
