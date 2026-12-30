@@ -439,14 +439,21 @@
                 });
                 draw(key);
             }
+            var bindFilterChange = function (el, handler) {
+                if (!el) return;
+                el.addEventListener('change', handler);
+                if (el.tagName === 'SELECT' && window.jQuery) {
+                    window.jQuery(el).on('change.callsReportFilter', handler);
+                }
+            };
             if (viewSelect) {
-                viewSelect.addEventListener('change', function () {
+                bindFilterChange(viewSelect, function () {
                     setReportView(viewSelect.value);
                 });
             }
             if (filterForm) {
                 filterForm.querySelectorAll('[data-auto-filter]').forEach(function (field) {
-                    field.addEventListener('change', function () {
+                    bindFilterChange(field, function () {
                         filterForm.submit();
                     });
                 });

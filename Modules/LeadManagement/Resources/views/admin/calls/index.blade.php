@@ -1536,14 +1536,21 @@
                 });
             };
 
-            form.addEventListener('change', function (event) {
+            var applyFilterChange = function (event) {
                 if (search && event.target === search) return;
                 if (event.target && event.target.name === 'status') {
                     form.submit();
                     return;
                 }
                 refreshList();
-            });
+            };
+            form.addEventListener('change', applyFilterChange);
+            // Select2 updates the hidden <select> through jQuery, which does not
+            // fire the native change listener above. Bind both so dropdown
+            // filters still refresh the list.
+            if (window.jQuery) {
+                window.jQuery(form).on('change.callsFilter', 'select', applyFilterChange);
+            }
             form.querySelectorAll('[data-sort]').forEach(function (item) {
                 item.addEventListener('click', function () {
                     form.querySelector('[name="sort"]').value = item.getAttribute('data-sort');
