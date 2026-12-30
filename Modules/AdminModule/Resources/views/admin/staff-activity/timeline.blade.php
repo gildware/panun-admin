@@ -814,9 +814,11 @@
 
     var switcher = document.getElementById('sa-emp-switcher');
     if (switcher) {
-        switcher.addEventListener('change', function () {
-            if (this.value) window.location.href = this.value;
-        });
+        var navigateSwitcher = function () {
+            if (switcher.value) window.location.href = switcher.value;
+        };
+        switcher.addEventListener('change', navigateSwitcher);
+        if (window.jQuery) jQuery(switcher).on('change', navigateSwitcher);
     }
 
     function updateInspectorButtons(periodId, canReview, callUrl, leadUrl) {
@@ -1011,6 +1013,7 @@
             activeHlFilter = (val !== 'all' && activeHlFilter === val) ? 'all' : val;
             if (filterActionTypeEl && activeHlFilter !== 'all') {
                 filterActionTypeEl.value = '';
+                syncFilterSelectUi(filterActionTypeEl);
             }
             syncHighlightChipActive();
             applyFeedFilters();
@@ -1041,18 +1044,28 @@
         });
     }
 
-    if (filterSearchEl) filterSearchEl.addEventListener('input', applyFeedFilters);
-    if (filterActionTypeEl) {
-        filterActionTypeEl.addEventListener('change', function () {
-            if (filterActionTypeEl.value) {
-                activeHlFilter = 'all';
-                syncHighlightChipActive();
-            }
-            applyFeedFilters();
-        });
+    function syncFilterSelectUi(sel) {
+        if (sel && window.jQuery && jQuery(sel).hasClass('select2-hidden-accessible')) {
+            jQuery(sel).trigger('change.select2');
+        }
     }
+
+    function bindFilterSelect(sel, handler) {
+        if (!sel) return;
+        sel.addEventListener('change', handler);
+        if (window.jQuery) jQuery(sel).on('change.saFeedFilter', handler);
+    }
+
+    if (filterSearchEl) filterSearchEl.addEventListener('input', applyFeedFilters);
+    bindFilterSelect(filterActionTypeEl, function () {
+        if (filterActionTypeEl.value) {
+            activeHlFilter = 'all';
+            syncHighlightChipActive();
+        }
+        applyFeedFilters();
+    });
     [filterShiftEl, filterDeviceEl, filterStatusEl].forEach(function (sel) {
-        if (sel) sel.addEventListener('change', applyFeedFilters);
+        bindFilterSelect(sel, applyFeedFilters);
     });
     if (filterResetBtn) {
         filterResetBtn.addEventListener('click', function () {
@@ -1063,6 +1076,7 @@
             if (filterActionTypeEl) filterActionTypeEl.value = '';
             if (filterDeviceEl) filterDeviceEl.value = '';
             if (filterStatusEl) filterStatusEl.value = '';
+            [filterShiftEl, filterActionTypeEl, filterDeviceEl, filterStatusEl].forEach(syncFilterSelectUi);
             applyFeedFilters();
         });
     }

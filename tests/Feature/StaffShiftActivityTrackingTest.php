@@ -2138,6 +2138,10 @@ class StaffShiftActivityTrackingTest extends TestCase
         $this->assertStringContainsString('id="sa-filter-action-type"', $bladeSource);
         $this->assertStringContainsString('id="sa-filter-device"', $bladeSource);
         $this->assertStringContainsString('id="sa-filter-status"', $bladeSource);
+        $this->assertStringContainsString("jQuery(sel).on('change.saFeedFilter', handler)", $bladeSource);
+        $styleSource = file_get_contents(base_path('Modules/AdminModule/Resources/views/admin/staff-activity/_styles.blade.php'));
+        $this->assertStringContainsString('.sa-scope .sa-events-filters .select2-container', $styleSource);
+        $this->assertStringContainsString('width:auto !important', $styleSource);
 
         // Verify page path formatter strips raw URLs and UUIDs into clean UI labels
         $this->assertSame('Staff Timeline', \Modules\AdminModule\Services\StaffEngagementService::formatPageLabel('/admin/staff-activity/employee/83d493c0-54ad-4670-a163-76891ed7386b'));
