@@ -65,6 +65,36 @@ class AppServiceProvider extends ServiceProvider
 
             return $generator;
         });
+
+        Event::listen(ConnectionEstablished::class, function (ConnectionEstablished $event) {
+            if ($event->connection->getDriverName() !== 'mysql') {
+                return;
+            }
+
+            $timeoutMs = (int) config('database.mysql_max_execution_time', 30000);
+            if ($timeoutMs <= 0) {
+                return;
+            }
+
+            // Use PDO directly. Connection::statement() treats a refused MySQL
+            // socket as a lost connection and reconnects, which fires this
+            // event again and can exhaust memory during Docker image builds.
+            static $applying = false;
+            if ($applying) {
+                return;
+            }
+
+            try {
+                $applying = true;
+                $pdo = $event->connection->getPdo();
+                if ($pdo instanceof \PDO) {
+                    $pdo->exec('SET SESSION max_execution_time = '.$timeoutMs);
+                }
+            } catch (\Throwable) {
+            } finally {
+                $applying = false;
+            }
+        });
     }
 
     /**
@@ -88,22 +118,6 @@ class AppServiceProvider extends ServiceProvider
         }
 
         URL::defaults(['channel' => 'whatsapp']);
-
-        Event::listen(ConnectionEstablished::class, function (ConnectionEstablished $event) {
-            if ($event->connection->getDriverName() !== 'mysql') {
-                return;
-            }
-
-            $timeoutMs = (int) config('database.mysql_max_execution_time', 30000);
-            if ($timeoutMs <= 0) {
-                return;
-            }
-
-            try {
-                $event->connection->statement('SET SESSION max_execution_time = '.$timeoutMs);
-            } catch (\Throwable) {
-            }
-        });
     }
 
     protected function registerAliases(array $aliases): void
