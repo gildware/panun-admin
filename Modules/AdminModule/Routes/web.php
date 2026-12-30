@@ -219,6 +219,7 @@ Route::group(['prefix' => 'admin', 'as' => 'admin.', 'namespace' => 'Web\Admin',
 
     Route::group(['prefix' => 'staff-activity', 'as' => 'staff-activity.'], function () {
         Route::get('/', [\Modules\AdminModule\Http\Controllers\Web\Admin\StaffActivityController::class, 'index'])->name('index');
+        Route::get('timelines', [\Modules\AdminModule\Http\Controllers\Web\Admin\StaffActivityController::class, 'boardTimelines'])->name('timelines');
         Route::get('shifts', [\Modules\AdminModule\Http\Controllers\Web\Admin\StaffShiftRosterController::class, 'index'])->name('shifts');
         Route::post('shifts/weekly', [\Modules\AdminModule\Http\Controllers\Web\Admin\StaffShiftRosterController::class, 'saveWeekly'])->name('shifts.weekly.save');
         Route::post('shifts/override', [\Modules\AdminModule\Http\Controllers\Web\Admin\StaffShiftRosterController::class, 'saveOverride'])->name('shifts.override.save');

@@ -1298,26 +1298,26 @@
             var fromVal = calledFromInput ? String(calledFromInput.value || '').trim() : '';
             var fromDigits = fromVal.replace(/\D+/g, '');
             if (fromDigits.length < 7 || fromDigits.length > 15) {
-                missing.push('enter number called from');
+                missing.push('Enter number called from');
             }
 
             // 2. Validate Single vs Conference participants
             if (currentFormat() === 'conference') {
                 var confState = syncConferenceParticipants();
                 if (confState.hasIncompleteRow) {
-                    missing.push('complete conference participants');
+                    missing.push('Complete conference participants');
                 } else if (confState.participants.length < 2) {
-                    missing.push('select 2+ conference participants');
+                    missing.push('Select 2+ conference participants');
                 }
             } else {
                 var pType = currentPartyType();
                 if (pType === 'provider' && !String($providerSelect.val() || '').trim()) {
-                    missing.push('select provider');
+                    missing.push('Select provider');
                 } else if (pType === 'other') {
                     var otherName = String($('#call-log-other-name').val() || '').trim();
                     var otherNum = String($('#call-log-other-number').val() || '').trim();
                     if (!otherName || !otherNum) {
-                        missing.push('enter other party name & phone');
+                        missing.push('Enter other party name and phone');
                     }
                 }
             }
@@ -1333,8 +1333,11 @@
                     remarksCountEl.classList.remove('is-ready');
                 }
             }
+            if (remarksEl) {
+                remarksEl.classList.toggle('is-need', remarksLen < minRemarks);
+            }
             if (remarksLen < minRemarks) {
-                missing.push('write remarks (' + minRemarks + '+ chars)');
+                missing.push('Write at least ' + minRemarks + ' characters in What Happened On This Call (' + remarksLen + ' / ' + minRemarks + ' now)');
             }
 
             // 4. Validate Voice Recording (Optional for WhatsApp; Required for connected Direct calls)
@@ -1373,7 +1376,7 @@
                 }
             }
             if (recRequired && !recAttached) {
-                missing.push('upload voice recording');
+                missing.push('Upload voice recording');
             }
 
             if (followupBox) {
@@ -1399,10 +1402,10 @@
                         atValid = !isNaN(parsed.getTime()) && parsed.getTime() > Date.now();
                     }
                     if (!atVal || !atValid) {
-                        missing.push('set future follow-up');
+                        missing.push('Set a future follow-up date and time');
                     }
                     if (!reasonVal) {
-                        missing.push('enter follow-up task');
+                        missing.push('Write the follow-up task');
                     }
                 }
             }
@@ -1430,20 +1433,20 @@
                             }
                         }
                         if (waLen < waMinMsg) {
-                            missing.push('write WhatsApp update (' + waMinMsg + '+ chars)');
+                            missing.push('Write at least ' + waMinMsg + ' characters in the WhatsApp update (' + waLen + ' / ' + waMinMsg + ' now)');
                         }
                     } else {
                         waActionKind = 'send_template';
                         var tplName = waTemplateInput ? (waTemplateInput.value || '').trim() : '';
                         if (!tplName) {
-                            missing.push('select WhatsApp template');
+                            missing.push('Select a WhatsApp template');
                         } else if (waTemplateVars) {
                             var emptyVar = false;
                             waTemplateVars.querySelectorAll('input, textarea').forEach(function (field) {
                                 if ((field.value || '').trim() === '') emptyVar = true;
                             });
                             if (emptyVar) {
-                                missing.push('fill WhatsApp template fields');
+                                missing.push('Fill WhatsApp template fields');
                             }
                         }
                     }
@@ -1454,14 +1457,14 @@
                     var needDet = skipCat === 'Other';
                     if (waSkipDetailsReq) waSkipDetailsReq.hidden = !needDet;
                     if (!skipCat) {
-                        missing.push('select WhatsApp skip reason');
+                        missing.push('Select why WhatsApp is skipped');
                     } else if (needDet && skipDet.length < waMinOther) {
-                        missing.push('add WhatsApp skip details (' + waMinOther + '+ chars)');
+                        missing.push('Add at least ' + waMinOther + ' characters in Details (' + skipDet.length + ' / ' + waMinOther + ' now)');
                     }
                 } else if (waMode === 'already_sent') {
                     waActionKind = 'already_sent';
                 } else {
-                    missing.push('send or skip WhatsApp update');
+                    missing.push('Send or skip the WhatsApp update');
                 }
             }
 
@@ -1481,7 +1484,11 @@
             }
 
             if (missingHintEl) {
-                missingHintEl.textContent = missing.length > 0 ? ('Still needed: ' + missing.join(' · ')) : '';
+                missingHintEl.textContent = missing.length > 0 ? ('Cannot finish yet: ' + missing.map(function (item) {
+                    var text = String(item || '').trim();
+                    return text ? (text.charAt(0).toUpperCase() + text.slice(1)) : '';
+                }).filter(Boolean).join('. ') + '.') : '';
+                missingHintEl.setAttribute('role', missing.length > 0 ? 'alert' : 'status');
             }
         }
 

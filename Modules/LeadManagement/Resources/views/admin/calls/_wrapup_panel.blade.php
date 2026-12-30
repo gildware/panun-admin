@@ -492,13 +492,13 @@
                 <span id="wrapup-current-status-chip"
                       class="call-wrapup__chip {{ $missing === [] ? 'is-ok' : 'is-need' }}"
                       data-label-ready="{{ translate('This_call_is_ready_to_close') }}"
-                      data-label-remarks="{{ translate('Remarks_required') }}"
+                      data-label-remarks="Write what happened"
                       data-label-followup="{{ translate('Followup_required') }}"
                       @if($missing !== [] && !in_array('remarks', $formMissing, true) && !in_array('followup', $formMissing, true)) hidden @endif>
                     @if($missing === [])
                         {{ translate('This_call_is_ready_to_close') }}
                     @elseif(in_array('remarks', $formMissing, true))
-                        {{ translate('Remarks_required') }}
+                        Write what happened
                     @elseif(in_array('followup', $formMissing, true))
                         {{ translate('Followup_required') }}
                     @endif
@@ -948,7 +948,7 @@
                 @endif
 
                 <div class="call-wrapup__submit">
-                    <span id="wrapup-submit-note" class="call-wrapup__submit-note"></span>
+                    <span id="wrapup-submit-note" class="call-wrapup__submit-note" role="status"></span>
                     <button type="submit" id="wrapup-save-btn" class="btn btn--primary call-wrapup__save-btn" disabled>{{ translate('Save_and_finish_call') }}</button>
                     @if($isLinked)
                         <label class="call-wrapup__open-after" for="wrapup-open-linked">

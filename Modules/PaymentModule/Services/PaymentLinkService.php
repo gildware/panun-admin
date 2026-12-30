@@ -16,7 +16,8 @@ final class PaymentLinkService
     public const EXPIRY_DAYS = 7;
 
     public function __construct(
-        private readonly PaymentLinkSettlementService $settlement
+        private readonly PaymentLinkSettlementService $settlement,
+        private readonly PaymentLinkRazorpayService $razorpayLinks
     ) {}
 
     /**
@@ -110,7 +111,7 @@ final class PaymentLinkService
 
         $this->settlement->markLeadLinkSent($link);
 
-        return $link->fresh() ?? $link;
+        return $this->razorpayLinks->ensureHostedLink($link->fresh() ?? $link);
     }
 
     public function refreshStatus(PaymentLink $link): PaymentLink
@@ -160,6 +161,8 @@ final class PaymentLinkService
         $link->cancelled_at = now();
         $link->cancelled_by = $cancelledBy;
         $link->save();
+
+        $this->razorpayLinks->cancelHostedLink($link);
 
         return $link;
     }

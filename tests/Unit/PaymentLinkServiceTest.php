@@ -45,6 +45,8 @@ class PaymentLinkServiceTest extends TestCase
             $table->timestamp('cancelled_at')->nullable();
             $table->uuid('cancelled_by')->nullable();
             $table->string('razorpay_order_id')->nullable();
+            $table->string('razorpay_payment_link_id')->nullable();
+            $table->string('razorpay_short_url')->nullable();
             $table->string('razorpay_payment_id')->nullable();
             $table->uuid('ledger_transaction_id')->nullable();
             $table->string('context_type', 32)->nullable();
@@ -78,6 +80,26 @@ class PaymentLinkServiceTest extends TestCase
         $fresh = $this->service->refreshStatus($link);
 
         $this->assertSame(PaymentLink::STATUS_EXPIRED, $fresh->status);
+    }
+
+    public function test_share_url_uses_razorpay_hosted_link_when_pending(): void
+    {
+        $link = $this->makeLink([
+            'razorpay_short_url' => 'https://rzp.io/rzp/testhosted',
+        ]);
+
+        $this->assertSame('https://rzp.io/rzp/testhosted', $link->shareUrl());
+        $this->assertStringContainsString('/pay/'.$link->share_token, $link->publicPayUrl());
+    }
+
+    public function test_share_url_falls_back_to_public_pay_page_after_payment(): void
+    {
+        $link = $this->makeLink([
+            'status' => PaymentLink::STATUS_PAID,
+            'razorpay_short_url' => 'https://rzp.io/rzp/testhosted',
+        ]);
+
+        $this->assertSame($link->publicPayUrl(), $link->shareUrl());
     }
 
     public function test_share_token_allows_pending_unexpired_link(): void

@@ -452,6 +452,11 @@
                                     @if(!empty($inModal))<input type="hidden" name="in_modal" value="1">@endif
                                     <input type="hidden" name="lead_type" value="invalid">
                                     <div class="modal-body pt-0">
+                                        @if(app(\Modules\LeadManagement\Services\LeadProgressService::class)->phoneCannotBeContacted($lead->phone_number))
+                                            <div class="alert alert-warning py-2 px-3 mb-3">
+                                                This number is not a valid phone. Mark the lead Invalid with reason Invalid Number. Contact proof is not required.
+                                            </div>
+                                        @endif
                                         @include('leadmanagement::admin.leads.partials._future-customer-reason-fields', [
                                             'selectId' => 'lead-invalid-reason',
                                             'reasons' => $invalidReasons,
@@ -459,6 +464,7 @@
                                             'optionField' => 'invalid_reason_option_id',
                                             'selectedReasonId' => old('invalid_reason_id', $invalidTypeEditData['invalid_reason_id'] ?? ''),
                                             'selectedOptionId' => old('invalid_reason_option_id', $invalidTypeEditData['invalid_reason_option_id'] ?? ''),
+                                            'dropdownParent' => '#leadInvalidModal',
                                         ])
                                         <div class="mb-3">
                                             @include('leadmanagement::admin.leads.partials._area-select', [

@@ -11,6 +11,7 @@ use Illuminate\Routing\Controller;
 use Modules\BookingModule\Entities\Booking;
 use Modules\LeadManagement\Entities\Lead;
 use Modules\PaymentModule\Entities\PaymentLink;
+use Modules\PaymentModule\Services\PaymentLinkRazorpayService;
 use Modules\PaymentModule\Services\PaymentLinkService;
 use Modules\PaymentModule\Services\PaymentLinkSettlementService;
 use Modules\PaymentModule\Services\PaymentLinkWhatsAppService;
@@ -25,6 +26,7 @@ class PaymentLinkController extends Controller
 
     public function __construct(
         private readonly PaymentLinkService $paymentLinks,
+        private readonly PaymentLinkRazorpayService $razorpayLinks,
         private readonly PaymentLinkSettlementService $settlement,
         private readonly PaymentLinkWhatsAppService $whatsapp,
         private readonly RazorpayReceivedPaymentService $receivedPayments,
@@ -149,10 +151,14 @@ class PaymentLinkController extends Controller
                     ->orWhere('razorpay_order_id', 'like', $like)
                     ->orWhere('share_token', 'like', $like)
                     ->orWhere('context_id', 'like', $like);
+                if (\Illuminate\Support\Facades\Schema::hasColumn('payment_links', 'razorpay_payment_link_id')) {
+                    $builder->orWhere('razorpay_payment_link_id', 'like', $like);
+                }
             });
         }
 
         $links = $query->paginate(25)->withQueryString();
+        $this->ensureHostedLinks($links->getCollection());
         $this->hydrateContextLabels($links->getCollection());
 
         $prefillPurpose = (string) $request->query('generate', $request->query('purpose_prefill', PaymentLink::PURPOSE_BOOKING));
@@ -238,6 +244,7 @@ class PaymentLinkController extends Controller
 
         $link = PaymentLink::query()->with('creator')->findOrFail($id);
         $link = $this->paymentLinks->refreshStatus($link);
+        $link = $this->razorpayLinks->ensureHostedLink($link);
         $this->hydrateContextLabels(collect([$link]));
 
         return view('paymentmodule::admin.payment-links.show', [
@@ -306,6 +313,7 @@ class PaymentLinkController extends Controller
         $this->authorize('payment_link_manage');
 
         $link = PaymentLink::query()->findOrFail($id);
+        $link = $this->razorpayLinks->ensureHostedLink($this->paymentLinks->refreshStatus($link));
         $this->hydrateContextLabels(collect([$link]));
         $this->whatsapp->send($link);
 
@@ -550,6 +558,18 @@ class PaymentLinkController extends Controller
             'id' => (string) $lead->id,
             'text' => '#'.$lead->id.' · '.($lead->name ?: translate('Customer')).' · '.($lead->phone_number ?? ''),
         ];
+    }
+
+    /**
+     * @param  \Illuminate\Support\Collection<int, PaymentLink>  $links
+     */
+    private function ensureHostedLinks($links): void
+    {
+        foreach ($links as $index => $link) {
+            if ($link instanceof PaymentLink && $link->isPending()) {
+                $links[$index] = $this->razorpayLinks->ensureHostedLink($link);
+            }
+        }
     }
 
     private function expirePendingLinks(): void

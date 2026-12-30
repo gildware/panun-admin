@@ -12,12 +12,12 @@ use Modules\LeadManagement\Entities\Lead;
 use Modules\LeadManagement\Entities\LeadAiReview;
 use Modules\LeadManagement\Entities\LeadCancellationReason;
 use Modules\LeadManagement\Entities\LeadFollowup;
+use Modules\LeadManagement\Entities\LeadInvalidReason;
 use Modules\LeadManagement\Entities\LeadProgress;
 use Modules\LeadManagement\Entities\LeadProviderAttempt;
 use Modules\LeadManagement\Entities\LeadReasonFollowupOption;
 use Modules\LeadManagement\Entities\LeadStepEvent;
 use Modules\LeadManagement\Entities\LeadTypeHistory;
-use Modules\LeadManagement\Entities\Source;
 use Modules\LeadManagement\Entities\SuperfoneCall;
 use Modules\LeadManagement\Support\LeadProgressCatalog as C;
 use Modules\ProviderManagement\Entities\Provider;
@@ -752,26 +752,43 @@ class LeadProgressService
         return $progress;
     }
 
-    /** @return list<string> */
-    public function createProofErrors(?string $phone, $sourceId, $receivedAt, bool $hasRecording, bool $hasUpload = false): array
+    public function phoneCannotBeContacted(?string $phone): bool
     {
-        if (! self::ready() || ! config('leadmanagement.progress.strict_close', true)) {
-            return [];
-        }
         $phone = trim((string) $phone);
-        if ($phone === '') {
-            return ['Enter the customer phone number.'];
-        }
-        $found = $this->evidence->phoneProof($phone, $receivedAt);
-        $sourceName = strtolower(trim((string) Source::query()->whereKey($sourceId)->value('name')));
-        $needsCall = $sourceName !== '' && (str_contains($sourceName, '8899881555') || str_contains($sourceName, 'call ('));
-        if ($needsCall && $found['superfone'] < 1 && ! $hasRecording) {
-            return ['This lead came in on the official call line. Link the Superfone call or upload the call recording.'];
-        }
-        if (! $found['proof'] && ! $hasRecording && ! $hasUpload) {
-            return ['Add proof of customer contact: a Superfone call, official inbox chat, AI voice call, or an uploaded recording / chat proof.'];
+
+        return $phone !== '' && ! \App\Support\ProviderPhone::isAcceptableCustomerPhone($phone);
+    }
+
+    public function invalidReasonSkipsContactProof(?int $reasonId): bool
+    {
+        if (! $reasonId) {
+            return false;
         }
 
+        $name = strtolower(trim((string) LeadInvalidReason::query()->whereKey($reasonId)->value('name')));
+        if ($name === '') {
+            return false;
+        }
+
+        return str_contains($name, 'invalid number')
+            || str_contains($name, 'invalid phone')
+            || str_contains($name, 'wrong number')
+            || str_contains($name, 'number invalid');
+    }
+
+    public function invalidCloseSkipsContactProof(Lead $lead, ?int $reasonId = null): bool
+    {
+        return $this->phoneCannotBeContacted($lead->phone_number)
+            || $this->invalidReasonSkipsContactProof($reasonId);
+    }
+
+    /**
+     * Contact proof is collected after the lead exists. Close and hold still require it.
+     *
+     * @return list<string>
+     */
+    public function createProofErrors(?string $phone, $sourceId, $receivedAt, bool $hasRecording, bool $hasUpload = false, ?string $leadType = null, ?int $invalidReasonId = null): array
+    {
         return [];
     }
 
@@ -996,10 +1013,11 @@ class LeadProgressService
             $errors[] = $remarkError;
         }
 
-        if (! $facts['proof']) {
+        $skipContactProof = $kind === 'invalid' && $this->invalidCloseSkipsContactProof($lead, $reasonId);
+        if (! $skipContactProof && ! $facts['proof']) {
             $errors[] = 'No proof of customer contact. Add a recorded call, official inbox chat, AI voice call, or add an other contact.';
         }
-        if ($this->evidence->sourceRequiresCall($lead) && ($facts['superfone_calls'] ?? 0) < 1 && ! $lead->hasInitialCallRecording()) {
+        if (! $skipContactProof && $this->evidence->sourceRequiresCall($lead) && ($facts['superfone_calls'] ?? 0) < 1 && ! $lead->hasInitialCallRecording()) {
             $errors[] = 'This lead came in on the official call line. A Superfone call or uploaded recording is required.';
         }
 

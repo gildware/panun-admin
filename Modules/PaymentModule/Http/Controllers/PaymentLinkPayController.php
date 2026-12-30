@@ -10,6 +10,7 @@ use Illuminate\Routing\Controller;
 use Illuminate\Support\Facades\Config;
 use Modules\PaymentModule\Entities\PaymentLink;
 use Modules\PaymentModule\Entities\PaymentRequest;
+use Modules\PaymentModule\Services\PaymentLinkRazorpayService;
 use Modules\PaymentModule\Services\PaymentLinkService;
 use Modules\PaymentModule\Services\RazorpayCheckoutCompletionService;
 use Modules\PaymentModule\Traits\Processor;
@@ -21,27 +22,38 @@ class PaymentLinkPayController extends Controller
 
     public function __construct(
         private readonly PaymentLinkService $paymentLinks,
+        private readonly PaymentLinkRazorpayService $razorpayLinks,
         private readonly RazorpayCheckoutCompletionService $completionService
     ) {
         $this->configureRazorpay();
     }
 
-    public function show(string $token): View
+    public function show(string $token): View|RedirectResponse
     {
         $link = $this->paymentLinks->findByShareToken($token);
         if (! $link) {
             abort(404);
+        }
+
+        if ($link->isPending()) {
+            $link = $this->razorpayLinks->ensureHostedLink($link);
+            if (filled($link->razorpay_short_url)) {
+                return redirect()->away((string) $link->razorpay_short_url);
+            }
         }
 
         return view('paymentmodule::payment-link-pay', $this->pageData($link));
     }
 
-    public function done(string $token): View
+    public function done(Request $request, string $token): View
     {
         $link = $this->paymentLinks->findByShareToken($token);
         if (! $link) {
             abort(404);
         }
+
+        $this->razorpayLinks->completeFromCallback($link, $request->query());
+        $link = $this->paymentLinks->findByShareToken($token) ?? $link;
 
         $paymentRequest = PaymentRequest::query()->find($link->payment_request_id);
         if ($paymentRequest && (int) $paymentRequest->is_paid === 1) {

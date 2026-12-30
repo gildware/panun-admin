@@ -59,6 +59,8 @@ final class PaymentLinkWhatsAppService
             throw ValidationException::withMessages(['whatsapp' => translate('Payment_link_whatsapp_not_pending')]);
         }
 
+        $link = app(PaymentLinkRazorpayService::class)->ensureHostedLink($link);
+
         $phone = trim((string) $link->payer_phone);
         if ($phone === '') {
             throw ValidationException::withMessages(['whatsapp' => translate('Payment_link_whatsapp_phone_missing')]);

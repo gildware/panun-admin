@@ -135,6 +135,17 @@
         return kept.join('\n').trim();
     }
 
+    function blockedFinishNote(missing) {
+        var parts = (missing || []).map(function (item) {
+            var text = String(item || '').trim();
+            if (!text) {
+                return '';
+            }
+            return text.charAt(0).toUpperCase() + text.slice(1);
+        }).filter(Boolean);
+        return 'Cannot finish yet: ' + parts.join('. ') + '.';
+    }
+
     var followupPickerState = {
         datePop: null,
         timePop: null,
@@ -1931,7 +1942,7 @@
             }
 
             if (!linked) {
-                missing.push('link this call');
+                missing.push('Link this call to a lead or booking');
             }
 
             var humanLen = remarksEl ? humanRemarksText(remarksEl.value).length : 0;
@@ -1944,8 +1955,11 @@
                     remarksCount.classList.remove('is-ready');
                 }
             }
+            if (remarksEl) {
+                remarksEl.classList.toggle('is-need', needsRemarks && humanLen < minRemarks);
+            }
             if (needsRemarks && humanLen < minRemarks) {
-                missing.push('write remarks (' + minRemarks + '+ chars)');
+                missing.push('Write at least ' + minRemarks + ' characters in What Happened On This Call (' + humanLen + ' / ' + minRemarks + ' now)');
             }
 
             if (hasLead && leadOpen && !skipFollowup) {
@@ -1957,10 +1971,10 @@
                     atValid = !isNaN(parsed.getTime()) && parsed.getTime() > Date.now();
                 }
                 if (!atVal || !atValid) {
-                    missing.push('set future follow-up');
+                    missing.push('Set a future follow-up date and time');
                 }
                 if (!reasonVal) {
-                    missing.push('enter follow-up task');
+                    missing.push('Write the follow-up task');
                 }
             }
 
@@ -1978,7 +1992,7 @@
                 if (waMode === 'send') {
                     if (waBox.getAttribute('data-wa-can-send-other') === '1' && waSendToInput && waSendToInput.value === 'other') {
                         if (!waRecipientReady) {
-                            missing.push(waRecipientMessage || 'check the other WhatsApp number');
+                            missing.push(waRecipientMessage || 'Check the other WhatsApp number');
                         }
                     }
                     if (waSendType === 'text' && waSessionOpen) {
@@ -1994,13 +2008,13 @@
                             }
                         }
                         if (waLen < waMinMsg) {
-                            missing.push('write WhatsApp update (' + waMinMsg + '+ chars)');
+                            missing.push('Write at least ' + waMinMsg + ' characters in the WhatsApp update (' + waLen + ' / ' + waMinMsg + ' now)');
                         }
                     } else {
                         waActionKind = 'send_template';
                         var tplName = waTemplateInput ? (waTemplateInput.value || '').trim() : '';
                         if (!tplName) {
-                            missing.push('select WhatsApp template');
+                            missing.push('Select a WhatsApp template');
                         } else if (waTemplateVars) {
                             var emptyVar = false;
                             waTemplateVars.querySelectorAll('input, textarea').forEach(function (field) {
@@ -2009,7 +2023,7 @@
                                 }
                             });
                             if (emptyVar) {
-                                missing.push('fill WhatsApp template fields');
+                                missing.push('Fill WhatsApp template fields');
                             }
                         }
                     }
@@ -2020,14 +2034,14 @@
                     var needDet = skipCat === 'Other';
                     if (waSkipDetailsReq) waSkipDetailsReq.hidden = !needDet;
                     if (!skipCat) {
-                        missing.push('select WhatsApp skip reason');
+                        missing.push('Select why WhatsApp is skipped');
                     } else if (needDet && skipDet.length < waMinOther) {
-                        missing.push('add WhatsApp skip details (' + waMinOther + '+ chars)');
+                        missing.push('Add at least ' + waMinOther + ' characters in Details (' + skipDet.length + ' / ' + waMinOther + ' now)');
                     }
                 } else if (waMode === 'already_sent') {
                     waActionKind = 'already_sent';
                 } else {
-                    missing.push('send or skip WhatsApp update');
+                    missing.push('Send or skip the WhatsApp update');
                 }
             }
 
@@ -2053,7 +2067,7 @@
                     currentStatusChip.classList.add('is-ok');
                     currentStatusChip.hidden = false;
                 } else if (remarksMissing) {
-                    currentStatusChip.textContent = currentStatusChip.getAttribute('data-label-remarks') || 'Remarks required';
+                    currentStatusChip.textContent = currentStatusChip.getAttribute('data-label-remarks') || 'Write what happened';
                     currentStatusChip.classList.add('is-need');
                     currentStatusChip.hidden = false;
                 } else if (followupMissing) {
@@ -2066,9 +2080,11 @@
             }
             saveBtn.disabled = !ready;
             if (submitNote) {
-                submitNote.classList.remove('is-ready-send', 'is-ready-skip');
+                submitNote.classList.remove('is-ready-send', 'is-ready-skip', 'is-blocked');
                 if (!ready) {
-                    submitNote.textContent = 'Still needed: ' + missing.join(', ');
+                    submitNote.textContent = blockedFinishNote(missing);
+                    submitNote.classList.add('is-blocked');
+                    submitNote.setAttribute('role', 'alert');
                     submitNote.hidden = false;
                 } else if (waActionKind === 'send_text') {
                     submitNote.textContent = 'Will save wrap-up & send WhatsApp message to ' + waPhoneLabel + '.';
@@ -2229,11 +2245,16 @@
             var valid = hasCategory && details.length >= minDetails && isConfirmed;
             skipBtn.disabled = !valid;
             if (skipNote) {
+                skipNote.classList.remove('is-blocked');
                 if (hasCategory && details.length < minDetails) {
-                    skipNote.textContent = 'More info required (' + details.length + ' / ' + minDetails + ' min)';
+                    skipNote.textContent = 'Cannot finish yet: Write at least ' + minDetails + ' characters explaining why this call is not relevant (' + details.length + ' / ' + minDetails + ' now).';
+                    skipNote.classList.add('is-blocked');
+                    skipNote.setAttribute('role', 'alert');
                     skipNote.hidden = false;
                 } else if (hasCategory && !isConfirmed) {
-                    skipNote.textContent = 'Confirm the checkbox above to continue';
+                    skipNote.textContent = 'Cannot finish yet: Confirm the checkbox above.';
+                    skipNote.classList.add('is-blocked');
+                    skipNote.setAttribute('role', 'alert');
                     skipNote.hidden = false;
                 } else {
                     skipNote.textContent = '';

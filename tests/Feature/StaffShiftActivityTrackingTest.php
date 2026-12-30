@@ -2644,4 +2644,86 @@ class StaffShiftActivityTrackingTest extends TestCase
 
         Carbon::setTestNow();
     }
+
+    public function test_staff_activity_board_builds_shared_presence_and_engagement_tracks_for_all_employees(): void
+    {
+        $t = fn (string $time) => EmployeeShiftService::toDbTime(Carbon::parse('2026-12-28 '.$time, EmployeeShiftService::TIMEZONE));
+        Carbon::setTestNow($t('12:00:00'));
+
+        $alpha = $this->makeEmployee('Alpha Staff');
+        $beta = $this->makeEmployee('Beta Staff');
+
+        StaffPresencePeriod::query()->create([
+            'id' => (string) Str::uuid(),
+            'user_id' => $alpha->id,
+            'status' => 'online',
+            'started_at' => $t('09:00:00'),
+            'ended_at' => $t('11:30:00'),
+            'shift_context' => 'on_shift',
+            'device_type' => 'desktop',
+        ]);
+        \Modules\AdminModule\Entities\StaffEngagementBucket::query()->create([
+            'user_id' => $alpha->id,
+            'bucket_start' => $t('10:00:00'),
+            'shift_context' => 'on_shift',
+            'online_seconds' => 900,
+            'mouse_moves' => 12,
+            'meaningful_clicks' => 4,
+            'keystrokes' => 40,
+            'last_url_path' => '/admin/dashboard',
+        ]);
+        StaffActivityLog::query()->create([
+            'user_id' => $alpha->id,
+            'occurred_at' => $t('10:12:00'),
+            'shift_context' => 'on_shift',
+            'category' => 'action',
+            'event_type' => 'lead_followup',
+            'url_path' => '/admin/lead/1',
+        ]);
+
+        $tracks = app(EmployeeDayTimelineService::class)->buildBoardTracks(
+            Carbon::parse('2026-12-28', EmployeeShiftService::TIMEZONE)
+        );
+
+        $this->assertSame('2026-12-28', $tracks['date']);
+        $this->assertCount(2, $tracks['rows']);
+        $this->assertNotEmpty($tracks['axis']['start_label']);
+        $this->assertNotEmpty($tracks['axis_ticks']);
+        $this->assertArrayHasKey('start_sec', $tracks['axis']);
+        $this->assertArrayHasKey('end_sec', $tracks['axis']);
+        $this->assertArrayHasKey('fit_shift', $tracks);
+
+        $alphaRow = collect($tracks['rows'])->firstWhere('id', (string) $alpha->id);
+        $betaRow = collect($tracks['rows'])->firstWhere('id', (string) $beta->id);
+        $this->assertNotNull($alphaRow);
+        $this->assertNotNull($betaRow);
+        $this->assertArrayHasKey('zoom_label_short', $alphaRow['segments'][0]);
+        $this->assertArrayHasKey('zoom_label_full', $alphaRow['segments'][0]);
+        $this->assertArrayHasKey('zoom_label', $alphaRow['engagement_slots'][0]);
+        $this->assertNotEmpty($alphaRow['segments']);
+        $this->assertNotEmpty($alphaRow['engagement_slots']);
+        $this->assertNotEmpty($betaRow['segments']);
+        $this->assertNotEmpty($betaRow['engagement_slots']);
+        $this->assertEqualsWithDelta(100.0, array_sum(array_column($alphaRow['segments'], 'width_pct')), 0.6);
+        $this->assertEqualsWithDelta(100.0, array_sum(array_column($alphaRow['engagement_slots'], 'width_pct')), 0.6);
+        $this->assertEqualsWithDelta(100.0, array_sum(array_column($betaRow['segments'], 'width_pct')), 0.6);
+        $this->assertTrue(collect($alphaRow['segments'])->contains(fn (array $seg) => ($seg['css'] ?? '') === 'seg-active'));
+
+        $indexBlade = file_get_contents(base_path('Modules/AdminModule/Resources/views/admin/staff-activity/index.blade.php'));
+        $tracksBlade = file_get_contents(base_path('Modules/AdminModule/Resources/views/admin/staff-activity/_board-timelines.blade.php'));
+        $this->assertStringContainsString("adminmodule::admin.staff-activity._board-timelines", $indexBlade);
+        $this->assertStringContainsString('Presence &amp; Shift Timeline', $tracksBlade);
+        $this->assertStringContainsString('Work Engagement Track', $tracksBlade);
+        $this->assertStringContainsString('id="sa-board-timelines"', $tracksBlade);
+        $this->assertStringContainsString('id="sa-board-zoom-bar"', $tracksBlade);
+        $this->assertStringContainsString('id="sa-board-tl-viewport"', $tracksBlade);
+        $this->assertStringContainsString('id="sa-board-zoom-fit-shift"', $tracksBlade);
+        $this->assertStringContainsString('sa-shift-bracket', $tracksBlade);
+        $this->assertStringContainsString('sa-board-tl-shift', $tracksBlade);
+        $this->assertStringContainsString('Shift Window', $tracksBlade);
+        $this->assertStringContainsString('Drag on timeline to zoom', $tracksBlade);
+        $this->assertStringContainsString('initBoardTimelineZoom', $indexBlade);
+
+        Carbon::setTestNow();
+    }
 }

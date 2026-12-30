@@ -143,7 +143,10 @@
                 payButton.disabled = false;
             }
 
-            payButton.addEventListener('click', async function () {
+            payButton.addEventListener('click', startCheckout);
+            startCheckout();
+
+            async function startCheckout() {
                 payButton.disabled = true;
                 payError.hidden = true;
 
@@ -190,7 +193,7 @@
                 } catch (error) {
                     showError();
                 }
-            });
+            }
         </script>
     @endif
     @if($link->status === 'pending' && request()->routeIs('payment-link.done'))

@@ -97,73 +97,11 @@ class EmployeeDayTimelineService
             : collect();
 
         // 4. Determine Gantt visual axis range (default 08:00–22:00, auto-expanding if shift or activity falls outside)
-        $axisStart = $day->copy()->setTime(8, 0, 0);
-        $axisEnd = $day->copy()->setTime(22, 0, 0);
-
-        if ($shift['is_scheduled'] && $shift['shift_start'] && $shift['shift_start']->lt($axisStart)) {
-            $axisStart = $shift['shift_start']->copy()->subHour()->startOfHour()->max($dayStart);
-        }
-        if ($shift['is_scheduled'] && $shift['shift_end'] && $shift['shift_end']->gt($axisEnd)) {
-            $axisEnd = $shift['shift_end']->copy()->addHour()->startOfHour()->min($day->copy()->endOfDay());
-        }
-        $firstActivePeriod = $periods->first(fn (StaffPresencePeriod $p) => $p->status !== StaffPresenceService::STATUS_OFFLINE);
-        if ($firstActivePeriod) {
-            $pStart = $firstActivePeriod->started_at->copy()->timezone($tz)->max($dayStart);
-            if ($pStart->lt($axisStart)) {
-                $axisStart = $pStart->copy()->startOfHour();
-            }
-        }
-        $lastActivePeriod = $periods->last(fn (StaffPresencePeriod $p) => $p->status !== StaffPresenceService::STATUS_OFFLINE);
-        if ($lastActivePeriod) {
-            $pEnd = ($lastActivePeriod->ended_at ?? $dayEnd)->copy()->timezone($tz)->min($dayEnd);
-            if ($pEnd->gt($axisEnd)) {
-                $axisEnd = $pEnd->copy()->addHour()->startOfHour()->min($day->copy()->endOfDay());
-            }
-        }
-
-        if ($isToday) {
-            if ($now->lt($axisStart)) {
-                $axisStart = $now->copy()->startOfHour();
-            }
-            if ($now->gte($axisEnd)) {
-                $axisEnd = $now->copy()->addHour()->startOfHour()->min($day->copy()->endOfDay());
-            }
-        }
-
-        $totalAxisSeconds = max(3600, (int) $axisStart->diffInSeconds($axisEnd));
+        [$axisStart, $axisEnd, $totalAxisSeconds] = $this->resolveDayAxis($day, $dayStart, $dayEnd, $isToday, $now, $shift, $periods);
 
         // Shift bracket(s) position on the Gantt axis (supports split shifts cleanly)
-        $shiftBracket = null;
-        $shiftBrackets = [];
         $shiftWindows = EmployeeShiftService::shiftWindows($shift);
-        if ($shift['is_scheduled'] && $shiftWindows !== []) {
-            $isSplit = count($shiftWindows) > 1;
-            foreach ($shiftWindows as $wIdx => $win) {
-                $bStart = $win['start']->copy()->max($axisStart);
-                $bEnd = $win['end']->copy()->min($axisEnd);
-                if ($bEnd->gt($bStart)) {
-                    $shiftBrackets[] = [
-                        'left_pct' => round(($axisStart->diffInSeconds($bStart) / $totalAxisSeconds) * 100, 3),
-                        'width_pct' => round(($bStart->diffInSeconds($bEnd) / $totalAxisSeconds) * 100, 3),
-                        'label' => $isSplit
-                            ? 'Shift '.($wIdx + 1).' · '.$win['human_label']
-                            : 'Scheduled Shift · '.($shift['human_window_label'] ?? $shift['window_label']),
-                    ];
-                }
-            }
-
-            if ($shift['shift_start'] && $shift['shift_end']) {
-                $bStartAll = $shift['shift_start']->copy()->max($axisStart);
-                $bEndAll = $shift['shift_end']->copy()->min($axisEnd);
-                if ($bEndAll->gt($bStartAll)) {
-                    $shiftBracket = [
-                        'left_pct' => round(($axisStart->diffInSeconds($bStartAll) / $totalAxisSeconds) * 100, 3),
-                        'width_pct' => round(($bStartAll->diffInSeconds($bEndAll) / $totalAxisSeconds) * 100, 3),
-                        'label' => 'Scheduled Shift · '.($shift['human_window_label'] ?? $shift['window_label']),
-                    ];
-                }
-            }
-        }
+        [$shiftBracket, $shiftBrackets] = $this->buildShiftBrackets($shift, $axisStart, $axisEnd, $totalAxisSeconds);
 
         // 5. Build exact Gantt segments (partitioned cleanly with no gaps & exact 100% width)
         $verifiedCalls = $this->callCoverage()->verifiedCallIntervalsForUser($user, $dayStart, $dayEnd);
@@ -430,15 +368,7 @@ class EmployeeDayTimelineService
         ];
 
         // 8. Axis tick labels (every 2 hours)
-        $axisTicks = [];
-        $cursor = $axisStart->copy();
-        while ($cursor->lte($axisEnd)) {
-            $axisTicks[] = $cursor->format('g:i A');
-            $cursor->addHours(2);
-        }
-        if (end($axisTicks) !== $axisEnd->format('g:i A')) {
-            $axisTicks[] = $axisEnd->format('g:i A');
-        }
+        $axisTicks = $this->axisTickLabels($axisStart, $axisEnd);
 
         $extraWorkSessions = $this->buildExtraWorkSessions($intervals, $shift, $dayStart, $dayEnd, $isToday);
 
@@ -503,6 +433,297 @@ class EmployeeDayTimelineService
             'feed' => $feed,
             'feed_device_counts' => $feedDeviceCounts,
         ];
+    }
+
+    /**
+     * Shared-axis Presence + Work Engagement tracks for every active staff member.
+     *
+     * @param  list<array<string, mixed>>  $boardRows
+     * @return array<string, mixed>
+     */
+    public function buildBoardTracks(Carbon $date, array $boardRows = []): array
+    {
+        $tz = EmployeeShiftService::TIMEZONE;
+        $now = now($tz);
+        $day = $date->copy()->timezone($tz);
+        $isToday = $day->isToday();
+        $dayStart = $day->copy()->startOfDay();
+        $dayEnd = $isToday ? $now->copy() : $day->copy()->endOfDay();
+        $dayStartDb = EmployeeShiftService::toDbTime($dayStart);
+        $dayEndDb = EmployeeShiftService::toDbTime($dayEnd);
+
+        $users = User::query()
+            ->ofType(ADMIN_USER_TYPES)
+            ->where('is_active', 1)
+            ->select(['id', 'first_name', 'last_name', 'email', 'user_type', 'profile_image'])
+            ->orderBy('first_name')
+            ->orderBy('last_name')
+            ->get();
+
+        $boardById = [];
+        foreach ($boardRows as $row) {
+            if (! empty($row['id'])) {
+                $boardById[(string) $row['id']] = $row;
+            }
+        }
+        if ($boardById !== []) {
+            $users = $users->sortBy(function (User $user) use ($boardById) {
+                $row = $boardById[(string) $user->id] ?? null;
+
+                return [
+                    $row['sort_priority'] ?? 99,
+                    $row['name'] ?? trim($user->first_name.' '.$user->last_name),
+                ];
+            })->values();
+        }
+
+        $userIds = $users->pluck('id')->map(fn ($id) => (string) $id)->all();
+        $profiles = $this->shiftService->profilesForUsers($users);
+
+        $periodsByUser = collect();
+        if (Schema::hasTable('staff_presence_periods') && $userIds !== []) {
+            $periodsByUser = StaffPresencePeriod::query()
+                ->whereIn('user_id', $userIds)
+                ->where('started_at', '<=', $dayEndDb)
+                ->where(function ($q) use ($dayStartDb) {
+                    $q->where('ended_at', '>=', $dayStartDb)->orWhereNull('ended_at');
+                })
+                ->orderBy('started_at')
+                ->get()
+                ->groupBy(fn (StaffPresencePeriod $p) => (string) $p->user_id);
+        }
+
+        $shiftsByUser = [];
+        $axisStart = $day->copy()->setTime(8, 0, 0);
+        $axisEnd = $day->copy()->setTime(22, 0, 0);
+        foreach ($users as $user) {
+            $uid = (string) $user->id;
+            $shift = $this->shiftService->resolveShiftForUser($user, $day, $profiles->get($uid));
+            $shiftsByUser[$uid] = $shift;
+            $periods = $periodsByUser->get($uid, collect());
+            [$userStart, $userEnd] = $this->resolveDayAxis($day, $dayStart, $dayEnd, $isToday, $now, $shift, $periods);
+            if ($userStart->lt($axisStart)) {
+                $axisStart = $userStart->copy();
+            }
+            if ($userEnd->gt($axisEnd)) {
+                $axisEnd = $userEnd->copy();
+            }
+        }
+        $totalAxisSeconds = max(3600, (int) $axisStart->diffInSeconds($axisEnd));
+
+        $verifiedCallsByUser = $this->callCoverage()->verifiedCallIntervalsForUsers($users, $dayStart, $dayEnd);
+        $engagementByUser = $this->engagement()->analyzeDayForUsers(
+            $users,
+            $dayStart,
+            $dayEnd,
+            $shiftsByUser,
+            $verifiedCallsByUser
+        );
+
+        $avatarColors = ['#43466e', '#059669', '#d97706', '#6d5dfc', '#0284c7', '#be123c', '#0f766e'];
+        $rows = [];
+        $fitLeft = null;
+        $fitRight = null;
+        foreach ($users as $idx => $user) {
+            $uid = (string) $user->id;
+            $boardRow = $boardById[$uid] ?? [];
+            $shift = $shiftsByUser[$uid];
+            $periods = $periodsByUser->get($uid, collect());
+            $verifiedCalls = $verifiedCallsByUser[$uid] ?? [];
+            $engagement = $engagementByUser[$uid] ?? [];
+            [, $shiftBrackets] = $this->buildShiftBrackets($shift, $axisStart, $axisEnd, $totalAxisSeconds);
+            foreach ($shiftBrackets as $brk) {
+                $left = (float) ($brk['left_pct'] ?? 0);
+                $right = $left + (float) ($brk['width_pct'] ?? 0);
+                $fitLeft = $fitLeft === null ? $left : min($fitLeft, $left);
+                $fitRight = $fitRight === null ? $right : max($fitRight, $right);
+            }
+            $name = trim($user->first_name.' '.$user->last_name) ?: (string) $user->email;
+            $initials = collect(explode(' ', $name))->filter()->take(2)->map(fn ($part) => strtoupper(mb_substr($part, 0, 1)))->implode('') ?: 'ST';
+
+            $rows[] = [
+                'id' => $uid,
+                'name' => $boardRow['name'] ?? $name,
+                'initials' => $boardRow['initials'] ?? $initials,
+                'avatar_color' => $boardRow['avatar_color'] ?? $avatarColors[$idx % count($avatarColors)],
+                'subtitle' => $boardRow['subtitle'] ?? ($user->user_type === 'super-admin' ? 'Admin' : 'Staff'),
+                'shift_label' => $boardRow['shift_label'] ?? (! empty($shift['is_split_shift']) ? ($shift['human_window_label'] ?? $shift['window_label']) : ($shift['window_label'] ?? '—')),
+                'timeline_url' => $boardRow['timeline_url'] ?? route('admin.staff-activity.timeline', ['user' => $uid, 'date' => $day->toDateString()]),
+                'shift_brackets' => $shiftBrackets,
+                'segments' => $this->slimTrackSegments(
+                    $this->buildGanttSegments($user, $periods, $shift, $axisStart, $axisEnd, $dayEnd, $isToday, $verifiedCalls, true)
+                ),
+                'engagement_slots' => $this->slimTrackSlots(
+                    $this->engagement()->buildTimelineSlots($engagement, $axisStart, $axisEnd, $dayEnd, $isToday)
+                ),
+            ];
+        }
+
+        return [
+            'date' => $day->toDateString(),
+            'is_today' => $isToday,
+            'axis' => [
+                'start_ts' => $axisStart->timestamp,
+                'end_ts' => $axisEnd->timestamp,
+                'start_sec' => (int) $dayStart->diffInSeconds($axisStart),
+                'end_sec' => (int) $dayStart->diffInSeconds($axisEnd),
+                'total_seconds' => $totalAxisSeconds,
+                'start_label' => $axisStart->format('g:i A'),
+                'end_label' => $axisEnd->format('g:i A'),
+                'now_ts' => $isToday ? $now->timestamp : null,
+                'now_pct' => $isToday ? round(min(100, max(0, ($axisStart->diffInSeconds($now) / $totalAxisSeconds) * 100)), 4) : null,
+                'now_label' => $isToday ? $now->format('g:i A') : null,
+            ],
+            'axis_ticks' => $this->axisTickLabels($axisStart, $axisEnd),
+            'fit_shift' => ($fitLeft !== null && $fitRight !== null && $fitRight > $fitLeft)
+                ? [
+                    'left_pct' => round($fitLeft, 3),
+                    'width_pct' => round($fitRight - $fitLeft, 3),
+                ]
+                : null,
+            'rows' => $rows,
+        ];
+    }
+
+    /**
+     * @param  Collection<int, StaffPresencePeriod>  $periods
+     * @param  array<string, mixed>  $shift
+     * @return array{0: Carbon, 1: Carbon, 2: int}
+     */
+    private function resolveDayAxis(
+        Carbon $day,
+        Carbon $dayStart,
+        Carbon $dayEnd,
+        bool $isToday,
+        Carbon $now,
+        array $shift,
+        Collection $periods
+    ): array {
+        $tz = EmployeeShiftService::TIMEZONE;
+        $axisStart = $day->copy()->setTime(8, 0, 0);
+        $axisEnd = $day->copy()->setTime(22, 0, 0);
+
+        if (! empty($shift['is_scheduled']) && ! empty($shift['shift_start']) && $shift['shift_start']->lt($axisStart)) {
+            $axisStart = $shift['shift_start']->copy()->subHour()->startOfHour()->max($dayStart);
+        }
+        if (! empty($shift['is_scheduled']) && ! empty($shift['shift_end']) && $shift['shift_end']->gt($axisEnd)) {
+            $axisEnd = $shift['shift_end']->copy()->addHour()->startOfHour()->min($day->copy()->endOfDay());
+        }
+        $firstActivePeriod = $periods->first(fn (StaffPresencePeriod $p) => $p->status !== StaffPresenceService::STATUS_OFFLINE);
+        if ($firstActivePeriod) {
+            $pStart = $firstActivePeriod->started_at->copy()->timezone($tz)->max($dayStart);
+            if ($pStart->lt($axisStart)) {
+                $axisStart = $pStart->copy()->startOfHour();
+            }
+        }
+        $lastActivePeriod = $periods->last(fn (StaffPresencePeriod $p) => $p->status !== StaffPresenceService::STATUS_OFFLINE);
+        if ($lastActivePeriod) {
+            $pEnd = ($lastActivePeriod->ended_at ?? $dayEnd)->copy()->timezone($tz)->min($dayEnd);
+            if ($pEnd->gt($axisEnd)) {
+                $axisEnd = $pEnd->copy()->addHour()->startOfHour()->min($day->copy()->endOfDay());
+            }
+        }
+
+        if ($isToday) {
+            if ($now->lt($axisStart)) {
+                $axisStart = $now->copy()->startOfHour();
+            }
+            if ($now->gte($axisEnd)) {
+                $axisEnd = $now->copy()->addHour()->startOfHour()->min($day->copy()->endOfDay());
+            }
+        }
+
+        return [$axisStart, $axisEnd, max(3600, (int) $axisStart->diffInSeconds($axisEnd))];
+    }
+
+    /**
+     * @param  array<string, mixed>  $shift
+     * @return array{0: ?array<string, mixed>, 1: list<array<string, mixed>>}
+     */
+    private function buildShiftBrackets(array $shift, Carbon $axisStart, Carbon $axisEnd, int $totalAxisSeconds): array
+    {
+        $shiftBracket = null;
+        $shiftBrackets = [];
+        $shiftWindows = EmployeeShiftService::shiftWindows($shift);
+        if (! empty($shift['is_scheduled']) && $shiftWindows !== []) {
+            $isSplit = count($shiftWindows) > 1;
+            foreach ($shiftWindows as $wIdx => $win) {
+                $bStart = $win['start']->copy()->max($axisStart);
+                $bEnd = $win['end']->copy()->min($axisEnd);
+                if ($bEnd->gt($bStart)) {
+                    $shiftBrackets[] = [
+                        'left_pct' => round(($axisStart->diffInSeconds($bStart) / $totalAxisSeconds) * 100, 3),
+                        'width_pct' => round(($bStart->diffInSeconds($bEnd) / $totalAxisSeconds) * 100, 3),
+                        'label' => $isSplit
+                            ? 'Shift '.($wIdx + 1).' · '.$win['human_label']
+                            : 'Scheduled Shift · '.($shift['human_window_label'] ?? $shift['window_label']),
+                    ];
+                }
+            }
+
+            if (! empty($shift['shift_start']) && ! empty($shift['shift_end'])) {
+                $bStartAll = $shift['shift_start']->copy()->max($axisStart);
+                $bEndAll = $shift['shift_end']->copy()->min($axisEnd);
+                if ($bEndAll->gt($bStartAll)) {
+                    $shiftBracket = [
+                        'left_pct' => round(($axisStart->diffInSeconds($bStartAll) / $totalAxisSeconds) * 100, 3),
+                        'width_pct' => round(($bStartAll->diffInSeconds($bEndAll) / $totalAxisSeconds) * 100, 3),
+                        'label' => 'Scheduled Shift · '.($shift['human_window_label'] ?? $shift['window_label']),
+                    ];
+                }
+            }
+        }
+
+        return [$shiftBracket, $shiftBrackets];
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function axisTickLabels(Carbon $axisStart, Carbon $axisEnd): array
+    {
+        $axisTicks = [];
+        $cursor = $axisStart->copy();
+        while ($cursor->lte($axisEnd)) {
+            $axisTicks[] = $cursor->format('g:i A');
+            $cursor->addHours(2);
+        }
+        if (end($axisTicks) !== $axisEnd->format('g:i A')) {
+            $axisTicks[] = $axisEnd->format('g:i A');
+        }
+
+        return $axisTicks;
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $segments
+     * @return list<array<string, mixed>>
+     */
+    private function slimTrackSegments(array $segments): array
+    {
+        return array_map(static fn (array $seg) => [
+            'width_pct' => $seg['width_pct'],
+            'css' => $seg['css'],
+            'short_text' => $seg['short_text'],
+            'zoom_label_short' => $seg['zoom_label_short'] ?? $seg['short_text'],
+            'zoom_label_full' => $seg['zoom_label_full'] ?? $seg['short_text'],
+            'info_html' => $seg['info_html'],
+        ], $segments);
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $slots
+     * @return list<array<string, mixed>>
+     */
+    private function slimTrackSlots(array $slots): array
+    {
+        return array_map(static fn (array $slot) => [
+            'width_pct' => $slot['width_pct'],
+            'css' => $slot['css'],
+            'short_text' => $slot['short_text'],
+            'zoom_label' => $slot['zoom_label'] ?? $slot['short_text'],
+            'info_html' => $slot['info_html'],
+        ], $slots);
     }
 
     /**

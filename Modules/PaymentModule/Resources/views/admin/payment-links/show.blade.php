@@ -81,6 +81,7 @@
                         <tr><th>{{ translate('Paid_at') }}</th><td>{{ $link->paid_at?->format('d M Y, h:i A') ?: '-' }}</td></tr>
                         <tr><th>{{ translate('Razorpay_payment_id') }}</th><td>{{ $link->razorpay_payment_id ?: '-' }}</td></tr>
                         <tr><th>{{ translate('Razorpay_order_id') }}</th><td>{{ $link->razorpay_order_id ?: '-' }}</td></tr>
+                        <tr><th>{{ translate('Razorpay_payment_link_id') }}</th><td>{{ $link->razorpay_payment_link_id ?: '-' }}</td></tr>
                         <tr><th>{{ translate('Razorpay_refund_id') }}</th><td>{{ $link->razorpay_refund_id ?: '-' }}</td></tr>
                         </tbody>
                     </table>

@@ -1723,8 +1723,8 @@ body.call-wrapup-lock {
 }
 
 .call-wrapup__chip.is-need {
-    background: #fff4e5;
-    color: #b45309;
+    background: #fee2e2;
+    color: #b91c1c;
 }
 
 .call-wrapup__chip.is-ok {
@@ -2106,6 +2106,13 @@ body.call-wrapup-lock {
     gap: 0.5rem;
     align-items: center;
     justify-content: space-between;
+    position: sticky;
+    bottom: 0;
+    z-index: 2;
+    margin: 0.15rem -0.78rem -0.58rem;
+    padding: 0.55rem 0.78rem 0.62rem;
+    background: #fff;
+    border-top: 1px solid #edf0f6;
 }
 
 .call-wrapup__save-btn {
@@ -2189,9 +2196,25 @@ body.call-wrapup-lock {
 }
 
 .call-wrapup__submit-note {
+    flex: 1 1 220px;
     color: #b45309;
     font-size: 0.73rem;
     font-weight: 600;
+}
+
+.call-wrapup__submit-note.is-blocked {
+    flex: 0 0 100%;
+    width: 100%;
+    display: block;
+    margin: 0;
+    padding: 0.58rem 0.72rem;
+    border-radius: 9px;
+    border: 1px solid #fca5a5;
+    background: #fef2f2;
+    color: #b91c1c;
+    font-size: 0.84rem;
+    font-weight: 800;
+    line-height: 1.4;
 }
 
 .call-wrapup__form {
@@ -2234,9 +2257,9 @@ body.call-wrapup-lock {
 }
 
 .call-wrapup__counter {
-    font-size: 0.71rem;
-    font-weight: 700;
-    color: #b45309;
+    font-size: 0.74rem;
+    font-weight: 800;
+    color: #b91c1c;
 }
 
 .call-wrapup__counter.is-ready {
@@ -2258,6 +2281,18 @@ body.call-wrapup-lock {
     background: #fff;
     border-color: #25274d;
     box-shadow: 0 0 0 3px rgba(37, 39, 77, 0.12);
+}
+
+.call-wrapup__field .form-control.is-need,
+.call-wrapup__skip .form-control.is-need {
+    border-color: #dc2626;
+    background: #fff7f7;
+}
+
+.call-wrapup__field .form-control.is-need:focus,
+.call-wrapup__skip .form-control.is-need:focus {
+    border-color: #b91c1c;
+    box-shadow: 0 0 0 3px rgba(185, 28, 28, 0.16);
 }
 
 .call-wrapup__field textarea.form-control {
@@ -2305,6 +2340,11 @@ body.call-wrapup-lock {
     justify-content: space-between;
     flex-wrap: wrap;
     gap: 0.5rem;
+}
+
+.call-wrapup__skip-actions .call-wrapup__submit-note.is-blocked {
+    flex: 0 0 100%;
+    width: 100%;
 }
 
 .call-wrapup__skip-actions .btn {
@@ -3096,6 +3136,12 @@ body.call-wrapup-lock {
 .call-wrapup__submit-note.is-ready-skip {
     color: #475569 !important;
     font-weight: 600;
+}
+
+.call-wrapup__submit-note.is-blocked,
+.call-wrapup__skip-actions .call-wrapup__submit-note.is-blocked {
+    color: #b91c1c !important;
+    font-weight: 800;
 }
 
 .call-wrapup__wa-skip-grid {
@@ -3974,12 +4020,17 @@ body.call-wrapup-lock {
 }
 
 .manual-call-log-modal .mcl-missing-hint {
-    flex: 1 1 220px;
+    flex: 0 0 100%;
+    width: 100%;
     margin: 0;
-    color: #b45309;
-    font-size: 0.72rem;
-    font-weight: 600;
-    line-height: 1.35;
+    padding: 0.58rem 0.72rem;
+    border-radius: 9px;
+    border: 1px solid #fca5a5;
+    background: #fef2f2;
+    color: #b91c1c;
+    font-size: 0.84rem;
+    font-weight: 800;
+    line-height: 1.4;
 }
 
 .manual-call-log-modal .mcl-missing-hint:empty {

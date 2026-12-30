@@ -56,6 +56,8 @@ class PaymentLink extends Model
         'cancelled_at',
         'cancelled_by',
         'razorpay_order_id',
+        'razorpay_payment_link_id',
+        'razorpay_short_url',
         'razorpay_payment_id',
         'razorpay_refund_id',
         'ledger_transaction_id',
@@ -116,6 +118,15 @@ class PaymentLink extends Model
     }
 
     public function shareUrl(): string
+    {
+        if ($this->isPending() && filled($this->razorpay_short_url)) {
+            return (string) $this->razorpay_short_url;
+        }
+
+        return $this->publicPayUrl();
+    }
+
+    public function publicPayUrl(): string
     {
         return url('/pay/'.$this->share_token);
     }

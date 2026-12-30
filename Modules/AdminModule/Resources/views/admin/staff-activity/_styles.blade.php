@@ -570,6 +570,38 @@
   .sa-kpi-strip,.sa-kpi-strip.is-4col{grid-template-columns:repeat(2,1fr)}
 }
 
+/* All-employee timelines on /admin/staff-activity */
+.sa-board-tl-split{display:grid;grid-template-columns:190px minmax(0,1fr);gap:0 12px;align-items:stretch}
+.sa-board-tl-names{display:flex;flex-direction:column;min-width:0;background:#fff}
+.sa-board-tl-emp{min-width:0;min-height:92px;padding:9px 4px 9px 0;border-bottom:1px solid #f1f5f9;align-items:center;box-sizing:border-box}
+.sa-board-tl-emp b,.sa-board-tl-emp small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:block}
+.sa-board-tl-names-axis{height:22px}
+.sa-board-tl-viewport{margin-top:0}
+.sa-board-tl-canvas{position:relative;min-width:100%;width:100%}
+.sa-board-tl-gridlines{top:0;bottom:22px;left:0;right:0}
+.sa-board-tl-canvas .sa-gantt-crosshair,
+.sa-board-tl-canvas .sa-zoom-select-box{top:0;bottom:22px}
+.sa-board-tl-row{padding:8px 0 9px;border-bottom:1px solid #f1f5f9;min-height:92px;box-sizing:border-box}
+.sa-board-tl-row:last-child{border-bottom:none}
+.sa-board-tl-tracks{position:relative;min-width:0;padding-top:0}
+.sa-board-tl-shift{position:absolute;top:0;bottom:0;border-left:1.5px dashed rgba(67,70,110,.5);border-right:1.5px dashed rgba(67,70,110,.5);background:rgba(67,70,110,.07);pointer-events:none;z-index:2}
+.sa-board-tl-now{position:absolute;top:0;bottom:0;width:2px;margin-left:-1px;background:#2563eb;pointer-events:none;z-index:3}
+.sa-board-tl-presence-wrap,.sa-board-tl-eng-wrap{position:relative;padding-top:16px}
+.sa-board-tl-eng-wrap{margin-top:3px}
+.sa-board-tl-tracks .sa-shift-bracket{top:1px;height:13px}
+.sa-board-tl-tracks .sa-shift-bracket span{font-size:9px;line-height:1.3;padding:0 6px}
+.sa-board-tl-presence{height:22px;border-radius:6px}
+.sa-board-tl-presence .sa-seg{font-size:9.5px}
+.sa-board-tl-eng{height:14px;border-radius:5px;margin-top:0}
+.sa-board-tl-eng .sa-eng-slot{font-size:8.5px}
+.sa-board-tl-eng .sa-shift-bar-hl{background:#c3c7d8;z-index:0}
+#sa-board-tl-axis{margin-top:6px}
+#sa-board-tl-detail{margin-top:10px}
+#sa-board-tl-detail[hidden]{display:none !important}
+@media(max-width:840px){
+  .sa-board-tl-split{grid-template-columns:132px minmax(0,1fr);gap:0 8px}
+}
+
 /* Compact Day Timeline (/admin/staff-activity/employee/{id}) */
 .sa-timeline-compact{font-size:12.5px;line-height:1.38}
 .sa-timeline-compact .sa-mock{border-radius:10px;box-shadow:0 2px 10px rgba(15,23,42,.04)}

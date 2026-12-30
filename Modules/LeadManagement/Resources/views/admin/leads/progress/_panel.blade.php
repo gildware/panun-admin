@@ -42,6 +42,10 @@
             ->where('status', \Modules\PaymentModule\Entities\PaymentLink::STATUS_PENDING)
             ->latest('id')
             ->first();
+        if ($pendingConfirmLink) {
+            $pendingConfirmLink = app(\Modules\PaymentModule\Services\PaymentLinkRazorpayService::class)
+                ->ensureHostedLink($pendingConfirmLink);
+        }
         if ($pendingConfirmLink && ! $shareConfirmUrl) {
             $shareConfirmUrl = $pendingConfirmLink->shareUrl();
         }

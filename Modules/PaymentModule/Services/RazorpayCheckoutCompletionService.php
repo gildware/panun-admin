@@ -154,6 +154,11 @@ final class RazorpayCheckoutCompletionService
             }
         }
 
+        $fromPaymentLink = app(PaymentLinkRazorpayService::class)->resolvePaymentRequestFromNotes($notes);
+        if ($fromPaymentLink) {
+            return $fromPaymentLink;
+        }
+
         $orderId = (string) ($paymentEntity['order_id'] ?? '');
         if ($orderId !== '') {
             $resolved = $this->resolvePaymentRequestById($orderId);
@@ -254,6 +259,13 @@ final class RazorpayCheckoutCompletionService
     public function handleWebhookPayload(array $payload): array
     {
         $event = (string) ($payload['event'] ?? '');
+
+        if ($event === 'payment_link.paid') {
+            $handled = app(PaymentLinkRazorpayService::class)->handleWebhookPayload($payload);
+            if (is_array($handled)) {
+                return $handled;
+            }
+        }
 
         if ($event !== 'payment.captured') {
             return [

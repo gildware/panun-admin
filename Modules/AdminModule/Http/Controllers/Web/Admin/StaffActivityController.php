@@ -61,6 +61,7 @@ class StaffActivityController extends Controller
         }
 
         $board = $this->presenceService->listLiveShiftCommandCenter($date);
+        $boardTracks = $this->timelineService->buildBoardTracks($date, $board['rows'] ?? []);
 
         $pendingReviews = Schema::hasTable('staff_presence_periods')
             ? StaffPresencePeriod::query()
@@ -85,10 +86,36 @@ class StaffActivityController extends Controller
 
         return view('adminmodule::admin.staff-activity.index', [
             'board' => $board,
+            'boardTracks' => $boardTracks,
             'selectedDate' => $date->toDateString(),
             'pendingReviews' => $pendingReviews,
             'matchedCallsByPeriod' => $matchedCallsByPeriod,
             'settings' => $this->shiftService->settings(),
+        ]);
+    }
+
+    /**
+     * JSON payload for the all-employee Presence + Work Engagement tracks.
+     */
+    public function boardTimelines(Request $request): JsonResponse
+    {
+        $actor = $request->user();
+        if (! $this->canManageAll($actor)) {
+            abort(403);
+        }
+
+        $dateStr = (string) $request->query('date', now(EmployeeShiftService::TIMEZONE)->toDateString());
+        try {
+            $date = Carbon::parse($dateStr, EmployeeShiftService::TIMEZONE);
+        } catch (\Throwable) {
+            $date = now(EmployeeShiftService::TIMEZONE);
+        }
+
+        $board = $this->presenceService->listLiveShiftCommandCenter($date);
+
+        return response()->json([
+            'status' => 1,
+            'data' => $this->timelineService->buildBoardTracks($date, $board['rows'] ?? []),
         ]);
     }
 

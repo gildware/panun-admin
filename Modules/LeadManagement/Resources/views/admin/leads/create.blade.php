@@ -3,18 +3,16 @@
 @endphp
 @extends($leadCreateInModal ? 'leadmanagement::admin.leads.layout-create-modal' : 'adminmodule::layouts.new-master')
 
-@if($leadCreateInModal)
-    @include('leadmanagement::admin.leads.partials._create-compact-styles')
-@endif
+@include('leadmanagement::admin.leads.partials._create-compact-styles')
 
 @section('title', translate('Add_New_Lead'))
 
 @section('content')
-    <div class="{{ $leadCreateInModal ? 'lead-create-embed' : 'main-content' }}">
+    <div class="{{ $leadCreateInModal ? 'lead-create-embed' : 'main-content lead-create-page' }}">
         <div class="{{ $leadCreateInModal ? '' : 'container-fluid' }}">
             <div class="row">
                 <div class="col-12">
-                    <div class="{{ $leadCreateInModal ? 'lcc-hint' : 'page-title-wrap mb-3' }}">
+                    <div class="{{ $leadCreateInModal ? 'lcc-hint' : 'page-title-wrap' }}">
                         @unless($leadCreateInModal)
                             <h2 class="page-title">{{ translate('Add_New_Lead') }}</h2>
                         @endunless
@@ -26,8 +24,8 @@
                     </div>
 
                     <div class="{{ $leadCreateInModal ? '' : 'card' }}">
-                        <div class="{{ $leadCreateInModal ? '' : 'card-body p-30' }}">
-                            <form action="{{ route('admin.lead.store') }}" method="post" id="lead-add-form" enctype="multipart/form-data" @if($leadCreateInModal) class="lead-create-compact" @endif>
+                        <div class="{{ $leadCreateInModal ? '' : 'card-body' }}">
+                            <form action="{{ route('admin.lead.store') }}" method="post" id="lead-add-form" enctype="multipart/form-data" class="lead-create-compact">
                                 @csrf
                                 @if($leadCreateInModal)
                                     <input type="hidden" name="in_modal" value="1">
@@ -39,7 +37,7 @@
                                     <input type="hidden" name="whatsapp_provider_lead_id" value="{{ $whatsAppProviderLead->lead_id }}">
                                     <input type="hidden" name="whatsapp_provider_lead_channel" value="{{ $whatsAppProviderLeadChannel }}">
                                 @endif
-                                <div class="{{ $leadCreateInModal ? 'lcc-grid' : 'row' }}">
+                                <div class="lcc-grid">
                                     <div class="col-lg-6">
                                         <div class="mb-30">
                                             <label class="form-label">{{ translate('Name') }}</label>
@@ -57,21 +55,6 @@
                                                    placeholder="{{ translate('Phone_Number') }} *"
                                                    required value="{{ old('phone_number', request('phone')) }}">
                                             @error('phone_number')
-                                                <div class="text-danger small mt-1">{{ $message }}</div>
-                                            @enderror
-                                        </div>
-
-                                        <div class="mb-30">
-                                            <label class="form-label">{{ translate('Source') }}</label>
-                                            <select class="form-select js-select" name="source_id">
-                                                <option value="">{{ translate('Select_Source') }}</option>
-                                                @foreach($sources as $source)
-                                                    <option value="{{ $source->id }}" {{ old('source_id') == $source->id ? 'selected' : '' }}>
-                                                        {{ $source->name }}
-                                                    </option>
-                                                @endforeach
-                                            </select>
-                                            @error('source_id')
                                                 <div class="text-danger small mt-1">{{ $message }}</div>
                                             @enderror
                                         </div>
@@ -103,18 +86,24 @@
                                         @error('lead_temperature')
                                             <div class="text-danger small mt-1">{{ $message }}</div>
                                         @enderror
-                                    </div>
 
-                                    <div class="col-lg-6">
                                         <div class="mb-30">
-                                            <label class="form-label">{{ translate('Date_Time_Of_Lead_Received') }}</label>
-                                            <input type="datetime-local" class="form-control" name="date_time_of_lead_received"
-                                                   value="{{ old('date_time_of_lead_received', now()->format('Y-m-d\TH:i')) }}">
-                                            @error('date_time_of_lead_received')
+                                            <label class="form-label">{{ translate('Source') }}</label>
+                                            <select class="form-select js-select" name="source_id">
+                                                <option value="">{{ translate('Select_Source') }}</option>
+                                                @foreach($sources as $source)
+                                                    <option value="{{ $source->id }}" {{ old('source_id') == $source->id ? 'selected' : '' }}>
+                                                        {{ $source->name }}
+                                                    </option>
+                                                @endforeach
+                                            </select>
+                                            @error('source_id')
                                                 <div class="text-danger small mt-1">{{ $message }}</div>
                                             @enderror
                                         </div>
+                                    </div>
 
+                                    <div class="col-lg-6">
                                         <div class="mb-30">
                                             <label class="form-label">{{ translate('Leads_Ad_Source') }}</label>
                                             <select class="form-select js-select" name="ad_source_id" id="lead-ad-source-select">
@@ -133,7 +122,7 @@
                                         </div>
 
                                         <div class="mb-30">
-                                            <label class="form-label">{{ translate('Handled_By') }}@unless($leadCreateInModal) ({{ translate('name_of_employee') }})@endunless</label>
+                                            <label class="form-label">{{ translate('Handled_By') }}</label>
                                             <select class="form-select js-select" name="handled_by" id="lead-handled-by-select">
                                                 <option value="">{{ translate('Select_employee') }}</option>
                                                 @foreach($employees as $employee)
@@ -148,6 +137,15 @@
                                                 @endforeach
                                             </select>
                                             @error('handled_by')
+                                                <div class="text-danger small mt-1">{{ $message }}</div>
+                                            @enderror
+                                        </div>
+
+                                        <div class="mb-30">
+                                            <label class="form-label">{{ translate('Date_Time_Of_Lead_Received') }}</label>
+                                            <input type="datetime-local" class="form-control" name="date_time_of_lead_received"
+                                                   value="{{ old('date_time_of_lead_received', now()->format('Y-m-d\TH:i')) }}">
+                                            @error('date_time_of_lead_received')
                                                 <div class="text-danger small mt-1">{{ $message }}</div>
                                             @enderror
                                         </div>
@@ -168,33 +166,27 @@
 
                                     <div class="col-12 mb-30" id="lead-create-general-remarks-wrap">
                                         <label class="form-label">{{ translate('Remarks') }}</label>
-                                        <textarea class="form-control" name="remarks" id="lead-create-remarks" rows="{{ $leadCreateInModal ? 2 : 3 }}" placeholder="{{ translate('Remarks') }}">{{ old('remarks') }}</textarea>
+                                        <textarea class="form-control" name="remarks" id="lead-create-remarks" rows="2" placeholder="What the customer needs, where, and when">{{ old('remarks') }}</textarea>
                                         @error('remarks')
                                             <div class="text-danger small mt-1">{{ $message }}</div>
                                         @enderror
                                     </div>
 
-                                    <div class="col-12 mb-30">
+                                    <div class="col-12 mb-30 lcc-full">
                                         <label class="form-label">Other contact</label>
-                                        <p class="text-muted small mb-2">Needed when there is no Superfone call, official inbox chat, or AI voice call for this number. Official call-line leads need the Superfone call or a recording.</p>
-                                        <input type="file" name="initial_call_recording" class="form-control mb-2" accept="audio/*,.webm,.mp3,.m4a,.wav,.ogg">
-                                        @error('initial_call_recording')<div class="text-danger small mt-1">{{ $message }}</div>@enderror
-                                        <div class="row g-2">
-                                            <div class="col-md-4">
-                                                <select name="contact_proof_channel" class="form-select js-select">
-                                                    @foreach(collect(\Modules\LeadManagement\Support\LeadProgressCatalog::PROOF_CHANNELS)->except(['sim_call']) as $k => $v)
-                                                        <option value="{{ $k }}" @selected(old('contact_proof_channel') === $k)>{{ $v }}</option>
-                                                    @endforeach
-                                                </select>
-                                            </div>
-                                            <div class="col-md-4">
-                                                <input name="contact_proof_account" class="form-control" maxlength="100" placeholder="Number or account used" value="{{ old('contact_proof_account') }}">
-                                            </div>
-                                            <div class="col-md-4">
-                                                <input type="file" name="contact_proof" class="form-control" accept=".jpg,.jpeg,.png,.webp,.pdf,.txt,.mp3,.m4a,.wav,.ogg,.aac,.webm,.mp4">
-                                            </div>
+                                        <p class="text-muted small mb-2">Optional. Add proof here or on the lead before close or hold.</p>
+                                        <div class="lcc-proof-row">
+                                            <input type="file" name="initial_call_recording" class="form-control" accept="audio/*,.webm,.mp3,.m4a,.wav,.ogg" title="Call recording">
+                                            <select name="contact_proof_channel" class="form-select js-select">
+                                                @foreach(collect(\Modules\LeadManagement\Support\LeadProgressCatalog::PROOF_CHANNELS)->except(['sim_call']) as $k => $v)
+                                                    <option value="{{ $k }}" @selected(old('contact_proof_channel') === $k)>{{ $v }}</option>
+                                                @endforeach
+                                            </select>
+                                            <input name="contact_proof_account" class="form-control" maxlength="100" placeholder="Number or account used" value="{{ old('contact_proof_account') }}">
+                                            <input type="file" name="contact_proof" class="form-control" accept=".jpg,.jpeg,.png,.webp,.pdf,.txt,.mp3,.m4a,.wav,.ogg,.aac,.webm,.mp4" title="Chat or other proof">
                                         </div>
-                                        @error('phone_number')<div class="text-danger small mt-1">{{ $message }}</div>@enderror
+                                        @error('initial_call_recording')<div class="text-danger small mt-1">{{ $message }}</div>@enderror
+                                        @error('contact_proof')<div class="text-danger small mt-1">{{ $message }}</div>@enderror
                                     </div>
 
                                     @if(empty($whatsAppProviderLead))
@@ -208,8 +200,8 @@
                                         </div>
                                     @endif
 
-                                    <div class="col-12 {{ $leadCreateInModal ? 'lcc-stack' : '' }}">
-                                        <div class="mb-30 d-none {{ $leadCreateInModal ? 'lcc-reasons' : '' }}" id="lead-create-invalid-fields">
+                                    <div class="col-12 lcc-stack">
+                                        <div class="mb-30 d-none lcc-reasons" id="lead-create-invalid-fields">
                                             @include('leadmanagement::admin.leads.partials._future-customer-reason-fields', [
                                                 'selectId' => 'lead-create-invalid-reason',
                                                 'selectClass' => 'form-select js-select',
@@ -220,14 +212,14 @@
                                             ])
                                             <div class="mb-0">
                                                 <label class="form-label">{{ translate('Remarks') }}</label>
-                                                <textarea name="invalid_remarks" class="form-control" rows="{{ $leadCreateInModal ? 2 : 3 }}" minlength="20" placeholder="Explain why this lead is invalid (at least 20 characters)">{{ old('invalid_remarks') }}</textarea>
+                                                <textarea name="invalid_remarks" class="form-control" rows="2" minlength="20" placeholder="Explain why this lead is invalid (at least 20 characters)">{{ old('invalid_remarks') }}</textarea>
                                                 @error('invalid_remarks')
                                                     <div class="text-danger small mt-1">{{ $message }}</div>
                                                 @enderror
                                             </div>
                                         </div>
 
-                                        <div class="mb-30 d-none {{ $leadCreateInModal ? 'lcc-reasons' : '' }}" id="lead-create-future-provider-fields">
+                                        <div class="mb-30 d-none lcc-reasons" id="lead-create-future-provider-fields">
                                             @include('leadmanagement::admin.leads.partials._future-customer-reason-fields', [
                                                 'selectId' => 'lead-create-future-provider-reason',
                                                 'selectClass' => 'form-select js-select',
@@ -238,14 +230,14 @@
                                             ])
                                             <div class="mb-0">
                                                 <label class="form-label">{{ translate('Remarks') }}</label>
-                                                <textarea name="future_provider_remarks" class="form-control" rows="{{ $leadCreateInModal ? 2 : 3 }}" placeholder="{{ translate('Remarks') }}">{{ old('future_provider_remarks') }}</textarea>
+                                                <textarea name="future_provider_remarks" class="form-control" rows="2" placeholder="{{ translate('Remarks') }}">{{ old('future_provider_remarks') }}</textarea>
                                                 @error('future_provider_remarks')
                                                     <div class="text-danger small mt-1">{{ $message }}</div>
                                                 @enderror
                                             </div>
                                         </div>
 
-                                        <div class="mb-30 d-none {{ $leadCreateInModal ? 'lcc-reasons' : '' }}" id="lead-create-future-fields">
+                                        <div class="mb-30 d-none lcc-reasons" id="lead-create-future-fields">
                                             @include('leadmanagement::admin.leads.partials._future-customer-reason-fields', [
                                                 'selectId' => 'lead-create-future-reason',
                                                 'selectClass' => 'form-select js-select',
@@ -254,7 +246,7 @@
                                             ])
                                             <div class="mb-0">
                                                 <label class="form-label">{{ translate('Remarks') }}</label>
-                                                <textarea name="future_customer_remarks" class="form-control" rows="{{ $leadCreateInModal ? 2 : 3 }}" minlength="20" placeholder="Explain why this is a future customer (at least 20 characters)">{{ old('future_customer_remarks') }}</textarea>
+                                                <textarea name="future_customer_remarks" class="form-control" rows="2" minlength="20" placeholder="Explain why this is a future customer (at least 20 characters)">{{ old('future_customer_remarks') }}</textarea>
                                                 <label class="form-label mt-2">Follow-up date</label>
                                                 <input type="datetime-local" name="next_followup_at" id="lead-create-future-followup" class="form-control" value="{{ old('next_followup_at') }}" disabled>
                                                 @error('future_customer_remarks')
@@ -265,7 +257,7 @@
 
                                         <div class="mb-30 d-none" data-lead-open-duplicates-alert></div>
 
-                                        <div class="{{ $leadCreateInModal ? 'lcc-actions' : 'd-flex justify-content-end gap-20 mt-30' }}">
+                                        <div class="lcc-actions">
                                             @php
                                                 $leadCreateCancelUrl = route('admin.lead.index');
                                                 if (!empty($whatsAppBooking)) {
@@ -330,6 +322,7 @@
                     templateResult: formatAdSource,
                     templateSelection: formatAdSource,
                     width: '100%',
+                    minimumResultsForSearch: 0,
                     escapeMarkup: function (m) { return m; }
                 });
             }

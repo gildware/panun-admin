@@ -1475,16 +1475,6 @@ class LeadController extends Controller
         }
 
         if (in_array($validated['lead_type'], [Lead::TYPE_UNKNOWN, Lead::TYPE_CUSTOMER, Lead::TYPE_INVALID, Lead::TYPE_FUTURE_CUSTOMER], true)) {
-            $proofErrors = app(\Modules\LeadManagement\Services\LeadProgressService::class)->createProofErrors(
-                $validated['phone_number'] ?? null,
-                $validated['source_id'] ?? null,
-                $validated['date_time_of_lead_received'] ?? now(),
-                $request->hasFile('initial_call_recording'),
-                $request->hasFile('contact_proof')
-            );
-            if ($proofErrors !== []) {
-                return redirect()->back()->withInput()->withErrors(['phone_number' => $proofErrors[0]]);
-            }
             $createRemarks = match ($validated['lead_type']) {
                 Lead::TYPE_INVALID => $invalidHistoryData['invalid_remarks'] ?? null,
                 Lead::TYPE_FUTURE_CUSTOMER => $futureCustomerHistoryData['future_customer_remarks'] ?? null,
@@ -2061,7 +2051,13 @@ class LeadController extends Controller
                 'invalid_remarks' => 'nullable|string|max:1000',
                 'area_id' => 'nullable|string|max:255',
             ]);
-            $closeErrors = app(\Modules\LeadManagement\Services\LeadProgressService::class)->closeErrors($lead, 'invalid', null, null, $data['invalid_remarks'] ?? null);
+            $closeErrors = app(\Modules\LeadManagement\Services\LeadProgressService::class)->closeErrors(
+                $lead,
+                'invalid',
+                (int) $data['invalid_reason_id'],
+                ! empty($data['invalid_reason_option_id']) ? (int) $data['invalid_reason_option_id'] : null,
+                $data['invalid_remarks'] ?? null
+            );
             if ($closeErrors !== []) {
                 toastr()->error(implode(' ', $closeErrors));
 

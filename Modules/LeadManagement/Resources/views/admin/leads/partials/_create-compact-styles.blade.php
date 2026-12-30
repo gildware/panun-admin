@@ -64,6 +64,12 @@
     .lead-create-compact input.form-control {
         padding-inline-end: 10px;
     }
+    .lead-create-compact input[type="file"].form-control {
+        height: auto;
+        min-height: var(--lcc-h);
+        padding-block: 5px;
+        font-size: 12px;
+    }
     .lead-create-compact select.form-select:not(.select2-hidden-accessible) {
         padding-inline-end: 28px;
         background-position: right 8px center;
@@ -252,6 +258,32 @@
         padding: 6px 16px;
         font-size: 13px;
         line-height: 1.4;
+    }
+
+    .lead-create-page .page-title-wrap {
+        margin-bottom: 8px;
+    }
+    .lead-create-page .page-title {
+        font-size: 18px;
+        line-height: 1.3;
+    }
+    .lead-create-page .card-body {
+        padding: 14px 16px 16px;
+    }
+    .lead-create-compact .lcc-proof-row {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 8px;
+    }
+    @media (max-width: 720px) {
+        .lead-create-compact .lcc-proof-row {
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+    }
+    @media (max-width: 480px) {
+        .lead-create-compact .lcc-proof-row {
+            grid-template-columns: minmax(0, 1fr);
+        }
     }
 
     .lead-create-modal .modal-dialog {

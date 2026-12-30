@@ -97,7 +97,9 @@ Route::get('payment-fail', [PaymentController::class, 'fail'])->name('payment-fa
 
 Route::get('pay/{token}', [PaymentLinkPayController::class, 'show'])->name('payment-link.pay');
 Route::get('pay/{token}/done', [PaymentLinkPayController::class, 'done'])->name('payment-link.done');
-Route::post('pay/{token}/create-order', [PaymentLinkPayController::class, 'createOrder'])->name('payment-link.create-order');
+Route::post('pay/{token}/create-order', [PaymentLinkPayController::class, 'createOrder'])
+    ->name('payment-link.create-order')
+    ->withoutMiddleware([VerifyCsrfToken::class]);
 Route::get('pay/{token}/verify', [PaymentLinkPayController::class, 'verify'])->name('payment-link.verify');
 
 /** Admin */
