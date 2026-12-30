@@ -73,6 +73,33 @@ class CallWrapupRulesTest extends TestCase
         $this->assertSame('mariya', CallWrapupService::normalizeStaffName('Mariya'));
     }
 
+    public function test_not_relevant_reasons_include_provider_help_and_enquiry(): void
+    {
+        $this->assertSame(
+            [
+                'Wrong number',
+                'Spam / telemarketing',
+                'Personal / internal call',
+                'Duplicate / test call',
+                'General enquiry (not a lead or booking)',
+                'Provider app help',
+                'Provider general enquiry',
+                'Other',
+            ],
+            CallWrapupService::NOT_RELEVANT_REASONS
+        );
+        $this->assertNotContains('Provider app help', CallWrapupService::SKIP_DISALLOWED_KNOWN_PARTY_REASONS);
+        $this->assertNotContains('Provider general enquiry', CallWrapupService::SKIP_DISALLOWED_KNOWN_PARTY_REASONS);
+        $this->assertSame(
+            'Provider app help — Provider could not open the job in the app.',
+            CallWrapupService::buildSkipReason('Provider app help', 'Provider could not open the job in the app.')
+        );
+        $this->assertSame(
+            'Provider general enquiry — Provider asked about payout timing.',
+            CallWrapupService::buildSkipReason('Provider general enquiry', 'Provider asked about payout timing.')
+        );
+    }
+
     public function test_not_relevant_reason_combines_preset_and_details(): void
     {
         $this->assertSame(

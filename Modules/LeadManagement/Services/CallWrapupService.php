@@ -95,6 +95,8 @@ class CallWrapupService
         'Personal / internal call',
         'Duplicate / test call',
         'General enquiry (not a lead or booking)',
+        'Provider app help',
+        'Provider general enquiry',
         'Other',
     ];
 
