@@ -358,6 +358,15 @@ class StaffShiftActivityTrackingTest extends TestCase
         $this->assertSame(StaffPresencePeriod::SHIFT_ON_SHIFT, $svc->shiftContextAt($emp, $monday));
         $this->assertSame(StaffPresencePeriod::SHIFT_OFF_SHIFT, $svc->shiftContextAt($emp, $monday->copy()->setTime(10, 0)));
 
+        $presence = app(StaffPresenceService::class);
+        $this->assertSame('Online', $presence->contextualStatusLabel($emp, StaffPresenceService::STATUS_ONLINE, $monday));
+        $this->assertSame('Offline', $presence->contextualStatusLabel($emp, StaffPresenceService::STATUS_OFFLINE, $monday));
+        $offMoment = $monday->copy()->setTime(10, 0);
+        $this->assertSame('Working Off-Shift', $presence->contextualStatusLabel($emp, StaffPresenceService::STATUS_ONLINE, $offMoment));
+        $this->assertSame('Idle · Off-Shift', $presence->contextualStatusLabel($emp, StaffPresenceService::STATUS_IDLE, $offMoment));
+        $this->assertSame('Background · Off-Shift', $presence->contextualStatusLabel($emp, StaffPresenceService::STATUS_BACKGROUND, $offMoment));
+        $this->assertSame('Off Shift', $presence->contextualStatusLabel($emp, StaffPresenceService::STATUS_OFFLINE, $offMoment));
+
         // Date override to Day Off
         PeopleShiftOverride::query()->create([
             'user_id' => $emp->id,

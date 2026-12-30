@@ -965,6 +965,32 @@ class DailyEmployeeReportService
         Carbon $dateFrom,
         Carbon $dateTo
     ): void {
+        if (! Schema::hasTable('staff_presence_periods')) {
+            return;
+        }
+
+        $employeeIds = $employees->pluck('id')->map(fn ($id) => (string) $id)->filter()->values()->all();
+        if ($employeeIds === []) {
+            return;
+        }
+
+        $rangeStart = $dateFrom->copy()->startOfDay();
+        $rangeEnd = $dateTo->copy()->endOfDay();
+        $periodsByUser = StaffPresencePeriod::query()
+            ->whereIn('user_id', $employeeIds)
+            ->where('status', 'online')
+            ->where(function ($query) use ($rangeStart, $rangeEnd) {
+                $query->whereBetween('started_at', [$rangeStart, $rangeEnd])
+                    ->orWhere(function ($closedQuery) use ($rangeStart, $rangeEnd) {
+                        $closedQuery->whereNotNull('ended_at')
+                            ->where('started_at', '<=', $rangeEnd)
+                            ->where('ended_at', '>=', $rangeStart);
+                    });
+            })
+            ->orderBy('started_at')
+            ->get(['user_id', 'started_at', 'ended_at'])
+            ->groupBy(fn (StaffPresencePeriod $period) => (string) $period->user_id);
+
         foreach (CarbonPeriod::create($dateFrom->copy()->startOfDay(), $dateTo->copy()->startOfDay()) as $date) {
             $day = $date->toDateString();
             $dayStart = $date->copy()->startOfDay();
@@ -978,7 +1004,7 @@ class DailyEmployeeReportService
                 }
 
                 $metrics[$day][$employeeId]['online_seconds'] = $this->computeOnlineSecondsForUserDay(
-                    $employeeId,
+                    $periodsByUser->get($employeeId, collect()),
                     $dayStart,
                     $dayEnd
                 );
@@ -986,24 +1012,17 @@ class DailyEmployeeReportService
         }
     }
 
-    private function computeOnlineSecondsForUserDay(string $userId, Carbon $dayStart, Carbon $dayEnd): int
+    /**
+     * @param  Collection<int, StaffPresencePeriod>  $periods
+     */
+    private function computeOnlineSecondsForUserDay(Collection $periods, Carbon $dayStart, Carbon $dayEnd): int
     {
-        $periods = StaffPresencePeriod::query()
-            ->where('user_id', $userId)
-            ->where('status', 'online')
-            ->where(function ($query) use ($dayStart, $dayEnd) {
-                $query->whereBetween('started_at', [$dayStart, $dayEnd])
-                    ->orWhere(function ($closedQuery) use ($dayStart, $dayEnd) {
-                        $closedQuery->whereNotNull('ended_at')
-                            ->where('started_at', '<=', $dayEnd)
-                            ->where('ended_at', '>=', $dayStart);
-                    });
-            })
-            ->orderBy('started_at')
-            ->get(['started_at', 'ended_at']);
-
         $intervals = [];
         foreach ($periods as $period) {
+            if (! $this->presencePeriodOverlapsDay($period, $dayStart, $dayEnd)) {
+                continue;
+            }
+
             $start = $period->started_at->copy()->max($dayStart);
             $end = ($period->ended_at ?? now())->copy()->min($dayEnd);
 
@@ -1034,6 +1053,21 @@ class DailyEmployeeReportService
         }
 
         return min($seconds, 86400);
+    }
+
+    private function presencePeriodOverlapsDay(StaffPresencePeriod $period, Carbon $dayStart, Carbon $dayEnd): bool
+    {
+        if (! $period->started_at) {
+            return false;
+        }
+
+        if ($period->started_at->between($dayStart, $dayEnd)) {
+            return true;
+        }
+
+        return $period->ended_at !== null
+            && $period->started_at->lte($dayEnd)
+            && $period->ended_at->gte($dayStart);
     }
 
     /**

@@ -98,7 +98,8 @@ class StaffPresenceController extends Controller
             'status' => 1,
             'data' => [
                 'presence_status' => $displayStatus,
-                'presence_label' => $this->presenceService->statusLabel($displayStatus),
+                'presence_label' => $this->presenceService->contextualStatusLabel($fresh, $displayStatus),
+                'is_off_shift' => $this->presenceService->isOffShiftNow($fresh),
                 'presence_timer' => $presenceTimer,
                 'pending_away_gaps' => $pendingGaps,
                 'allow_snooze' => (bool) $snoozeState['can_snooze'],
@@ -148,7 +149,8 @@ class StaffPresenceController extends Controller
             'message' => translate('Status_updated_successfully'),
             'data' => [
                 'presence_status' => $displayStatus,
-                'presence_label' => $this->presenceService->statusLabel($displayStatus),
+                'presence_label' => $this->presenceService->contextualStatusLabel($fresh, $displayStatus),
+                'is_off_shift' => $this->presenceService->isOffShiftNow($fresh),
                 'presence_timer' => $presenceTimer,
             ],
         ]);

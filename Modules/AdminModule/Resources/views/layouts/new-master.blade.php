@@ -603,7 +603,15 @@
         });
     })();
 
-    window.pkStaffPresencePillClass = function (status) {
+    window.pkStaffPresencePillClass = function (status, isOffShift) {
+        if (isOffShift) {
+            if (status === 'online' || status === 'idle' || status === 'background') {
+                return 'staff-header-status-pill--offshift';
+            }
+            if (status === 'offline') {
+                return 'staff-header-status-pill--offshift-away';
+            }
+        }
         return ({
             online: 'staff-header-status-pill--online',
             away: 'staff-header-status-pill--busy',
@@ -623,7 +631,9 @@
         var pillEl = document.getElementById('staff-header-status-pill');
         if (pillEl) {
             var isUtility = document.body.classList.contains('nav-top');
-            var statusClass = window.pkStaffPresencePillClass(data.presence_status);
+            var isOffShift = !!(data.is_off_shift || (data.presence_timer && data.presence_timer.is_off_shift));
+            var statusClass = window.pkStaffPresencePillClass(data.presence_status, isOffShift);
+            pillEl.setAttribute('data-off-shift', isOffShift ? '1' : '0');
             var isOverdue = pillEl.classList.contains('staff-header-status-pill--overdue');
             if (isUtility) {
                 pillEl.className = 'staff-header-status-pill staff-header-status-pill--utility ' + statusClass + (isOverdue ? ' staff-header-status-pill--overdue' : '') + ' dropdown-toggle border-0 rounded align-items-center d-inline-flex gap-1';

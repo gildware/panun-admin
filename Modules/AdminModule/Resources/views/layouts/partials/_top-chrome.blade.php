@@ -13,6 +13,9 @@
     $headerPresenceService = app(\Modules\AdminModule\Services\StaffPresenceService::class);
     $currentHeaderPresenceTimer = $headerPresenceService->currentUserPresenceTimerData(auth()->user());
     $currentHeaderPresence = $currentHeaderPresenceTimer['presence_status'];
+    $currentHeaderPresenceLabel = $currentHeaderPresenceTimer['presence_label'] ?? $headerPresenceService->contextualStatusLabel(auth()->user(), $currentHeaderPresence);
+    $currentHeaderPresencePill = $headerPresenceService->contextualPillClass(auth()->user(), $currentHeaderPresence);
+    $currentHeaderOffShift = ! empty($currentHeaderPresenceTimer['is_off_shift']);
     $currentHeaderPresenceElapsed = (int) ($currentHeaderPresenceTimer['period_elapsed_seconds'] ?? 0);
     $currentHeaderPresenceExpected = $currentHeaderPresenceTimer['expected_minutes'] ?? null;
     $currentHeaderPresenceOverdue = $currentHeaderPresenceExpected && $currentHeaderPresenceElapsed > ($currentHeaderPresenceExpected * 60);
@@ -92,23 +95,24 @@
             <div class="dropdown top-utility-item top-utility-presence">
                 <button type="button"
                         id="staff-header-status-pill"
-                        class="staff-header-status-pill staff-header-status-pill--utility {{ $headerPresenceService->statusPillClass($currentHeaderPresence) }} {{ $currentHeaderPresenceOverdue ? 'staff-header-status-pill--overdue' : '' }} dropdown-toggle border-0 rounded align-items-center d-inline-flex gap-1"
+                        class="staff-header-status-pill staff-header-status-pill--utility {{ $currentHeaderPresencePill }} {{ $currentHeaderPresenceOverdue ? 'staff-header-status-pill--overdue' : '' }} dropdown-toggle border-0 rounded align-items-center d-inline-flex gap-1"
                         data-bs-toggle="dropdown"
                         data-bs-offset="0,6"
                         data-bs-popper-config='{"strategy":"fixed"}'
                         data-presence-status="{{ $currentHeaderPresence }}"
+                        data-off-shift="{{ $currentHeaderOffShift ? '1' : '0' }}"
                         data-presence-timer='@json($currentHeaderPresenceTimer)'
                         aria-expanded="false"
                         title="{{ translate('Your_Status') }}">
                     <span class="staff-status-dot"></span>
-                    <span id="staff-header-presence-label">{{ $headerPresenceService->statusLabel($currentHeaderPresence) }}</span>
+                    <span id="staff-header-presence-label">{{ $currentHeaderPresenceLabel }}</span>
                     <span class="staff-presence-timer-sep" aria-hidden="true">·</span>
                     <span id="staff-header-presence-timer" class="staff-presence-timer js-presence-live-timer">{!! $currentHeaderPresenceTimerHtml !!}</span>
                 </button>
                 <ul class="dropdown-menu dropdown-menu-start staff-presence-menu py-2">
                     <li class="px-3 pb-2 mb-1 border-bottom d-flex align-items-center justify-content-between gap-2">
                         <span class="small text-muted">{{ translate('Your_Status') }}</span>
-                        <span class="staff-presence-menu-live js-presence-live-summary">{{ $headerPresenceService->statusLabel($currentHeaderPresence) }} · {!! $currentHeaderPresenceTimerHtml !!}</span>
+                        <span class="staff-presence-menu-live js-presence-live-summary">{{ $currentHeaderPresenceLabel }} · {!! $currentHeaderPresenceTimerHtml !!}</span>
                     </li>
                     <li>
                         <button type="button" class="dropdown-item d-flex align-items-center gap-2 staff-presence-btn {{ $currentHeaderPresence === 'online' ? 'active' : '' }}" data-status="online">
@@ -255,7 +259,7 @@
                     <div class="top-utility-more-section">
                         <div class="top-utility-more-heading d-flex align-items-center justify-content-between gap-2">
                             <span>{{ translate('Your_Status') }}</span>
-                            <span class="staff-presence-menu-live js-presence-live-summary">{{ $headerPresenceService->statusLabel($currentHeaderPresence) }} · {!! $currentHeaderPresenceTimerHtml !!}</span>
+                            <span class="staff-presence-menu-live js-presence-live-summary">{{ $currentHeaderPresenceLabel }} · {!! $currentHeaderPresenceTimerHtml !!}</span>
                         </div>
                         <div class="top-utility-more-status">
                             <button type="button" class="staff-presence-btn {{ $currentHeaderPresence === 'online' ? 'active' : '' }}" data-status="online">{{ translate('Online') }}</button>
@@ -380,7 +384,7 @@
                     <div class="px-3 py-2 d-md-none">
                         <div class="small text-muted mb-2 d-flex align-items-center justify-content-between gap-2">
                             <span>{{ translate('Your_Status') }}</span>
-                            <span class="staff-presence-menu-live js-presence-live-summary">{{ $headerPresenceService->statusLabel($currentHeaderPresence) }} · {!! $currentHeaderPresenceTimerHtml !!}</span>
+                            <span class="staff-presence-menu-live js-presence-live-summary">{{ $currentHeaderPresenceLabel }} · {!! $currentHeaderPresenceTimerHtml !!}</span>
                         </div>
                         <div class="top-utility-more-status">
                             <button type="button" class="staff-presence-btn {{ $currentHeaderPresence === 'online' ? 'active' : '' }}" data-status="online">{{ translate('Online') }}</button>

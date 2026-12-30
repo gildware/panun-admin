@@ -284,19 +284,10 @@
         @if(! is_admin_employee())
             <div class="emp-dash-topbar">
                 @include('adminmodule::partials._admin-dashboard-switcher', ['active' => 'work'])
-                @if($dashboardEmployees !== [])
-                    <div class="emp-dash-employee-filter">
-                        <label class="visually-hidden" for="dashboard-employee-select">{{ translate('Select_employee') }}</label>
-                        <select id="dashboard-employee-select"
-                                class="form-select form-select-sm js-dashboard-employee-select js-select"
-                                data-default-scope="{{ $defaultDashboardScope }}">
-                            <option value="__all__" selected>{{ translate('All') }}</option>
-                            @foreach($dashboardEmployees as $employee)
-                                <option value="{{ $employee['id'] }}">{{ $employee['name'] }}</option>
-                            @endforeach
-                        </select>
-                    </div>
-                @endif
+                @include('adminmodule::partials._admin-dashboard-employee-filter', [
+                    'dashboardEmployees' => $dashboardEmployees,
+                    'defaultDashboardScope' => $defaultDashboardScope,
+                ])
             </div>
         @endif
 
@@ -324,28 +315,7 @@
             </div>
         </div>
 
-        @php
-            $progressScopes = $employeeData['progress_scopes'] ?? [];
-        @endphp
-
-        @if($progressScopes !== [])
-            <div id="section-progress"
-                 class="js-progress-scope-wrapper"
-                 data-scope-url="{{ route('admin.dashboard.progress-scope') }}">
-                <div class="js-progress-scope-loading d-none text-center py-4" role="status">
-                    <div class="spinner-border spinner-border-sm text-primary" aria-hidden="true"></div>
-                    <span class="ms-2">{{ translate('Loading') }}</span>
-                </div>
-                @foreach($progressScopes as $scopeId => $scope)
-                    @include('adminmodule::partials._employee-progress-scope-panel', [
-                        'scopeId' => $scopeId,
-                        'scope' => $scope,
-                        'dashboardEmployees' => $dashboardEmployees,
-                        'hidden' => $scopeId !== '__all__',
-                    ])
-                @endforeach
-            </div>
-        @elseif($showEmployeeProgress ?? is_admin_employee())
+        @if($showEmployeeProgress ?? is_admin_employee())
             <div id="section-progress">
                 @include('adminmodule::partials._employee-progress', [
                     'todayDone' => $todayDone,
@@ -433,103 +403,17 @@
     }
 
     var activeDashboardScope = null;
-    var progressScopeRequests = {};
-
-    function progressScopePanel(scopeValue) {
-        var targetId = (scopeValue === '__all__' || scopeValue === '') ? '__all__' : scopeValue;
-        return document.querySelector('.js-progress-scope-panel[data-scope-id="' + targetId + '"]');
-    }
-
-    function setProgressScopeLoading(isLoading) {
-        var loading = document.querySelector('.js-progress-scope-loading');
-        if (loading) {
-            loading.classList.toggle('d-none', ! isLoading);
-        }
-    }
-
-    function ensureProgressScope(scopeValue) {
-        var existing = progressScopePanel(scopeValue);
-        if (existing) {
-            return Promise.resolve(existing);
-        }
-
-        var wrapper = document.querySelector('.js-progress-scope-wrapper');
-        var url = wrapper ? wrapper.getAttribute('data-scope-url') : '';
-        if (! wrapper || ! url) {
-            return Promise.resolve(null);
-        }
-
-        var targetId = (scopeValue === '__all__' || scopeValue === '') ? '__all__' : scopeValue;
-        if (progressScopeRequests[targetId]) {
-            return progressScopeRequests[targetId];
-        }
-
-        setProgressScopeLoading(true);
-        progressScopeRequests[targetId] = fetch(url + '?employee_id=' + encodeURIComponent(targetId), {
-            headers: {
-                Accept: 'text/html',
-                'X-Requested-With': 'XMLHttpRequest',
-            },
-            credentials: 'same-origin',
-        })
-            .then(function (response) {
-                if (! response.ok) {
-                    throw new Error('Failed to load progress');
-                }
-                return response.text();
-            })
-            .then(function (html) {
-                var already = progressScopePanel(targetId);
-                if (already) {
-                    return already;
-                }
-                wrapper.insertAdjacentHTML('beforeend', html);
-                return progressScopePanel(targetId);
-            })
-            .catch(function (error) {
-                console.warn('Progress scope load failed:', error);
-                return null;
-            })
-            .finally(function () {
-                delete progressScopeRequests[targetId];
-                setProgressScopeLoading(Object.keys(progressScopeRequests).length > 0);
-            });
-
-        return progressScopeRequests[targetId];
-    }
-
-    function showProgressScope(scopeValue) {
-        var isAll = scopeValue === '__all__' || scopeValue === '';
-        document.querySelectorAll('.js-progress-scope-panel').forEach(function (panel) {
-            var panelScope = panel.getAttribute('data-scope-id') || '';
-            var showPanel = isAll ? panelScope === '__all__' : panelScope === scopeValue;
-            panel.classList.toggle('d-none', ! showPanel);
-        });
-    }
-
-    function reloadProgressChart(scopeValue, previousScope) {
-        var scopeChanged = previousScope !== null && previousScope !== scopeValue;
-        var needsInitialChart = previousScope === null;
-
-        if (window.PanunDashboardCharts && window.PanunDashboardCharts.reloadVisibleScopeChart) {
-            if (scopeChanged || needsInitialChart) {
-                window.PanunDashboardCharts.reloadVisibleScopeChart(scopeValue, true);
-            }
-        } else if ((scopeChanged || needsInitialChart) && window.PanunDashboardCharts && window.PanunDashboardCharts.refreshVisible) {
-            window.PanunDashboardCharts.refreshVisible(document);
-        }
-    }
 
     function setDashboardScope(scopeValue) {
-        var previousScope = activeDashboardScope;
         activeDashboardScope = scopeValue;
         var select = document.getElementById('dashboard-employee-select');
         var isAll = scopeValue === '__all__' || scopeValue === '';
         var employeeName = '';
 
         if (select) {
-            if (select.value !== scopeValue) {
-                select.value = scopeValue;
+            select.value = scopeValue;
+            if (window.jQuery && window.jQuery(select).hasClass('select2-hidden-accessible')) {
+                window.jQuery(select).val(scopeValue).trigger('change.select2');
             }
 
             if (! isAll && select.selectedIndex >= 0) {
@@ -610,24 +494,19 @@
             }
         });
 
-        ensureProgressScope(scopeValue).then(function () {
-            if (activeDashboardScope !== scopeValue) {
-                return;
-            }
-
-            showProgressScope(scopeValue);
-            reloadProgressChart(scopeValue, previousScope);
-        });
-
         try {
             localStorage.setItem('admin_dashboard_scope', scopeValue);
         } catch (error) {}
     }
 
     document.querySelectorAll('.js-dashboard-employee-select').forEach(function (select) {
-        select.addEventListener('change', function () {
+        var onScopeChange = function () {
             setDashboardScope(select.value);
-        });
+        };
+        select.addEventListener('change', onScopeChange);
+        if (window.jQuery) {
+            window.jQuery(select).on('select2:select', onScopeChange);
+        }
         select.addEventListener('click', function (event) {
             event.stopPropagation();
         });
@@ -733,11 +612,14 @@
                                 : ((row.presence_status === 'idle' || row.presence_status === 'away') ? 'sa-d-warn'
                                 : ((row.presence_status === 'on_break' || row.presence_status === 'background') ? 'sa-d-info' : 'sa-d-slate'))));
                             var liveText = row.is_missing_on_shift ? 'Offline · Missing'
-                                : (row.is_working_off_shift ? 'Active · Off-Shift'
+                                : (row.is_off_shift && row.presence_status === 'online' ? 'Working Off-Shift'
+                                : (row.is_off_shift && row.presence_status === 'idle' ? 'Idle · Off-Shift'
+                                : (row.is_off_shift && row.presence_status === 'background' ? 'Background · Off-Shift'
+                                : (row.is_off_shift && row.presence_status === 'offline' ? 'Off Shift'
                                 : (row.presence_status === 'online' ? ('Active · ' + (row.last_visited_page_label || 'Panel'))
                                 : (row.presence_status === 'idle' ? ('Idle' + ((row.current_state_minutes || 0) > 0 ? ' · ' + row.current_state_minutes + 'm' : ''))
                                 : (row.presence_status === 'background' ? ('Background' + ((row.current_state_minutes || 0) > 0 ? ' · ' + row.current_state_minutes + 'm' : ''))
-                                : (row.presence_label || 'Offline')))));
+                                : (row.presence_label || 'Offline')))))))));
 
                             var devCount = parseInt(row.active_devices_count || 0, 10) || 0;
                             var devTone = (row.is_mobile_only_now && row.is_on_shift_now) ? 'sa-p-bad'

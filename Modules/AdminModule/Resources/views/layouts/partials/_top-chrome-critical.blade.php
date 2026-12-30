@@ -127,6 +127,16 @@
     body.nav-top .staff-header-status-pill--utility[data-presence-status="offline"] { background: #fef2f2; border-color: #fca5a5 !important; color: #b91c1c; }
     body.nav-top .staff-header-status-pill--utility.staff-header-status-pill--offline .staff-status-dot,
     body.nav-top .staff-header-status-pill--utility[data-presence-status="offline"] .staff-status-dot { background-color: #dc2626; animation: pkPresencePulse 1.4s ease-in-out infinite; }
+    body.nav-top .staff-header-status-pill--utility.staff-header-status-pill--offshift,
+    body.nav-top .staff-header-status-pill--utility[data-off-shift="1"][data-presence-status="online"],
+    body.nav-top .staff-header-status-pill--utility[data-off-shift="1"][data-presence-status="idle"],
+    body.nav-top .staff-header-status-pill--utility[data-off-shift="1"][data-presence-status="background"] { background: #f5f3ff; border-color: #c4b5fd !important; color: #6d28d9; }
+    body.nav-top .staff-header-status-pill--utility.staff-header-status-pill--offshift .staff-status-dot,
+    body.nav-top .staff-header-status-pill--utility[data-off-shift="1"][data-presence-status="online"] .staff-status-dot { background-color: #7c3aed; }
+    body.nav-top .staff-header-status-pill--utility.staff-header-status-pill--offshift-away,
+    body.nav-top .staff-header-status-pill--utility[data-off-shift="1"][data-presence-status="offline"] { background: #f8fafc; border-color: #cbd5e1 !important; color: #475569; }
+    body.nav-top .staff-header-status-pill--utility.staff-header-status-pill--offshift-away .staff-status-dot,
+    body.nav-top .staff-header-status-pill--utility[data-off-shift="1"][data-presence-status="offline"] .staff-status-dot { background-color: #64748b; animation: none; }
     body.nav-top .staff-header-status-pill--utility.staff-header-status-pill--break .staff-status-dot,
     body.nav-top .staff-header-status-pill--utility.staff-header-status-pill--busy .staff-status-dot { animation: pkPresencePulse 1.8s ease-in-out infinite; }
     body.nav-top .staff-header-status-pill--utility.staff-header-status-pill--overdue { background: #fef2f2 !important; border-color: #f87171 !important; color: #b91c1c !important; }

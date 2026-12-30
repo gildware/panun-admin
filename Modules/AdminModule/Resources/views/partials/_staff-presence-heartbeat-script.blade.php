@@ -89,6 +89,7 @@
     var timerState = {
         status: 'online',
         label: STATUS_LABELS.online,
+        isOffShift: false,
         baseElapsed: 0,
         expectedMinutes: null,
         reasonLabel: null,
@@ -239,6 +240,7 @@
 
         timerState.status = status;
         timerState.label = label;
+        timerState.isOffShift = !!(data.is_off_shift);
         timerState.baseElapsed = Math.max(0, parseInt(data.period_elapsed_seconds, 10) || 0);
         timerState.expectedMinutes = data.expected_minutes ? parseInt(data.expected_minutes, 10) : null;
         timerState.reasonLabel = data.reason_label || null;
@@ -273,9 +275,11 @@
             return;
         }
         var snapshotTotals = computeLiveTotals();
+        var offlineLabel = timerState.isOffShift ? 'Off Shift' : STATUS_LABELS.offline;
         var offlineData = {
             presence_status: 'offline',
-            presence_label: STATUS_LABELS.offline,
+            presence_label: offlineLabel,
+            is_off_shift: !!timerState.isOffShift,
             period_elapsed_seconds: 0,
             expected_minutes: null,
             reason_label: 'Connection lost',
@@ -285,7 +289,8 @@
         if (typeof window.pkUpdateStaffPresenceUI === 'function') {
             window.pkUpdateStaffPresenceUI({
                 presence_status: 'offline',
-                presence_label: STATUS_LABELS.offline,
+                presence_label: offlineLabel,
+                is_off_shift: !!timerState.isOffShift,
                 presence_timer: offlineData
             });
         } else {

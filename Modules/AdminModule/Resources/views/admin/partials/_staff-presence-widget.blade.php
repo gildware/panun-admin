@@ -77,7 +77,10 @@
                                 };
                                 $liveText = match (true) {
                                     $row['is_missing_on_shift'] => 'Offline · Missing',
-                                    $row['is_working_off_shift'] => 'Active · Off-Shift',
+                                    ! empty($row['is_off_shift']) && $row['presence_status'] === 'online' => 'Working Off-Shift',
+                                    ! empty($row['is_off_shift']) && $row['presence_status'] === 'idle' => 'Idle · Off-Shift',
+                                    ! empty($row['is_off_shift']) && $row['presence_status'] === 'background' => 'Background · Off-Shift',
+                                    ! empty($row['is_off_shift']) && $row['presence_status'] === 'offline' => 'Off Shift',
                                     $row['presence_status'] === 'online' => 'Active · '.($row['last_visited_page_label'] ?: 'Panel'),
                                     $row['presence_status'] === 'idle' => 'Idle'.($row['current_state_minutes'] > 0 ? ' · '.$row['current_state_minutes'].'m' : ''),
                                     $row['presence_status'] === 'background' => 'Background'.($row['current_state_minutes'] > 0 ? ' · '.$row['current_state_minutes'].'m' : ''),

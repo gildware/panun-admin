@@ -85,9 +85,10 @@ class EmployeeDashboardService
             return array_merge($payload, $this->buildSelfProgressPayload($user, $userId, $today));
         }
 
-        $payload['progress_scopes'] = [
-            '__all__' => $this->buildAdminProgressScope('__all__'),
-        ];
+        // Team Progress lives on the Operations dashboard. Work only builds
+        // the queue so the first open does not wait on ranking.
+        $payload['progress_deferred'] = true;
+        $payload['progress_scopes'] = [];
         $payload['highlight_employee_id'] = '';
         $payload['today_done'] = ['total' => 0, 'items' => []];
         $payload['monthly'] = [];

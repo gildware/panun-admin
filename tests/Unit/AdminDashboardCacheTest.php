@@ -120,5 +120,7 @@ class AdminDashboardCacheTest extends TestCase
 
         $this->assertStringNotContainsString('work_attention:', $source);
         $this->assertStringContainsString('$this->buildAttentionContext(', $source);
+        $this->assertStringContainsString("\$payload['progress_deferred'] = true", $source);
+        $this->assertStringNotContainsString("buildAdminProgressScope('__all__')", $source);
     }
 }

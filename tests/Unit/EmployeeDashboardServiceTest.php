@@ -131,9 +131,11 @@ class EmployeeDashboardServiceTest extends TestCase
 
         $data = app(EmployeeDashboardService::class)->build($user);
 
-        $this->assertArrayHasKey('progress_scopes', $data);
-        $this->assertSame(['__all__'], array_keys($data['progress_scopes']));
+        $this->assertTrue($data['progress_deferred'] ?? false);
+        $this->assertSame([], $data['progress_scopes'] ?? null);
         $this->assertArrayHasKey('work_queue', $data);
-        $this->assertSame([], $data['progress_scopes']['__all__']['rank_marks_chart']['series'] ?? null);
+
+        $scope = app(EmployeeDashboardService::class)->buildAdminProgressScope('__all__');
+        $this->assertSame([], $scope['rank_marks_chart']['series'] ?? null);
     }
 }

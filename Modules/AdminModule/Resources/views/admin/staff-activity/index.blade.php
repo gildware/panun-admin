@@ -81,7 +81,10 @@
                                 };
                                 $liveText = match (true) {
                                     $row['is_missing_on_shift'] => 'Offline · Missing',
-                                    $row['is_working_off_shift'] => 'Active · Off-Shift',
+                                    ! empty($row['is_off_shift']) && $row['presence_status'] === 'online' => 'Working Off-Shift',
+                                    ! empty($row['is_off_shift']) && $row['presence_status'] === 'idle' => 'Idle · Off-Shift',
+                                    ! empty($row['is_off_shift']) && $row['presence_status'] === 'background' => 'Background · Off-Shift',
+                                    ! empty($row['is_off_shift']) && $row['presence_status'] === 'offline' => 'Off Shift',
                                     $row['presence_status'] === 'online' => 'Active · '.($row['last_visited_page_label'] ?: 'Panel'),
                                     $row['presence_status'] === 'idle' => 'Idle'.($row['current_state_minutes'] > 0 ? ' · '.$row['current_state_minutes'].'m' : ''),
                                     $row['presence_status'] === 'background' => 'Background'.($row['current_state_minutes'] > 0 ? ' · '.$row['current_state_minutes'].'m' : ''),
@@ -435,11 +438,14 @@
                 : ((row.presence_status === 'idle' || row.presence_status === 'away') ? 'sa-d-warn'
                 : ((row.presence_status === 'on_break' || row.presence_status === 'background') ? 'sa-d-info' : 'sa-d-slate'))));
             var liveText = row.is_missing_on_shift ? 'Offline · Missing'
-                : (row.is_working_off_shift ? 'Active · Off-Shift'
+                : (row.is_off_shift && row.presence_status === 'online' ? 'Working Off-Shift'
+                : (row.is_off_shift && row.presence_status === 'idle' ? 'Idle · Off-Shift'
+                : (row.is_off_shift && row.presence_status === 'background' ? 'Background · Off-Shift'
+                : (row.is_off_shift && row.presence_status === 'offline' ? 'Off Shift'
                 : (row.presence_status === 'online' ? ('Active · ' + (row.last_visited_page_label || 'Panel'))
                 : (row.presence_status === 'idle' ? ('Idle' + ((row.current_state_minutes || 0) > 0 ? ' · ' + row.current_state_minutes + 'm' : ''))
                 : (row.presence_status === 'background' ? ('Background' + ((row.current_state_minutes || 0) > 0 ? ' · ' + row.current_state_minutes + 'm' : ''))
-                : (row.presence_label || 'Offline')))));
+                : (row.presence_label || 'Offline')))))))));
 
             var devCount = parseInt(row.active_devices_count || 0, 10) || 0;
             var devTone = (row.is_mobile_only_now && row.is_on_shift_now) ? 'sa-p-bad'

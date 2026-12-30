@@ -97,7 +97,7 @@ class AdminController extends Controller
     {
         $actor = auth()->user();
         $employeeData = app(EmployeeDashboardService::class)->build($actor);
-        $showEmployeeProgress = is_admin_employee() || ! empty($employeeData['progress_scopes']);
+        $showEmployeeProgress = is_admin_employee();
         $pendingTimesheet = $actor instanceof User
             ? app(PeopleWorkspace::class)->pendingTimesheetReminder($actor)
             : null;
@@ -226,8 +226,10 @@ class AdminController extends Controller
         }
 
         $data = app(OperationsDashboardService::class)->build();
+        $dashboardEmployees = app(EmployeeDashboardService::class)->dashboardEmployeeOptions();
+        $defaultDashboardScope = '__all__';
 
-        return view('adminmodule::dashboard-operations', compact('data'));
+        return view('adminmodule::dashboard-operations', compact('data', 'dashboardEmployees', 'defaultDashboardScope'));
     }
 
     /**
@@ -687,6 +689,7 @@ class AdminController extends Controller
                 'notification_workspace' => $workspace,
                 'presence_status' => $presenceStatus,
                 'presence_label' => $presenceLabel,
+                'is_off_shift' => (bool) ($presenceTimer['is_off_shift'] ?? false),
                 'presence_timer' => $presenceTimer,
                 'ai_manager_open_count' => $this->aiManagerOpenCount($user),
             ]),

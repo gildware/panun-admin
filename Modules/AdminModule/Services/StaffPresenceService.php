@@ -1288,11 +1288,12 @@ class StaffPresenceService
                 'is_between_split_shifts' => $isBetweenSplitShifts,
                 'is_scheduled' => $shift['is_scheduled'],
                 'is_on_shift_now' => $isOnShiftNow,
+                'is_off_shift' => ! $isOnShiftNow,
                 'is_missing_on_shift' => $isMissingOnShift,
                 'is_working_off_shift' => $isWorkingOffShift,
                 'require_panel_login' => $shift['require_panel_login'],
                 'presence_status' => $displayStatus,
-                'presence_label' => $this->statusLabel($displayStatus),
+                'presence_label' => $this->contextualStatusLabel($user, $displayStatus),
                 'current_state_minutes' => $currentStateMinutes,
                 'last_visited_page' => $user->last_visited_page,
                 'last_visited_page_label' => $this->formatLastVisitedPage($user->last_visited_page),
@@ -1391,7 +1392,7 @@ class StaffPresenceService
             'user_type' => $user->user_type,
             'profile_image' => $user->profile_image_full_path,
             'presence_status' => $displayStatus,
-            'presence_label' => $this->statusLabel($displayStatus),
+            'presence_label' => $this->contextualStatusLabel($user, $displayStatus),
             'last_seen_at' => $user->last_seen_at?->toIso8601String(),
             'last_visited_page' => $user->last_visited_page,
             'last_visited_page_label' => $this->formatLastVisitedPage($user->last_visited_page),
@@ -1606,6 +1607,48 @@ class StaffPresenceService
         };
     }
 
+    public function isOffShiftNow(?User $user, ?CarbonInterface $at = null): bool
+    {
+        if (! $user) {
+            return false;
+        }
+
+        return ! $this->shiftService()->isOnShiftAt($user, $at);
+    }
+
+    /**
+     * Live label shown in the header and shift board.
+     * Off-shift work is never labeled Offline.
+     */
+    public function contextualStatusLabel(?User $user, string $status, ?CarbonInterface $at = null): string
+    {
+        if (! $this->isOffShiftNow($user, $at)) {
+            return $this->statusLabel($status);
+        }
+
+        return match ($status) {
+            self::STATUS_ONLINE => 'Working Off-Shift',
+            self::STATUS_IDLE => 'Idle · Off-Shift',
+            self::STATUS_BACKGROUND => 'Background · Off-Shift',
+            self::STATUS_OFFLINE => 'Off Shift',
+            default => $this->statusLabel($status),
+        };
+    }
+
+    public function contextualPillClass(?User $user, string $status, ?CarbonInterface $at = null): string
+    {
+        if ($this->isOffShiftNow($user, $at)) {
+            if (in_array($status, [self::STATUS_ONLINE, self::STATUS_IDLE, self::STATUS_BACKGROUND], true)) {
+                return 'staff-header-status-pill--offshift';
+            }
+            if ($status === self::STATUS_OFFLINE) {
+                return 'staff-header-status-pill--offshift-away';
+            }
+        }
+
+        return $this->statusPillClass($status);
+    }
+
     public function statusBadgeClass(string $status): string
     {
         return match ($status) {
@@ -1730,7 +1773,8 @@ class StaffPresenceService
         if (! $user || ! Schema::hasTable('staff_presence_periods')) {
             return [
                 'presence_status' => self::STATUS_OFFLINE,
-                'presence_label' => $this->statusLabel(self::STATUS_OFFLINE),
+                'presence_label' => $this->contextualStatusLabel($user, self::STATUS_OFFLINE),
+                'is_off_shift' => $this->isOffShiftNow($user),
                 'period_started_at' => $now->toIso8601String(),
                 'period_elapsed_seconds' => 0,
                 'expected_minutes' => null,
@@ -1851,7 +1895,8 @@ class StaffPresenceService
 
         return [
             'presence_status' => $displayStatus,
-            'presence_label' => $this->statusLabel($displayStatus),
+            'presence_label' => $this->contextualStatusLabel($user, $displayStatus),
+            'is_off_shift' => $this->isOffShiftNow($user),
             'period_started_at' => $effectiveStart->toIso8601String(),
             'period_elapsed_seconds' => $periodElapsedSeconds,
             'expected_minutes' => $openPeriod?->expected_minutes ? (int) $openPeriod->expected_minutes : null,
