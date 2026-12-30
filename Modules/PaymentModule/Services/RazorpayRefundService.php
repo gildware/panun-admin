@@ -9,6 +9,7 @@ use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\ValidationException;
 use Modules\BookingModule\Entities\Booking;
 use Modules\PaymentModule\Entities\PaymentLink;
+use Modules\PaymentModule\Entities\PaymentRequest;
 use Modules\PaymentModule\Entities\RazorpayRefund;
 use Modules\TransactionModule\Entities\LedgerTransaction;
 
@@ -116,6 +117,10 @@ final class RazorpayRefundService
                 'payload' => $refundArray,
             ]);
 
+            if ($link && ! filled($link->razorpay_payment_id)) {
+                $link->razorpay_payment_id = $paymentId;
+                $link->save();
+            }
             $this->refreshPaymentLinkRefundTotals($link, $refundId);
             $this->recordCanceledBookingRefund($row, $bookingId, $amount, $note);
 
@@ -249,13 +254,28 @@ final class RazorpayRefundService
             return null;
         }
 
-        $query = PaymentLink::query()->where('razorpay_payment_id', $paymentId);
-        $link = $query->first();
-        if ($link || $orderId === '') {
+        $link = PaymentLink::query()->where('razorpay_payment_id', $paymentId)->first();
+        if ($link) {
             return $link;
         }
 
-        return PaymentLink::query()->where('razorpay_order_id', $orderId)->first();
+        if ($orderId !== '') {
+            $link = PaymentLink::query()->where('razorpay_order_id', $orderId)->first();
+            if ($link) {
+                return $link;
+            }
+        }
+
+        if (! Schema::hasTable('payment_requests')) {
+            return null;
+        }
+
+        $paymentRequest = PaymentRequest::query()->where('transaction_id', $paymentId)->first();
+        if (! $paymentRequest) {
+            return null;
+        }
+
+        return PaymentLink::query()->where('payment_request_id', $paymentRequest->id)->first();
     }
 
     /**
@@ -284,8 +304,24 @@ final class RazorpayRefundService
             return;
         }
 
+        if (! filled($link->razorpay_payment_id) && filled($link->razorpay_order_id)) {
+            $paymentId = (string) RazorpayRefund::query()
+                ->where('razorpay_order_id', $link->razorpay_order_id)
+                ->whereNotNull('razorpay_payment_id')
+                ->value('razorpay_payment_id');
+            if ($paymentId !== '') {
+                $link->razorpay_payment_id = $paymentId;
+            }
+        }
+
+        $paymentId = (string) ($link->razorpay_payment_id ?: '');
         $refunded = round((float) RazorpayRefund::query()
-            ->where('razorpay_payment_id', $link->razorpay_payment_id)
+            ->where(function ($query) use ($link, $paymentId) {
+                if ($paymentId !== '') {
+                    $query->where('razorpay_payment_id', $paymentId);
+                }
+                $query->orWhere('payment_link_id', $link->id);
+            })
             ->whereIn('status', [RazorpayRefund::STATUS_PENDING, RazorpayRefund::STATUS_PROCESSED])
             ->sum('amount'), 2);
 

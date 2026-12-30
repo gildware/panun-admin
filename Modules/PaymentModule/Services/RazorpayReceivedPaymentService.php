@@ -12,6 +12,7 @@ use Modules\BookingModule\Entities\BookingPartialPayment;
 use Modules\LeadManagement\Entities\Lead;
 use Modules\PaymentModule\Entities\PaymentLink;
 use Modules\PaymentModule\Entities\PaymentRequest;
+use Modules\PaymentModule\Entities\RazorpayRefund;
 use Modules\PaymentModule\Entities\RazorpayWebhookLog;
 use Modules\ProviderManagement\Entities\Provider;
 use Modules\UserManagement\Entities\User;
@@ -110,8 +111,8 @@ final class RazorpayReceivedPaymentService
             ['path' => request()->url(), 'query' => request()->query()]
         );
 
-        $received = $windowRows->filter(fn (array $row) => in_array(($row['status'] ?? ''), ['captured', 'refunded'], true) || ! empty($row['captured']));
-        $refunded = $windowRows->filter(fn (array $row) => ($row['status'] ?? '') === 'refunded' || (float) ($row['amount_refunded'] ?? 0) >= 0.01);
+        $received = $windowRows->filter(fn (array $row) => $this->isReceivedRow($row));
+        $refunded = $windowRows->filter(fn (array $row) => $this->isRefundedRow($row));
 
         return [
             'payments' => $paginator,
@@ -267,6 +268,7 @@ final class RazorpayReceivedPaymentService
             ->values();
 
         $paymentIds = $normalized->pluck('payment_id')->filter()->unique()->values()->all();
+        $refundsByPayment = $this->refundsForPayments($paymentIds);
         $orderIds = $normalized->pluck('order_id')->filter()->unique()->values()->all();
         $requestIds = $normalized->pluck('payment_request_id')->filter()->unique()->values()->all();
         $noteLinkIds = $normalized->pluck('note_payment_link_id')->filter()->unique()->values()->all();
@@ -456,7 +458,8 @@ final class RazorpayReceivedPaymentService
             $partialBookingByTxn,
             $leadsById,
             $providersById,
-            $usersByPhone
+            $usersByPhone,
+            $refundsByPayment
         ) {
             $paymentRequestId = (string) ($row['payment_request_id'] ?? '');
             if ($paymentRequestId === '' && $logsByPayment->has($row['payment_id'])) {
@@ -532,12 +535,109 @@ final class RazorpayReceivedPaymentService
             $row['local_paid'] = $paymentRequest ? (int) $paymentRequest->is_paid === 1 : ($link?->isPaid() ?? false);
             $row['payment_link_id'] = $link?->id;
             $row['booking_id'] = $booking?->id;
-            $row['display_status'] = (($row['status'] ?? '') === 'captured' && (float) ($row['amount_refunded'] ?? 0) >= 0.01)
-                ? 'partial_refund'
-                : (string) ($row['status'] ?? '');
+            $row = $this->applyRefundState($row, $refundsByPayment);
 
             return $row;
         })->values();
+    }
+
+    /**
+     * @param  array<string, mixed>  $row
+     * @return array<string, mixed>
+     */
+    public function applyRefundState(array $row, ?Collection $refunds = null): array
+    {
+        $paymentId = (string) ($row['payment_id'] ?? '');
+        $refunds ??= $this->refundsForPayments($paymentId !== '' ? [$paymentId] : []);
+        $paymentRefunds = collect($refunds->get($paymentId, collect()));
+        $localRefunded = round((float) $paymentRefunds
+            ->whereIn('status', [RazorpayRefund::STATUS_PENDING, RazorpayRefund::STATUS_PROCESSED])
+            ->sum('amount'), 2);
+        $amount = round((float) ($row['amount'] ?? 0), 2);
+        $amountRefunded = max(round((float) ($row['amount_refunded'] ?? 0), 2), $localRefunded);
+        if (($row['status'] ?? '') === 'refunded' && $amountRefunded < 0.01) {
+            $amountRefunded = $amount;
+        }
+        $refundable = max(0.0, round($amount - $amountRefunded, 2));
+        $latest = $paymentRefunds->sortByDesc('created_at')->first();
+        $refundStatus = is_array($latest) ? (string) ($latest['status'] ?? '') : (string) ($latest->status ?? '');
+        if ($refundStatus === '' && $amountRefunded >= 0.01) {
+            $refundStatus = RazorpayRefund::STATUS_PROCESSED;
+        }
+
+        $row['amount_refunded'] = $amountRefunded;
+        $row['refundable_amount'] = $refundable;
+        $row['refund_status'] = $refundStatus;
+        $row['refund_id'] = is_array($latest)
+            ? (string) ($latest['razorpay_refund_id'] ?? '')
+            : (string) ($latest->razorpay_refund_id ?? '');
+        $row['refund_status_label'] = $this->refundStatusLabel($refundStatus, $amountRefunded, $refundable);
+        $row['can_refund'] = ! empty($row['captured'])
+            && in_array(($row['status'] ?? ''), ['captured', 'refunded'], true)
+            && $refundable >= 0.01
+            && $refundStatus !== RazorpayRefund::STATUS_PENDING;
+
+        if ($refundStatus === RazorpayRefund::STATUS_PENDING) {
+            $row['display_status'] = 'refund_pending';
+        } elseif ($amountRefunded >= 0.01 && $refundable < 0.01) {
+            $row['display_status'] = 'refunded';
+            $row['status'] = ($row['status'] ?? '') === 'captured' ? 'refunded' : ($row['status'] ?? 'refunded');
+        } elseif ($amountRefunded >= 0.01) {
+            $row['display_status'] = 'partial_refund';
+        } else {
+            $row['display_status'] = (string) ($row['status'] ?? '');
+        }
+
+        return $row;
+    }
+
+    /**
+     * @param  list<string>  $paymentIds
+     * @return Collection<string, Collection<int, RazorpayRefund>>
+     */
+    public function refundsForPayments(array $paymentIds): Collection
+    {
+        if ($paymentIds === [] || ! Schema::hasTable('razorpay_refunds')) {
+            return collect();
+        }
+
+        return RazorpayRefund::query()
+            ->whereIn('razorpay_payment_id', $paymentIds)
+            ->orderByDesc('created_at')
+            ->get()
+            ->groupBy('razorpay_payment_id');
+    }
+
+    public function refundStatusLabel(string $refundStatus, float $amountRefunded = 0, float $refundable = 0): string
+    {
+        return match ($refundStatus) {
+            RazorpayRefund::STATUS_PENDING => translate('Refund_pending'),
+            RazorpayRefund::STATUS_FAILED => translate('Refund_failed'),
+            RazorpayRefund::STATUS_PROCESSED => $refundable >= 0.01 && $amountRefunded >= 0.01
+                ? translate('Partially_refunded')
+                : translate('Refund_processed'),
+            default => $amountRefunded >= 0.01
+                ? ($refundable >= 0.01 ? translate('Partially_refunded') : translate('Refunded'))
+                : '',
+        };
+    }
+
+    /**
+     * @param  array<string, mixed>  $row
+     */
+    public function isReceivedRow(array $row): bool
+    {
+        return ($row['status'] ?? '') === 'captured' && (float) ($row['refundable_amount'] ?? 0) >= 0.01;
+    }
+
+    /**
+     * @param  array<string, mixed>  $row
+     */
+    public function isRefundedRow(array $row): bool
+    {
+        return ($row['status'] ?? '') === 'refunded'
+            || (float) ($row['amount_refunded'] ?? 0) >= 0.01
+            || in_array(($row['refund_status'] ?? ''), [RazorpayRefund::STATUS_PENDING, RazorpayRefund::STATUS_PROCESSED], true);
     }
 
     /**
@@ -663,10 +763,13 @@ final class RazorpayReceivedPaymentService
     public function filter(Collection $rows, string $search, string $status, string $source, string $method = 'all', ?int $fromTs = null, ?int $toTs = null): Collection
     {
         return $rows->filter(function (array $row) use ($search, $status, $source, $method, $fromTs, $toTs) {
-            if ($status === 'received' && ! in_array(($row['status'] ?? ''), ['captured'], true)) {
+            if ($status === 'received' && ! $this->isReceivedRow($row)) {
                 return false;
             }
-            if (in_array($status, ['failed', 'refunded', 'authorized'], true) && ($row['status'] ?? '') !== $status) {
+            if ($status === 'refunded' && ! $this->isRefundedRow($row)) {
+                return false;
+            }
+            if (in_array($status, ['failed', 'authorized'], true) && ($row['status'] ?? '') !== $status) {
                 return false;
             }
             if ($source !== 'all' && ($row['source'] ?? '') !== $source) {

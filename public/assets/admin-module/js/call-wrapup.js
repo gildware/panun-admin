@@ -109,6 +109,9 @@
     function runScripts(container) {
         container.querySelectorAll('script').forEach(function (oldScript) {
             var script = document.createElement('script');
+            Array.from(oldScript.attributes).forEach(function (attr) {
+                script.setAttribute(attr.name, attr.value);
+            });
             if (oldScript.src) {
                 script.src = oldScript.src;
             } else {
@@ -1923,6 +1926,7 @@
             var hasLead = mainForm.getAttribute('data-has-lead') === '1';
             var leadOpen = mainForm.getAttribute('data-lead-open') === '1';
             var skipFollowup = Boolean(noFollowupEl && noFollowupEl.checked);
+            var editingWrapup = mainForm.getAttribute('data-editing') === '1';
             var missing = [];
 
             if (followupRowEl) {
@@ -1960,6 +1964,27 @@
             }
             if (needsRemarks && humanLen < minRemarks) {
                 missing.push('Write at least ' + minRemarks + ' characters in What Happened On This Call (' + humanLen + ' / ' + minRemarks + ' now)');
+            }
+
+            var conferenceBox = document.getElementById('wrapup-conference-box');
+            var conferenceFormat = document.getElementById('wrapup-call-format');
+            var conferenceStatus = (callStatusInput && callStatusInput.value) || 'connected';
+            if (conferenceBox) {
+                var showConference = conferenceStatus === 'connected';
+                conferenceBox.hidden = !showConference;
+                if (!showConference && conferenceFormat) conferenceFormat.value = 'single';
+            }
+            syncWrapupConferenceJson();
+            if (conferenceBox) {
+                if (showConference && conferenceFormat && conferenceFormat.value === 'conference') {
+                    var hasProvider = false;
+                    conferenceBox.querySelectorAll('.js-wrapup-conference-provider').forEach(function (sel) {
+                        if ((window.jQuery ? window.jQuery(sel).val() : sel.value)) hasProvider = true;
+                    });
+                    if (!hasProvider) {
+                        missing.push('Select the provider who joined this conference call');
+                    }
+                }
             }
 
             if (hasLead && leadOpen && !skipFollowup) {
@@ -2045,7 +2070,15 @@
                 }
             }
 
-            if (waActionKind === 'send_text') {
+            if (editingWrapup) {
+                if (waActionKind === 'send_text') {
+                    saveBtn.innerHTML = '<span class="material-icons" aria-hidden="true">send</span> Save changes and send WhatsApp';
+                } else if (waActionKind === 'send_template') {
+                    saveBtn.innerHTML = '<span class="material-icons" aria-hidden="true">send</span> Save changes and send WhatsApp template';
+                } else {
+                    saveBtn.innerHTML = '<span class="material-icons" aria-hidden="true">check_circle</span> Save changes';
+                }
+            } else if (waActionKind === 'send_text') {
                 saveBtn.innerHTML = '<span class="material-icons" aria-hidden="true">send</span> Save, send WhatsApp &amp; finish';
             } else if (waActionKind === 'send_template') {
                 saveBtn.innerHTML = '<span class="material-icons" aria-hidden="true">send</span> Save, send WhatsApp template &amp; finish';
@@ -2125,6 +2158,7 @@
         }
 
         initFollowupDateTimePicker();
+        bindWrapupConference(evaluateMain);
         if (mainForm && mainForm.dataset.validationBound !== '1') {
             mainForm.dataset.validationBound = '1';
             if (remarksEl) {
@@ -2674,10 +2708,135 @@
         submitAsyncLinkForm(form, event.submitter || null);
     }, true);
 
+    function syncWrapupConferenceJson() {
+        var box = document.getElementById('wrapup-conference-box');
+        var formatInput = document.getElementById('wrapup-call-format');
+        var jsonInput = document.getElementById('wrapup-conference-json');
+        if (!box || !formatInput || !jsonInput) return;
+        if (formatInput.value !== 'conference') {
+            jsonInput.value = '';
+            return;
+        }
+        var participants = [{
+            type: 'customer',
+            id: box.getAttribute('data-customer-id') || null,
+            name: box.getAttribute('data-customer-name') || 'Customer',
+            phone: box.getAttribute('data-customer-phone') || null
+        }];
+        box.querySelectorAll('.js-wrapup-conference-provider').forEach(function (sel) {
+            var id = window.jQuery ? window.jQuery(sel).val() : sel.value;
+            if (id) participants.push({ type: 'provider', id: id });
+        });
+        jsonInput.value = JSON.stringify(participants);
+    }
+
+    function bindWrapupConference(evaluate) {
+        var box = document.getElementById('wrapup-conference-box');
+        if (!box || box.dataset.bound === '1') return;
+        box.dataset.bound = '1';
+        var formatInput = document.getElementById('wrapup-call-format');
+        var panel = document.getElementById('wrapup-conference-panel');
+        var list = document.getElementById('wrapup-conference-providers');
+        var addBtn = document.getElementById('wrapup-conference-add');
+        var searchUrl = box.getAttribute('data-provider-search-url') || '';
+        var existing = [];
+        var existingEl = document.getElementById('wrapup-conference-existing');
+        var existingRaw = existingEl ? (existingEl.textContent || '[]') : (box.getAttribute('data-existing-providers') || '[]');
+        try { existing = JSON.parse(existingRaw); } catch (e) { existing = []; }
+        if (!Array.isArray(existing)) existing = [];
+
+        function setFormat(value) {
+            if (formatInput) formatInput.value = value;
+            if (panel) panel.hidden = value !== 'conference';
+            box.querySelectorAll('[data-wrapup-format]').forEach(function (btn) {
+                var active = btn.getAttribute('data-wrapup-format') === value;
+                btn.classList.toggle('is-active', active);
+                btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+            });
+            syncWrapupConferenceJson();
+            if (typeof evaluate === 'function') evaluate();
+        }
+
+        function initProviderSelect(select, initial) {
+            if (!window.jQuery || !window.jQuery.fn || !window.jQuery.fn.select2) return;
+            var $select = window.jQuery(select);
+            $select.select2({
+                width: '100%',
+                dropdownParent: window.jQuery('#call-wrapup-modal'),
+                placeholder: 'Search provider by name or phone',
+                allowClear: true,
+                minimumInputLength: 0,
+                minimumResultsForSearch: 0,
+                ajax: {
+                    url: searchUrl,
+                    dataType: 'json',
+                    delay: 200,
+                    data: function (params) { return { q: params.term || '' }; },
+                    processResults: function (data) { return { results: data.results || [] }; }
+                }
+            });
+            if (initial && initial.id) {
+                var option = new Option(initial.name || 'Provider', initial.id, true, true);
+                $select.append(option).trigger('change');
+            }
+            $select.on('change.wrapupConference select2:select.wrapupConference select2:clear.wrapupConference', function () {
+                syncWrapupConferenceJson();
+                if (typeof evaluate === 'function') evaluate();
+            });
+            $select.on('select2:open.wrapupConference', function () {
+                var search = document.querySelector('.select2-container--open .select2-search__field');
+                if (search) {
+                    search.placeholder = 'Search provider';
+                    search.focus();
+                }
+            });
+        }
+
+        function addProviderRow(initial) {
+            if (!list) return;
+            var row = document.createElement('div');
+            row.className = 'call-wrapup__conference-row';
+            row.innerHTML = '<select class="form-control js-select js-select-manual js-wrapup-conference-provider" data-dropdown-parent="#call-wrapup-modal"><option value=""></option></select>'
+                + '<button type="button" class="call-wrapup__conference-remove" aria-label="Remove provider"><span class="material-icons" aria-hidden="true">close</span></button>';
+            list.appendChild(row);
+            var select = row.querySelector('select');
+            initProviderSelect(select, initial || null);
+            row.querySelector('.call-wrapup__conference-remove').addEventListener('click', function () {
+                if (window.jQuery && window.jQuery(select).data('select2')) {
+                    window.jQuery(select).select2('destroy');
+                }
+                row.remove();
+                syncWrapupConferenceJson();
+                if (typeof evaluate === 'function') evaluate();
+            });
+        }
+
+        box.querySelectorAll('[data-wrapup-format]').forEach(function (btn) {
+            btn.addEventListener('click', function () {
+                setFormat(btn.getAttribute('data-wrapup-format') || 'single');
+            });
+        });
+        if (addBtn) {
+            addBtn.addEventListener('click', function () { addProviderRow(null); });
+        }
+        if (existing.length) {
+            existing.forEach(function (provider) { addProviderRow(provider); });
+        } else {
+            addProviderRow(null);
+        }
+        setFormat(formatInput ? formatInput.value : 'single');
+    }
+
     function destroyWrapupSelects() {
         if (!window.jQuery || !window.jQuery.fn || !window.jQuery.fn.select2) {
             return;
         }
+        document.querySelectorAll('.js-wrapup-conference-provider').forEach(function (el) {
+            var $el = window.jQuery(el);
+            if ($el.hasClass('select2-hidden-accessible')) {
+                $el.off('.wrapupConference').select2('destroy');
+            }
+        });
         ['wrapup-skip-category', 'wrapup-wa-skip-category'].forEach(function (id) {
             var el = document.getElementById(id);
             if (!el) return;

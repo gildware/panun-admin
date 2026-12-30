@@ -28,9 +28,9 @@
                         <button type="button" class="btn btn--primary" id="copy-share-link">{{ translate('Copy') }}</button>
                     </div>
                     <p class="text-muted small mt-2 mb-0">{{ translate('Payment_link_share_hint') }}</p>
-                    @if($link->status === 'pending')
+                    @if($link->canDelete())
                         <button type="button" class="btn btn-outline-danger btn-sm mt-3" data-bs-toggle="modal" data-bs-target="#cancelPaymentLinkModal">
-                            {{ translate('Cancel_link') }}
+                            {{ translate('Delete_link') }}
                         </button>
                     @endif
                     @if($link->canRefund() && auth()->user()?->can('razorpay_refund'))
@@ -66,6 +66,7 @@
                         <tr><th>{{ translate('Amount') }}</th><td>{{ with_currency_symbol($link->amount) }}</td></tr>
                         <tr><th>{{ translate('Refunded') }}</th><td>{{ with_currency_symbol($link->refunded_amount ?? 0) }}</td></tr>
                         <tr><th>{{ translate('Refundable') }}</th><td>{{ with_currency_symbol($link->refundableAmount()) }}</td></tr>
+                        <tr><th>{{ translate('Refund_status') }}</th><td>{{ $link->refund_status_label ?: '-' }}</td></tr>
                         <tr><th>{{ translate('Payer') }}</th><td>{{ $link->payer_name }} · {{ translate(ucfirst($link->payer_type)) }}</td></tr>
                         <tr><th>{{ translate('Phone') }}</th><td>{{ $link->payer_phone ?: '-' }}</td></tr>
                         @if(!empty($link->context_label))
@@ -82,7 +83,7 @@
                         <tr><th>{{ translate('Razorpay_payment_id') }}</th><td>{{ $link->razorpay_payment_id ?: '-' }}</td></tr>
                         <tr><th>{{ translate('Razorpay_order_id') }}</th><td>{{ $link->razorpay_order_id ?: '-' }}</td></tr>
                         <tr><th>{{ translate('Razorpay_payment_link_id') }}</th><td>{{ $link->razorpay_payment_link_id ?: '-' }}</td></tr>
-                        <tr><th>{{ translate('Razorpay_refund_id') }}</th><td>{{ $link->razorpay_refund_id ?: '-' }}</td></tr>
+                        <tr><th>{{ translate('Razorpay_refund_id') }}</th><td>{{ $link->refund_id ?: ($link->razorpay_refund_id ?: '-') }}</td></tr>
                         </tbody>
                     </table>
                 </div>
@@ -94,22 +95,22 @@
         @include('paymentmodule::admin.payment-links._refund-modal')
     @endcan
 
-    @if($link->status === 'pending')
+    @if($link->canDelete())
         <div class="modal fade pl-colored-modal" id="cancelPaymentLinkModal" tabindex="-1" aria-hidden="true">
             <div class="modal-dialog modal-dialog-centered">
                 <div class="modal-content">
                     <div class="modal-header">
-                        <h5 class="modal-title">{{ translate('Cancel_link') }}</h5>
+                        <h5 class="modal-title">{{ translate('Delete_link') }}</h5>
                         <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="{{ translate('Close') }}"></button>
                     </div>
                     <div class="modal-body">
-                        {{ translate('Cancel_payment_link_confirm') }}
+                        {{ translate('Delete_payment_link_confirm') }}
                     </div>
                     <div class="modal-footer">
                         <button type="button" class="btn btn--secondary" data-bs-dismiss="modal">{{ translate('Keep_link') }}</button>
-                        <form method="POST" action="{{ route('admin.payment-links.cancel', $link->id) }}">
+                        <form method="POST" action="{{ route('admin.payment-links.delete', $link->id) }}">
                             @csrf
-                            <button type="submit" class="btn btn-danger">{{ translate('Cancel_link') }}</button>
+                            <button type="submit" class="btn btn-danger">{{ translate('Delete_link') }}</button>
                         </form>
                     </div>
                 </div>

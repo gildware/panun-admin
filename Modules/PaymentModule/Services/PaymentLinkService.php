@@ -116,6 +116,10 @@ final class PaymentLinkService
 
     public function refreshStatus(PaymentLink $link): PaymentLink
     {
+        if (in_array($link->status, [PaymentLink::STATUS_PENDING, PaymentLink::STATUS_EXPIRED, PaymentLink::STATUS_CANCELLED], true)) {
+            $link = $this->razorpayLinks->syncFromHostedLink($link);
+        }
+
         if ($link->status === PaymentLink::STATUS_PENDING && $link->expires_at && $link->expires_at->isPast()) {
             $link->status = PaymentLink::STATUS_EXPIRED;
             $link->save();
@@ -149,20 +153,22 @@ final class PaymentLinkService
 
         if (in_array($link->status, [PaymentLink::STATUS_PAID, PaymentLink::STATUS_REFUNDED], true)) {
             throw ValidationException::withMessages([
-                'status' => translate('Paid_payment_links_cannot_be_cancelled'),
+                'status' => translate('Paid_payment_links_cannot_be_deleted'),
             ]);
         }
 
         if ($link->status === PaymentLink::STATUS_CANCELLED) {
+            $this->razorpayLinks->cancelHostedLink($link);
+
             return $link;
         }
+
+        $this->razorpayLinks->cancelHostedLink($link);
 
         $link->status = PaymentLink::STATUS_CANCELLED;
         $link->cancelled_at = now();
         $link->cancelled_by = $cancelledBy;
         $link->save();
-
-        $this->razorpayLinks->cancelHostedLink($link);
 
         return $link;
     }

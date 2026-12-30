@@ -16,6 +16,7 @@ class SuperfoneCallChangeLog extends Model
     public const ACTION_UNMATCHED = 'unmatched';
     public const ACTION_CLAIMED = 'claimed';
     public const ACTION_WRAPPED = 'wrapped';
+    public const ACTION_WRAPUP_EDITED = 'wrapup_edited';
     public const ACTION_MARKED_NOT_RELEVANT = 'marked_not_relevant';
     public const ACTION_REVERTED_NOT_RELEVANT = 'reverted_not_relevant';
     public const ACTION_DELETED = 'deleted';
@@ -69,6 +70,7 @@ class SuperfoneCallChangeLog extends Model
             self::ACTION_UNMATCHED => translate('Call_unlinked'),
             self::ACTION_CLAIMED => translate('Call_picked'),
             self::ACTION_WRAPPED => translate('Wrapped'),
+            self::ACTION_WRAPUP_EDITED => translate('Wrap_up_updated'),
             self::ACTION_MARKED_NOT_RELEVANT => translate('Not_relevant'),
             self::ACTION_REVERTED_NOT_RELEVANT => translate('Reverted_not_relevant'),
             self::ACTION_DELETED => translate('Deleted'),
@@ -88,6 +90,7 @@ class SuperfoneCallChangeLog extends Model
             self::ACTION_UNMATCHED => 'background:#fee2e2;color:#b91c1c;',
             self::ACTION_CLAIMED => 'background:#eef2ff;color:#4338ca;',
             self::ACTION_WRAPPED => 'background:#e7f6ee;color:#0f7a3a;',
+            self::ACTION_WRAPUP_EDITED => 'background:#e7f0ff;color:#1d4ed8;',
             self::ACTION_MARKED_NOT_RELEVANT => 'background:#f1f3f5;color:#4b5563;',
             self::ACTION_REVERTED_NOT_RELEVANT => 'background:#fff4e5;color:#b45309;',
             self::ACTION_DELETED => 'background:#fee2e2;color:#b91c1c;',

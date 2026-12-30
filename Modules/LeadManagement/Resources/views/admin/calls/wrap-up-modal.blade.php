@@ -1,5 +1,6 @@
 @php
     $isLocked = (bool) ($locked ?? false);
+    $editingWrapup = (bool) ($editingWrapup ?? false);
     $snoozeRemaining = max(0, (int) ($lockSnoozeRemaining ?? 0));
     $snoozeCount = max(0, (int) ($lockSnoozeCount ?? 0));
     $snoozeMinutes = max(1, (int) ($lockSnoozeMinutes ?? \Modules\LeadManagement\Services\CallWrapupService::LOCK_SNOOZE_MINUTES));
@@ -15,8 +16,8 @@
                         <span class="material-icons">{{ $isLocked ? 'phone_locked' : 'assignment_turned_in' }}</span>
                     </span>
                     <div>
-                        <h5 class="modal-title" id="call-wrapup-modal-title">{{ $isLocked ? translate('Finish_this_call') : translate('Wrap_call') }}</h5>
-                        <p class="call-wrapup-modal__sub">{{ translate('This_call_is_not_finished_until_it_is_linked_and_updated') }}</p>
+                        <h5 class="modal-title" id="call-wrapup-modal-title">{{ $editingWrapup ? translate('Edit_wrap_up') : ($isLocked ? translate('Finish_this_call') : translate('Wrap_call')) }}</h5>
+                        <p class="call-wrapup-modal__sub">{{ $editingWrapup ? translate('Edit_this_finished_call') : translate('This_call_is_not_finished_until_it_is_linked_and_updated') }}</p>
                     </div>
                 </div>
                 <div class="call-wrapup-modal__head-actions">

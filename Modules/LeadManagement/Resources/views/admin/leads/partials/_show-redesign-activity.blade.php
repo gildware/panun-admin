@@ -447,7 +447,7 @@
                                 ? ($lead->hasInitialCallRecording() && $lead->initial_call_recording_url)
                                 : ($callLogFollowup?->hasRecording() && $callLogFollowup?->recording_url);
                             $superfoneRecording = $superfone && ($superfone->hasRecording() || $superfone->recording_url);
-                            $canManageCallLog = $callLogFollowup && auth()->user()?->can('lead_update');
+                            $canManageCallLog = $callLogFollowup && ! $superfone && auth()->user()?->can('lead_update');
                             $partyType = $callLog['called_party_type'] ?? \Modules\LeadManagement\Entities\LeadFollowup::CALLED_PARTY_CUSTOMER;
                             $partyLabel = match ($partyType) {
                                 \Modules\LeadManagement\Entities\LeadFollowup::CALLED_PARTY_PROVIDER => translate('Provider'),
@@ -517,7 +517,7 @@
                             }
                             $manualMediumLabel = (!$superfone && $callLogFollowup) ? $callLogFollowup->callMediumLabel() : null;
                             $manualDirectionLabel = (!$superfone && $callLogFollowup) ? $callLogFollowup->callDirectionLabel() : null;
-                            $manualIsConference = (!$superfone && $callLogFollowup) ? $callLogFollowup->isConferenceCall() : false;
+                            $manualIsConference = $callLogFollowup ? $callLogFollowup->isConferenceCall() : false;
                             $manualConfSummary = $manualIsConference ? $callLogFollowup->conferenceSummaryLabel() : null;
                             $manualFromNumber = (!$superfone && $callLogFollowup) ? trim((string) ($callLogFollowup->called_from_number ?? '')) : '';
                             $manualWaLabel = (!$superfone && $callLogFollowup) ? $callLogFollowup->whatsappStatusLabel() : null;
@@ -536,6 +536,9 @@
                                             <span class="chip {{ $superfone->direction === 'OUTBOUND' ? 'chip--info' : 'chip--success' }}">
                                                 {{ $superfone->direction === 'OUTBOUND' ? translate('Outbound') : translate('Inbound') }}
                                             </span>
+                                            @if($manualIsConference)
+                                                <span class="chip chip--warning">Conference</span>
+                                            @endif
                                         @elseif($manualMediumLabel || $manualDirectionLabel || $manualIsConference)
                                             @if($manualMediumLabel)
                                                 <span class="chip chip--info">{{ $manualMediumLabel }}</span>
@@ -604,6 +607,33 @@
                                                 <a class="btn btn-sm btn-link p-0" href="{{ route('admin.calls.show', $superfone) }}" title="{{ translate('Call_details') }}">
                                                     <span class="material-icons" aria-hidden="true">open_in_new</span>
                                                 </a>
+                                                @if($superfone->wrapupStatus() === 'wrapped')
+                                                    <button type="button"
+                                                            class="btn btn-sm btn-link p-0"
+                                                            title="{{ translate('Edit_wrap_up') }}"
+                                                            data-call-wrapup-modal="{{ route('admin.calls.wrap-up.modal', $superfone) }}"
+                                                            data-call-wrapup-id="{{ $superfone->id }}">
+                                                        <span class="material-icons" aria-hidden="true">edit</span>
+                                                    </button>
+                                                @endif
+                                                @if(
+                                                    $lead->lead_type === \Modules\LeadManagement\Entities\Lead::TYPE_CUSTOMER
+                                                    && ! $superfone->provider_id
+                                                    && ($callLog['called_party_type'] ?? '') !== \Modules\LeadManagement\Entities\LeadFollowup::CALLED_PARTY_PROVIDER
+                                                    && auth()->user()?->can('lead_update')
+                                                )
+                                                    <button type="button"
+                                                            class="btn btn-sm btn-link p-0 js-superfone-conference"
+                                                            title="Mark conference"
+                                                            data-call-id="{{ $superfone->id }}"
+                                                            data-action="{{ route('admin.calls.wrap-up.conference', $superfone) }}"
+                                                            data-customer-name="{{ $lead->name ?: 'Customer' }}"
+                                                            data-customer-phone="{{ $lead->phone_number ?: $superfone->customer_phone }}"
+                                                            data-customer-id="{{ $lead->id }}"
+                                                            data-providers='@json($manualIsConference ? collect($callLogFollowup->conferenceParticipantList())->where("type", "provider")->values() : [])'>
+                                                        <span class="material-icons" aria-hidden="true">groups</span>
+                                                    </button>
+                                                @endif
                                             @endif
                                             @if($canManageCallLog)
                                             <button type="button"
@@ -786,6 +816,118 @@
         @endcan
     </div>
 </section>
+
+<div class="modal fade" id="superfone-conference-modal" tabindex="-1" aria-labelledby="superfone-conference-title" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="superfone-conference-title">Conference on this customer call</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <form id="superfone-conference-form" method="post" data-provider-search-url="{{ route('admin.lead.search-providers') }}">
+                @csrf
+                <div class="modal-body">
+                    <p class="text-muted small">Superfone only records the customer number. Choose the provider who joined this same call. The call then appears in the booking call log.</p>
+                    <div class="mb-2" id="superfone-conference-customer"></div>
+                    <label class="form-label" for="superfone-conference-provider">Provider <span class="text-danger">*</span></label>
+                    <select id="superfone-conference-provider" class="form-control js-select js-select-manual" data-dropdown-parent="#superfone-conference-modal" data-placeholder="Search provider by name or phone">
+                        <option value=""></option>
+                    </select>
+                    <p id="superfone-conference-error" class="text-danger small mt-2 mb-0" hidden></p>
+                    <input type="hidden" name="conference_participants_json" id="superfone-conference-json">
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+                    <button type="submit" class="btn btn--primary">Save conference</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+<script>
+(function ($) {
+    if (!$) return;
+    var modal = document.getElementById('superfone-conference-modal');
+    var form = document.getElementById('superfone-conference-form');
+    var select = document.getElementById('superfone-conference-provider');
+    if (!modal || !form || !select) return;
+
+    function initSelect() {
+        var $select = $(select);
+        if ($select.data('select2')) return;
+        $select.select2({
+            width: '100%',
+            dropdownParent: $('#superfone-conference-modal'),
+            placeholder: 'Search provider by name or phone',
+            allowClear: true,
+            minimumInputLength: 0,
+            minimumResultsForSearch: 0,
+            ajax: {
+                url: form.getAttribute('data-provider-search-url'),
+                dataType: 'json',
+                delay: 200,
+                data: function (params) { return { q: params.term || '' }; },
+                processResults: function (data) { return { results: data.results || [] }; }
+            }
+        });
+    }
+
+    $(document).on('click', '.js-superfone-conference', function () {
+        var btn = this;
+        form.action = btn.getAttribute('data-action') || '';
+        document.getElementById('superfone-conference-customer').textContent =
+            (btn.getAttribute('data-customer-name') || 'Customer') + ' · ' + (btn.getAttribute('data-customer-phone') || '');
+        form.dataset.customerName = btn.getAttribute('data-customer-name') || 'Customer';
+        form.dataset.customerPhone = btn.getAttribute('data-customer-phone') || '';
+        form.dataset.customerId = btn.getAttribute('data-customer-id') || '';
+        initSelect();
+        $(select).val(null).trigger('change');
+        var providers = [];
+        try { providers = JSON.parse(btn.getAttribute('data-providers') || '[]'); } catch (e) { providers = []; }
+        if (providers[0] && providers[0].id) {
+            var option = new Option(providers[0].name || 'Provider', providers[0].id, true, true);
+            $(select).append(option).trigger('change');
+        }
+        bootstrap.Modal.getOrCreateInstance(modal).show();
+    });
+
+    form.addEventListener('submit', function (event) {
+        event.preventDefault();
+        var error = document.getElementById('superfone-conference-error');
+        var providerId = $(select).val();
+        if (!providerId) {
+            if (error) {
+                error.textContent = 'Select the provider who joined this call.';
+                error.hidden = false;
+            }
+            return;
+        }
+        if (error) error.hidden = true;
+        var payload = [
+            { type: 'customer', id: form.dataset.customerId || null, name: form.dataset.customerName || 'Customer', phone: form.dataset.customerPhone || null },
+            { type: 'provider', id: providerId }
+        ];
+        document.getElementById('superfone-conference-json').value = JSON.stringify(payload);
+        fetch(form.action, {
+            method: 'POST',
+            body: new FormData(form),
+            headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+            credentials: 'same-origin'
+        }).then(function (response) {
+            return response.json().then(function (body) { return { ok: response.ok, body: body }; });
+        }).then(function (result) {
+            if (!result.ok) {
+                if (error) {
+                    error.textContent = (result.body && result.body.message) || 'Could not save the conference.';
+                    error.hidden = false;
+                }
+                return;
+            }
+            window.location.reload();
+        });
+    });
+})(window.jQuery);
+</script>
 
 @unless($lead->trashed())
 <section class="panel delete-panel">

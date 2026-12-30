@@ -219,6 +219,7 @@ Route::group([
         Route::post('wrap-up/{call}/revert', [\Modules\LeadManagement\Http\Controllers\Web\Admin\CallWrapupController::class, 'revert'])->name('wrap-up.revert');
         Route::get('wrap-up/{call}', [\Modules\LeadManagement\Http\Controllers\Web\Admin\CallWrapupController::class, 'show'])->name('wrap-up.show');
         Route::post('wrap-up/{call}', [\Modules\LeadManagement\Http\Controllers\Web\Admin\CallWrapupController::class, 'store'])->name('wrap-up.store');
+        Route::post('wrap-up/{call}/conference', [\Modules\LeadManagement\Http\Controllers\Web\Admin\CallWrapupController::class, 'saveConference'])->middleware(['can:lead_update'])->name('wrap-up.conference');
         Route::get('export', [SuperfoneCallController::class, 'export'])->name('export');
         Route::post('export', [SuperfoneCallController::class, 'exportDownload'])->name('export.download');
         Route::get('report', [SuperfoneCallController::class, 'report'])->name('report');

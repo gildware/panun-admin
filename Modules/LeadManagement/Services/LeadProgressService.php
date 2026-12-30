@@ -478,6 +478,7 @@ class LeadProgressService
 
         foreach (LeadFollowup::query()->where('lead_id', $lead->id)->orderBy('id')->get() as $followup) {
             if ($followup->isConferenceCall()) {
+                $this->onFollowup($followup);
                 continue;
             }
             $this->recordTriedProviderFromFollowup($lead, $followup);

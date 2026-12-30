@@ -32,6 +32,7 @@
     $previousCallsTotal = (int) ($previousCallsTotal ?? count($previousCalls));
     $latestPrevCall = $previousCalls[0] ?? null;
     $isLinked = (bool) ($lead || $call->booking);
+    $editingWrapup = (bool) ($editingWrapup ?? ($call->wrapupStatus() === 'wrapped'));
     $linkedQuickTitle = !empty($linkedLeadDetails)
         ? '#'.$linkedLeadDetails['id'].' '.$linkedLeadDetails['name']
         : (!empty($linkedBookingDetails) ? '#'.$linkedBookingDetails['readable_id'] : null);
@@ -532,7 +533,8 @@
                   data-needs-remarks="{{ $needsRemarks ? '1' : '0' }}"
                   data-min-remarks="{{ \Modules\LeadManagement\Services\CallWrapupService::MIN_REMARKS }}"
                   data-has-lead="{{ $lead ? '1' : '0' }}"
-                  data-lead-open="{{ $leadIsOpen ? '1' : '0' }}">
+                  data-lead-open="{{ $leadIsOpen ? '1' : '0' }}"
+                  data-editing="{{ $editingWrapup ? '1' : '0' }}">
                 @csrf
 
                 <div class="call-wrapup__status-box" id="wrapup-call-status-box">
@@ -566,6 +568,64 @@
                         @endforeach
                     </div>
                 </div>
+
+                @php
+                    $customerConferenceCall = $lead
+                        && $lead->lead_type === \Modules\LeadManagement\Entities\Lead::TYPE_CUSTOMER
+                        && ! $call->provider_id
+                        && $call->called_party_type !== \Modules\LeadManagement\Entities\LeadFollowup::CALLED_PARTY_PROVIDER;
+                    $existingConference = $customerConferenceCall && $call->followup && $call->followup->isConferenceCall()
+                        ? $call->followup->conferenceParticipantList()
+                        : [];
+                    $existingConferenceProviders = collect($existingConference)->where('type', 'provider')->values();
+                    $defaultCallFormat = old('call_format', $existingConferenceProviders->isNotEmpty() ? 'conference' : 'single');
+                    $conferenceCustomerName = $lead?->name ?: 'Customer';
+                    $conferenceCustomerPhone = $lead?->phone_number ?: $call->customer_phone;
+                @endphp
+                @if($customerConferenceCall)
+                    <div class="call-wrapup__conference"
+                         id="wrapup-conference-box"
+                         data-provider-search-url="{{ route('admin.lead.search-providers') }}"
+                         data-customer-name="{{ $conferenceCustomerName }}"
+                         data-customer-phone="{{ $conferenceCustomerPhone }}"
+                         data-customer-id="{{ $lead?->id }}"
+                         data-existing-providers='@json($existingConferenceProviders)'>
+                        <input type="hidden" name="call_format" id="wrapup-call-format" value="{{ $defaultCallFormat }}">
+                        <input type="hidden" name="conference_participants_json" id="wrapup-conference-json" value="">
+                        <div class="call-wrapup__conference-head">
+                            <span class="call-wrapup__conference-label">Was a provider on this call?</span>
+                            <div class="call-wrapup__conference-pills" role="group" aria-label="Conference">
+                                <button type="button" class="call-wrapup__conference-btn{{ $defaultCallFormat !== 'conference' ? ' is-active' : '' }}" data-wrapup-format="single" aria-pressed="{{ $defaultCallFormat !== 'conference' ? 'true' : 'false' }}">
+                                    <span class="material-icons" aria-hidden="true">person</span>
+                                    <span>Customer only</span>
+                                </button>
+                                <button type="button" class="call-wrapup__conference-btn{{ $defaultCallFormat === 'conference' ? ' is-active' : '' }}" data-wrapup-format="conference" aria-pressed="{{ $defaultCallFormat === 'conference' ? 'true' : 'false' }}">
+                                    <span class="material-icons" aria-hidden="true">groups</span>
+                                    <span>Conference call</span>
+                                </button>
+                            </div>
+                        </div>
+                        <div id="wrapup-conference-panel" @if($defaultCallFormat !== 'conference') hidden @endif>
+                            <p class="call-wrapup__hint">Superfone records only the first number. Choose the provider who joined this same call, then pick this call when creating the booking.</p>
+                            <div class="call-wrapup__conference-customer">
+                                <span class="material-icons" aria-hidden="true">person</span>
+                                <div>
+                                    <strong>{{ $conferenceCustomerName }}</strong>
+                                    @if($conferenceCustomerPhone)
+                                        <span>{{ $conferenceCustomerPhone }}</span>
+                                    @endif
+                                </div>
+                                <span>On the call</span>
+                            </div>
+                            <div id="wrapup-conference-providers"></div>
+                            <button type="button" class="btn call-wrapup__btn-ghost" id="wrapup-conference-add">
+                                <span class="material-icons" aria-hidden="true">add</span>
+                                Add another provider
+                            </button>
+                            <script type="application/json" id="wrapup-conference-existing">@json($existingConferenceProviders)</script>
+                        </div>
+                    </div>
+                @endif
 
                 @php
                     $defaultStatusRemark = (string) ($activeCallStatusMeta['default_remark'] ?? '');
@@ -678,8 +738,9 @@
                     $waApplicable = ! empty($waCtx['applicable']);
                     $waSessionOpen = ! empty($waCtx['session_open']);
                     $waAlreadySent = ! empty($waCtx['already_sent']);
+                    $waKeepPrevious = $editingWrapup && filled($call->wrapup_whatsapp_status);
                     $waCloudConfigured = ! empty($waCtx['cloud_configured']);
-                    $waDefaultMode = $waAlreadySent
+                    $waDefaultMode = ($waAlreadySent || $waKeepPrevious)
                         ? 'already_sent'
                         : ($waCloudConfigured ? 'send' : 'skip');
                     $waSkipReasons = $whatsappSkipReasons ?? \Modules\LeadManagement\Services\CallWrapupWhatsAppService::SKIP_REASONS;
@@ -694,7 +755,7 @@
                          class="call-wrapup__wa-box {{ $waAlreadySent ? 'is-sent' : ($waSessionOpen ? 'is-open' : 'is-template') }}"
                          data-wa-applicable="1"
                          data-wa-session-open="{{ $waSessionOpen ? '1' : '0' }}"
-                         data-wa-already-sent="{{ $waAlreadySent ? '1' : '0' }}"
+                         data-wa-already-sent="{{ ($waAlreadySent || $waKeepPrevious) ? '1' : '0' }}"
                          data-wa-cloud-configured="{{ $waCloudConfigured ? '1' : '0' }}"
                          data-wa-templates-url="{{ $whatsappTemplatesUrl ?? route('admin.calls.wrap-up.whatsapp-templates') }}"
                          data-wa-draft-url="{{ $whatsappDraftUrl ?? route('admin.calls.wrap-up.whatsapp-draft', $call) }}"
@@ -731,6 +792,8 @@
                                 @endif
                                 @if($waAlreadySent)
                                     <span class="call-wrapup__chip is-ok">Already sent · {{ $waCtx['already_sent_at'] }}</span>
+                                @elseif($waKeepPrevious)
+                                    <span class="call-wrapup__chip is-ok">Keep current WhatsApp</span>
                                 @elseif(!$waCloudConfigured)
                                     <span class="call-wrapup__chip is-need">API not configured</span>
                                 @elseif($waSessionOpen)
@@ -742,9 +805,9 @@
 
                             @if($waCloudConfigured)
                                 <div class="call-wrapup__wa-tabs" role="group" aria-label="WhatsApp action">
-                                    @if($waAlreadySent)
-                                        <button type="button" class="call-wrapup__wa-tab is-active" data-wa-switch="already_sent">Keep sent</button>
-                                        <button type="button" class="call-wrapup__wa-tab" data-wa-switch="send">Send another</button>
+                                    @if($waAlreadySent || $waKeepPrevious)
+                                        <button type="button" class="call-wrapup__wa-tab is-active" data-wa-switch="already_sent">{{ $waAlreadySent ? 'Keep sent' : 'Keep current' }}</button>
+                                        <button type="button" class="call-wrapup__wa-tab" data-wa-switch="send">{{ $waAlreadySent ? 'Send another' : 'Send WhatsApp' }}</button>
                                     @else
                                         <button type="button" class="call-wrapup__wa-tab is-active" data-wa-switch="send">Send WhatsApp</button>
                                         <button type="button" class="call-wrapup__wa-tab" data-wa-switch="skip">Skip</button>
@@ -949,7 +1012,7 @@
 
                 <div class="call-wrapup__submit">
                     <span id="wrapup-submit-note" class="call-wrapup__submit-note" role="status"></span>
-                    <button type="submit" id="wrapup-save-btn" class="btn btn--primary call-wrapup__save-btn" disabled>{{ translate('Save_and_finish_call') }}</button>
+                    <button type="submit" id="wrapup-save-btn" class="btn btn--primary call-wrapup__save-btn" disabled>{{ $editingWrapup ? translate('Save_wrap_up_changes') : translate('Save_and_finish_call') }}</button>
                     @if($isLinked)
                         <label class="call-wrapup__open-after" for="wrapup-open-linked">
                             <input type="checkbox" id="wrapup-open-linked" checked>

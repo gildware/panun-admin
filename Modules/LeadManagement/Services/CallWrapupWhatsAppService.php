@@ -493,7 +493,7 @@ class CallWrapupWhatsAppService
 
         $mode = strtolower(trim((string) ($input['whatsapp_mode'] ?? '')));
 
-        if ($ctx['already_sent'] && ($mode === '' || $mode === 'already_sent')) {
+        if ($mode === 'already_sent' || ($ctx['already_sent'] && $mode === '')) {
             return ['action' => 'already_sent'];
         }
 

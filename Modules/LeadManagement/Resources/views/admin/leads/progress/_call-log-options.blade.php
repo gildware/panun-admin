@@ -23,7 +23,11 @@
         $status = $followup?->call_status ?: ($superfone?->wrapup_call_status);
         $statusLabel = $status ? $C::callResponseLabel($status) : '';
         $source = $superfone ? 'Superfone' : ($followup?->callMediumLabel() ?: 'Call');
-        $label = trim(($callLog['called_name'] ?: 'Provider').($when ? ' · '.$when : '').' · '.$source.($statusLabel ? ' · '.$statusLabel : ''));
+        $isConference = $followup?->isConferenceCall();
+        $who = $isConference
+            ? ($followup->conferenceSummaryLabel() ?: ($callLog['called_name'] ?: 'Conference'))
+            : ($callLog['called_name'] ?: 'Provider');
+        $label = trim($who.($when ? ' · '.$when : '').' · '.$source.($isConference ? ' · Conference' : '').($statusLabel ? ' · '.$statusLabel : ''));
         $matches = $isProviderLog && (
             ($providerId && $logProviderIds->contains((string) $providerId))
             || ($providerName !== '' && strcasecmp(trim((string) ($callLog['called_name'] ?? '')), $providerName) === 0)

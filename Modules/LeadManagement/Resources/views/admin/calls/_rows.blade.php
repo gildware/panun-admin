@@ -13,6 +13,12 @@
         $canWrapCall = ! $showingDeleted
             && $wrapupStatus === 'pending'
             && (is_super_admin() || $call->employee_user_id === null || (string) $call->employee_user_id === $currentUserId);
+        $canEditWrapup = ! $showingDeleted
+            && $wrapupStatus === 'wrapped'
+            && (is_super_admin()
+                || $call->employee_user_id === null
+                || (string) $call->employee_user_id === $currentUserId
+                || auth()->user()?->can('lead_update'));
         $canRevertNotRelevant = ! $showingDeleted && $wrapupStatus === 'not_relevant';
         $wrapupTooltip = match ($wrapupStatus) {
             'not_relevant' => trim((string) ($call->wrapup_skip_reason ?: translate('Not_relevant'))),
@@ -259,7 +265,7 @@
                 </div>
             @else
             @php
-                $hasLeadActions = $canWrapCall || $canRevertNotRelevant || $call->lead || $call->booking;
+                $hasLeadActions = $canWrapCall || $canEditWrapup || $canRevertNotRelevant || $call->lead || $call->booking;
             @endphp
             @if($hasLeadActions)
             <div class="calls-actions-primary">
@@ -271,6 +277,15 @@
                         data-call-wrapup-id="{{ $call->id }}">
                     <span class="calls-card-only material-icons" aria-hidden="true">assignment_turned_in</span>
                     {{ translate('Wrap_call') }}
+                </button>
+            @endif
+            @if($canEditWrapup)
+                <button type="button"
+                        class="btn btn-outline-secondary calls-edit-wrapup-btn"
+                        data-call-wrapup-modal="{{ route('admin.calls.wrap-up.modal', $call) }}"
+                        data-call-wrapup-id="{{ $call->id }}">
+                    <span class="calls-card-only material-icons" aria-hidden="true">edit</span>
+                    {{ translate('Edit_wrap_up') }}
                 </button>
             @endif
             @if($canRevertNotRelevant)

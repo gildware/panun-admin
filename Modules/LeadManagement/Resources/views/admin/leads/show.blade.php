@@ -1663,6 +1663,10 @@
 
 @push('script')
     <script>
+        window.addEventListener('call-wrapup:updated', function () {
+            window.location.reload();
+        });
+
         window.leadShowModal = function ($modal) {
             if (!$modal || !$modal.length || typeof bootstrap === 'undefined' || !bootstrap.Modal) {
                 return;

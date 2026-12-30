@@ -287,6 +287,7 @@
         .calls-list-table .calls-link-lead-btn,
         .calls-list-table .calls-unmatch-btn,
         .calls-list-table .calls-new-lead-btn,
+        .calls-list-table .calls-edit-wrapup-btn,
         .calls-list-table .calls-revert-wrapup-btn {
             display: inline-flex;
             align-items: center;
@@ -336,6 +337,9 @@
         .calls-new-lead-btn { border-color: #cbd5e1; color: #111827; background: #fff; }
         .calls-new-lead-btn:hover,
         .calls-new-lead-btn:focus { border-color: #94a3b8; color: #111827; background: #f8fafc; }
+        .calls-edit-wrapup-btn { border-color: #bfdbfe; color: #1d4ed8; background: #eff6ff; font-weight: 600; border-radius: 8px; line-height: 1.2; }
+        .calls-edit-wrapup-btn:hover,
+        .calls-edit-wrapup-btn:focus { border-color: #93c5fd; color: #1e40af; background: #dbeafe; }
         .calls-revert-wrapup-btn { border-color: #fcd34d; color: #92400e; background: #fffbeb; font-weight: 600; border-radius: 8px; line-height: 1.2; }
         .calls-revert-wrapup-btn:hover,
         .calls-revert-wrapup-btn:focus { border-color: #f59e0b; color: #78350f; background: #fef3c7; }
@@ -762,6 +766,7 @@
             .calls-list-table td.calls-actions-cell .calls-contact-btn { order: -1; color: #16a34a !important; border-color: #bbf7d0 !important; background: #f0fdf4 !important; }
             .calls-list-table td.calls-actions-cell .btn--primary { color: #2563eb !important; border-color: #bfdbfe !important; background: #eff6ff !important; }
             .calls-list-table td.calls-actions-cell .calls-unmatch-btn { color: #dc2626 !important; border-color: #fecaca !important; background: #fff !important; }
+            .calls-list-table td.calls-actions-cell .calls-edit-wrapup-btn { color: #1d4ed8 !important; border-color: #bfdbfe !important; background: #eff6ff !important; }
             .calls-list-table td.calls-actions-cell .calls-revert-wrapup-btn { color: #92400e !important; border-color: #fcd34d !important; background: #fffbeb !important; }
             .calls-list-table td.calls-actions-cell .calls-contact-btn,
             .calls-list-table td.calls-actions-cell .calls-view-btn,

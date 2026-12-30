@@ -142,6 +142,37 @@ class LeadProgressProviderCallAttemptTest extends TestCase
         $this->assertSame(CallWrapupService::CALL_STATUS_CONNECTED, $attempt->fresh()->call_status);
     }
 
+    public function test_conference_customer_call_adds_the_joined_provider_as_tried(): void
+    {
+        $this->ensureTables();
+        $lead = $this->customerLead();
+
+        $followup = LeadFollowup::query()->create([
+            'lead_id' => $lead->id,
+            'followup_at' => now(),
+            'called_party_type' => LeadFollowup::CALLED_PARTY_CUSTOMER,
+            'called_name' => 'Adnan Bhat',
+            'call_status' => CallWrapupService::CALL_STATUS_CONNECTED,
+            'call_format' => 'conference',
+            'conference_participants' => [
+                ['type' => 'customer', 'id' => (string) $lead->id, 'name' => 'Adnan Bhat', 'phone' => '9000200001'],
+                ['type' => 'provider', 'id' => 'prov-conf-1', 'name' => 'Joined Provider', 'phone' => '9419000111'],
+            ],
+        ]);
+
+        app(LeadProgressService::class)->onFollowup($followup);
+
+        $attempt = LeadProviderAttempt::query()->where('lead_id', $lead->id)->first();
+        $this->assertNotNull($attempt);
+        $this->assertSame('prov-conf-1', $attempt->provider_id);
+        $this->assertSame('Joined Provider', $attempt->provider_name);
+        $this->assertSame('Joined conference call', $attempt->note);
+
+        $this->assertSame(1, LeadProviderAttempt::query()->where('lead_id', $lead->id)->count());
+        app(LeadProgressService::class)->syncTriedProvidersFromCalls($lead->fresh());
+        $this->assertSame(1, LeadProviderAttempt::query()->where('lead_id', $lead->id)->count());
+    }
+
     public function test_opening_the_lead_backfills_already_linked_provider_calls(): void
     {
         $this->ensureTables();

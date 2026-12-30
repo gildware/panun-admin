@@ -3,7 +3,7 @@
 @section('title', translate('Razorpay_payment'))
 
 @php
-    $tab = ($tab ?? 'generate') === 'status' ? 'status' : 'generate';
+    $tab = in_array(($tab ?? 'generate'), ['status', 'refunds'], true) ? $tab : 'generate';
     $openGenerateModal = (bool) ($openGenerateModal ?? false);
     $startPurpose = old('purpose', $prefill['purpose'] ?? 'booking');
     if (! in_array($startPurpose, ['booking', 'lead_confirmation', 'provider_collect'], true)) {
@@ -34,9 +34,10 @@
             <div class="pl-tabs" role="tablist">
                 <a href="{{ route('admin.payments.index', ['tab' => 'generate']) }}" class="pl-tab {{ $tab === 'generate' ? 'is-active' : '' }}" role="tab" aria-selected="{{ $tab === 'generate' ? 'true' : 'false' }}">{{ translate('Generate_payment_link') }}</a>
                 <a href="{{ route('admin.payments.index', ['tab' => 'status']) }}" class="pl-tab {{ $tab === 'status' ? 'is-active' : '' }}" role="tab" aria-selected="{{ $tab === 'status' ? 'true' : 'false' }}">{{ translate('Payments') }}</a>
+                <a href="{{ route('admin.payments.index', ['tab' => 'refunds']) }}" class="pl-tab {{ $tab === 'refunds' ? 'is-active' : '' }}" role="tab" aria-selected="{{ $tab === 'refunds' ? 'true' : 'false' }}">{{ translate('Refunds') }}</a>
             </div>
 
-            <p class="pl-sub pl-tab-hint">{{ $tab === 'status' ? translate('Payment_status_hint') : translate('Payment_Links_hint') }}</p>
+            <p class="pl-sub pl-tab-hint">{{ $tab === 'status' ? translate('Payment_status_hint') : ($tab === 'refunds' ? translate('Refunds_hint') : translate('Payment_Links_hint')) }}</p>
 
             <div class="pl-widgets pl-widgets--tab">
                 @if($tab === 'status')
@@ -61,7 +62,7 @@
                         <b>{{ $razorpaySummary['failed'] ?? 0 }}</b>
                         <small>{{ translate('Did_not_complete') }}</small>
                     </a>
-                    <a href="{{ route('admin.payments.index', array_filter($statusQuery + ['pay_status' => 'refunded'])) }}" class="pl-widget pl-widget--refunded {{ ($payStatus ?? '') === 'refunded' ? 'is-active' : '' }}">
+                    <a href="{{ route('admin.payments.index', ['tab' => 'refunds']) }}" class="pl-widget pl-widget--refunded">
                         <span>{{ translate('Refunded') }}</span>
                         <b>{{ $razorpaySummary['refunded'] ?? 0 }}</b>
                         <small>{{ with_currency_symbol($razorpaySummary['refunded_amount'] ?? 0) }} {{ translate('Returned_to_customer') }}</small>
@@ -75,6 +76,41 @@
                         <span>{{ translate('Current_balance') }}</span>
                         <b>{{ $balanceAmount !== null ? with_currency_symbol($balanceAmount) : '—' }}</b>
                         <small>{{ translate('Razorpay_account') }}</small>
+                    </div>
+                @elseif($tab === 'refunds')
+                    @php
+                        $refundQuery = [
+                            'tab' => 'refunds',
+                            'search' => $search ?: null,
+                            'period' => ($period ?? 'all') !== 'all' ? $period : null,
+                            'date_from' => $dateFrom ?: null,
+                            'date_to' => $dateTo ?: null,
+                        ];
+                    @endphp
+                    <a href="{{ route('admin.payments.index', array_filter($refundQuery + ['refund_status' => 'all'])) }}" class="pl-widget pl-widget--total {{ ($refundStatus ?? 'all') === 'all' ? 'is-active' : '' }}">
+                        <span>{{ translate('Refunds') }}</span>
+                        <b>{{ $razorpayRefundSummary['total'] ?? 0 }}</b>
+                        <small>{{ translate('Refund_status') }}</small>
+                    </a>
+                    <a href="{{ route('admin.payments.index', array_filter($refundQuery + ['refund_status' => 'pending'])) }}" class="pl-widget pl-widget--pending {{ ($refundStatus ?? '') === 'pending' ? 'is-active' : '' }}">
+                        <span>{{ translate('Pending_refunds') }}</span>
+                        <b>{{ $razorpayRefundSummary['pending'] ?? 0 }}</b>
+                        <small>{{ with_currency_symbol($razorpayRefundSummary['pending_amount'] ?? 0) }} {{ translate('Waiting_to_settle') }}</small>
+                    </a>
+                    <a href="{{ route('admin.payments.index', array_filter($refundQuery + ['refund_status' => 'processed'])) }}" class="pl-widget pl-widget--paid {{ ($refundStatus ?? '') === 'processed' ? 'is-active' : '' }}">
+                        <span>{{ translate('Processed_refunds') }}</span>
+                        <b>{{ $razorpayRefundSummary['processed'] ?? 0 }}</b>
+                        <small>{{ with_currency_symbol($razorpayRefundSummary['processed_amount'] ?? 0) }} {{ translate('Refund_processed') }}</small>
+                    </a>
+                    <a href="{{ route('admin.payments.index', array_filter($refundQuery + ['refund_status' => 'failed'])) }}" class="pl-widget pl-widget--failed {{ ($refundStatus ?? '') === 'failed' ? 'is-active' : '' }}">
+                        <span>{{ translate('Failed_refunds') }}</span>
+                        <b>{{ $razorpayRefundSummary['failed'] ?? 0 }}</b>
+                        <small>{{ translate('Did_not_complete') }}</small>
+                    </a>
+                    <div class="pl-widget pl-widget--amount">
+                        <span>{{ translate('Refunded') }}</span>
+                        <b>{{ with_currency_symbol($razorpayRefundSummary['processed_amount'] ?? 0) }}</b>
+                        <small>{{ translate('Refund_processed') }}</small>
                     </div>
                 @else
                     @php
@@ -124,9 +160,14 @@
             @if($tab === 'status' && !empty($razorpayFetchError))
                 <div class="alert alert-warning py-2">{{ translate('Razorpay_status_local_fallback') }}</div>
             @endif
+            @if($tab === 'refunds' && !empty($razorpayFetchError))
+                <div class="alert alert-warning py-2">{{ translate('Razorpay_refunds_local_fallback') }}</div>
+            @endif
 
             @if($tab === 'status')
                 @include('paymentmodule::admin.payment-links._status')
+            @elseif($tab === 'refunds')
+                @include('paymentmodule::admin.payment-links._refunds')
             @else
             <div class="card pl-card pl-filter-card mb-2">
                 <div class="card-body">
@@ -202,8 +243,16 @@
                                     @if(($item->refunded_amount ?? 0) > 0)
                                         <div class="pl-subline">{{ translate('Refunded') }} {{ with_currency_symbol($item->refunded_amount) }}</div>
                                     @endif
+                                    @if(!empty($item->refund_status_label))
+                                        <div class="pl-subline">{{ $item->refund_status_label }}</div>
+                                    @endif
                                 </td>
-                                <td><span class="pl-status pl-status--{{ $item->status }}">{{ translate(ucfirst($item->status)) }}</span></td>
+                                <td>
+                                    <span class="pl-status pl-status--{{ $item->status }}">{{ translate(ucfirst($item->status)) }}</span>
+                                    @if(!empty($item->refund_status_label) && $item->status !== 'refunded')
+                                        <div class="pl-subline">{{ $item->refund_status_label }}</div>
+                                    @endif
+                                </td>
                                 <td title="{{ $item->note }}">{{ $item->note ?: '—' }}</td>
                                 <td class="text-end text-nowrap">
                                     <div class="pl-row-actions">
@@ -237,6 +286,20 @@
                                                     aria-label="{{ translate('Refund') }}">
                                                 <span class="material-icons">undo</span>
                                                 <span>{{ translate('Refund') }}</span>
+                                            </button>
+                                        @endif
+                                        @if($item->canDelete())
+                                            <button type="button"
+                                                    class="pl-action pl-action--danger pl-delete-link"
+                                                    data-bs-toggle="modal"
+                                                    data-bs-target="#deletePaymentLinkModal"
+                                                    data-delete-url="{{ route('admin.payment-links.delete', $item->id) }}"
+                                                    data-payer="{{ $item->payer_name }}"
+                                                    data-amount="{{ with_currency_symbol($item->amount) }}"
+                                                    title="{{ translate('Delete_link') }}"
+                                                    aria-label="{{ translate('Delete_link') }}">
+                                                <span class="material-icons">delete</span>
+                                                <span>{{ translate('Delete_link') }}</span>
                                             </button>
                                         @endif
                                         @if($item->status === 'pending')
@@ -358,8 +421,32 @@
     </div>
 
     @can('razorpay_refund')
-        @include('paymentmodule::admin.payment-links._refund-modal')
+        @if($tab !== 'refunds')
+            @include('paymentmodule::admin.payment-links._refund-modal')
+        @endif
     @endcan
+
+    <div class="modal fade pl-colored-modal" id="deletePaymentLinkModal" tabindex="-1" aria-labelledby="deletePaymentLinkModalLabel" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title" id="deletePaymentLinkModalLabel">{{ translate('Delete_link') }}</h5>
+                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="{{ translate('Close') }}"></button>
+                </div>
+                <div class="modal-body">
+                    <p class="mb-1">{{ translate('Delete_payment_link_confirm') }}</p>
+                    <p class="pl-hint mb-0" id="delete-payment-link-meta"></p>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn--secondary" data-bs-dismiss="modal">{{ translate('Keep_link') }}</button>
+                    <form method="POST" action="#" id="delete-payment-link-form">
+                        @csrf
+                        <button type="submit" class="btn btn-danger">{{ translate('Delete_link') }}</button>
+                    </form>
+                </div>
+            </div>
+        </div>
+    </div>
 @endsection
 
 @push('css_or_js')
@@ -412,6 +499,7 @@
         #razorpayPaymentDetailModal .modal-title { font-size: 0.95rem; }
         #razorpayPaymentDetailModal .modal-footer .btn { height: 32px; padding: 0 0.7rem; font-size: 0.78rem; }
         .pl-status-table { min-width: 1040px; }
+        .pl-refunds-table { min-width: 1180px; }
         .pl-card { border: 1px solid var(--pl-border); box-shadow: none; }
         .pl-filter-card .card-body { padding: 0.65rem 0.75rem; }
         .pl-filters { display: flex; align-items: flex-end; flex-wrap: wrap; gap: 0.5rem 0.45rem; }
@@ -433,14 +521,28 @@
         .pl-list-table.table > :not(caption) > * > * { padding: 0.45rem 0.65rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; vertical-align: middle; }
         .pl-list-table.table > thead > tr > th { height: 40px; }
         .pl-list-table.table > tbody > tr > td { height: 46px; max-width: 220px; }
-        .pl-list-table:not(.pl-status-table) th:nth-child(8), .pl-list-table:not(.pl-status-table) td:nth-child(8) { max-width: none; position: sticky; right: 0; background: #fff; z-index: 1; box-shadow: inset 1px 0 0 #e5e7eb; }
-        .pl-list-table:not(.pl-status-table).table-striped > tbody > tr:nth-of-type(odd) > td:nth-child(8) { background: #f3f5f8; }
-        .pl-list-table:not(.pl-status-table) thead th:nth-child(8) { z-index: 3; }
+        .pl-list-table:not(.pl-status-table):not(.pl-refunds-table) th:nth-child(8), .pl-list-table:not(.pl-status-table):not(.pl-refunds-table) td:nth-child(8) { max-width: none; position: sticky; right: 0; background: #fff; z-index: 1; box-shadow: inset 1px 0 0 #e5e7eb; }
+        .pl-list-table:not(.pl-status-table):not(.pl-refunds-table).table-striped > tbody > tr:nth-of-type(odd) > td:nth-child(8) { background: #f3f5f8; }
+        .pl-list-table:not(.pl-status-table):not(.pl-refunds-table) thead th:nth-child(8) { z-index: 3; }
         .pl-list-table.pl-status-table td:nth-child(2) { position: static; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
         .pl-list-table.pl-status-table th:nth-child(10), .pl-list-table.pl-status-table td:nth-child(10) { max-width: none; position: sticky; right: 0; background: #fff; z-index: 1; box-shadow: inset 1px 0 0 #e5e7eb; }
         .pl-list-table.pl-status-table.table-striped > tbody > tr:nth-of-type(odd) > td:nth-child(10) { background: #f3f5f8; }
         .pl-list-table.pl-status-table.table-hover > tbody > tr:hover > td:nth-child(10) { background: #e7eef6; }
         .pl-list-table.pl-status-table thead th:nth-child(10) { z-index: 3; }
+        .pl-list-table.pl-refunds-table th:nth-child(10), .pl-list-table.pl-refunds-table td:nth-child(10) { max-width: none; position: sticky; right: 0; background: #fff; z-index: 1; box-shadow: inset 1px 0 0 #e5e7eb; }
+        .pl-list-table.pl-refunds-table.table-striped > tbody > tr:nth-of-type(odd) > td:nth-child(10) { background: #f3f5f8; }
+        .pl-list-table.pl-refunds-table.table-hover > tbody > tr:hover > td:nth-child(10) { background: #e7eef6; }
+        .pl-list-table.pl-refunds-table thead th:nth-child(10) { z-index: 3; }
+        .pl-list-table.pl-refunds-table td:nth-child(2) { overflow: visible; max-width: 220px; }
+        .pl-refund-status { display: inline-flex; align-items: center; gap: 6px; }
+        .pl-refund-info { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 999px; background: transparent; color: #1d4ed8; cursor: pointer; }
+        .pl-refund-info .material-icons { font-size: 16px; line-height: 1; }
+        .pl-refund-info:hover, .pl-refund-info:focus { background: #e8f1ff; outline: none; }
+        .pl-refund-tooltip { position: fixed; z-index: 1080; max-width: 320px; padding: 0.55rem 0.7rem; background: #111827; color: #fff; border-radius: 8px; font-size: 0.72rem; line-height: 1.4; box-shadow: 0 8px 24px rgba(17, 24, 39, 0.18); pointer-events: none; }
+        .pl-refund-remark--detail { margin: 0 0 0.7rem; padding: 0.55rem 0.7rem; background: #f8fafc; border: 1px solid #e5e7eb; border-radius: 8px; font-size: 0.75rem; color: #111827; }
+        #razorpayRefundDetailModal .modal-header { padding-left: 0.85rem; padding-right: 0.85rem; }
+        #razorpayRefundDetailModal .modal-title { font-size: 0.95rem; }
+        #razorpayRefundDetailModal .modal-footer .btn { height: 32px; padding: 0 0.7rem; font-size: 0.78rem; }
         .pl-payer { font-weight: 600; color: #111827; }
         .pl-subline { color: #6b7280; font-size: 0.68rem; }
         .pl-pill, .pl-status { display: inline-flex; align-items: center; padding: 0.12rem 0.45rem; border-radius: 999px; font-size: 0.68rem; font-weight: 700; line-height: 1.2; }
@@ -498,12 +600,13 @@
 @push('script')
     <script>
         (function () {
-            document.querySelectorAll('body > #generatePaymentLinkModal, body > #whatsappPaymentLinkModal, body > #razorpayPaymentDetailModal, body > #razorpayRefundModal').forEach(function (el) { el.remove(); });
+            document.querySelectorAll('body > #generatePaymentLinkModal, body > #whatsappPaymentLinkModal, body > #razorpayPaymentDetailModal, body > #razorpayRefundModal, body > #deletePaymentLinkModal').forEach(function (el) { el.remove(); });
             const frameModals = document.querySelectorAll('#generatePaymentLinkModal');
             frameModals.forEach(function (el, index) { if (index > 0) el.remove(); });
             document.querySelectorAll('#whatsappPaymentLinkModal').forEach(function (el, index) { if (index > 0) el.remove(); });
             document.querySelectorAll('#razorpayPaymentDetailModal').forEach(function (el, index) { if (index > 0) el.remove(); });
             document.querySelectorAll('#razorpayRefundModal').forEach(function (el, index) { if (index > 0) el.remove(); });
+            document.querySelectorAll('#deletePaymentLinkModal').forEach(function (el, index) { if (index > 0) el.remove(); });
             const modalEl = document.getElementById('generatePaymentLinkModal');
             const purposeEl = document.getElementById('pl-purpose');
             const amountEl = document.getElementById('pl-amount');
@@ -624,7 +727,7 @@
             }
 
             $(function () {
-                $('select[name="purpose"], select[name="status"], select[name="pay_status"], select[name="source"], select[name="method"], select[name="period"]').filter(function () {
+                $('select[name="purpose"], select[name="status"], select[name="pay_status"], select[name="refund_status"], select[name="source"], select[name="method"], select[name="period"]').filter(function () {
                     return this.id !== 'pl-purpose';
                 }).each(function () {
                     if ($(this).hasClass('select2-hidden-accessible')) $(this).select2('destroy');
@@ -632,6 +735,7 @@
                 });
 
                 const statusForm = document.getElementById('pl-status-filters');
+                const refundsForm = document.getElementById('pl-refunds-filters');
                 const generateForm = document.getElementById('pl-generate-filters');
                 const periodEl = document.getElementById('pl-period');
                 const dateFromEl = document.getElementById('pl-date-from');
@@ -716,9 +820,10 @@
                 }
                 bindAutoFilters(generateForm);
                 bindAutoFilters(statusForm);
+                bindAutoFilters(refundsForm);
 
                 document.addEventListener('turbo:before-cache', function () {
-                    document.querySelectorAll('body > #generatePaymentLinkModal, body > #whatsappPaymentLinkModal, body > #razorpayPaymentDetailModal, body > #razorpayRefundModal').forEach(function (el) { el.remove(); });
+                    document.querySelectorAll('body > #generatePaymentLinkModal, body > #whatsappPaymentLinkModal, body > #razorpayPaymentDetailModal, body > #razorpayRefundDetailModal, body > #razorpayRefundModal, body > #deletePaymentLinkModal').forEach(function (el) { el.remove(); });
                 });
                 if (modalEl) {
                     modalEl.addEventListener('shown.bs.modal', setupModalSelects);
@@ -744,7 +849,15 @@
                             amount: payment.amount != null ? money(payment.amount) : '',
                             amount_refunded: Number(payment.amount_refunded || 0) > 0 ? money(payment.amount_refunded) : '',
                             refundable_amount: payment.refundable_amount != null ? money(payment.refundable_amount) : '',
-                            status: payment.display_status === 'partial_refund' ? '{{ translate('Partially_refunded') }}' : (payment.status ? payment.status.charAt(0).toUpperCase() + payment.status.slice(1) : ''),
+                            refund_status_label: payment.refund_status_label || '',
+                            refund_id: payment.refund_id || '',
+                            status: payment.display_status === 'partial_refund'
+                                ? '{{ translate('Partially_refunded') }}'
+                                : (payment.display_status === 'refund_pending'
+                                    ? '{{ translate('Refund_pending') }}'
+                                    : (payment.display_status === 'refunded'
+                                        ? '{{ translate('Refunded') }}'
+                                        : (payment.status ? payment.status.charAt(0).toUpperCase() + payment.status.slice(1) : ''))),
                             instrument: payment.instrument,
                             payer_name: payment.payer_name,
                             contact: payment.contact,
@@ -774,7 +887,69 @@
                         const statusEl = detailModal.querySelector('[data-field="status"]');
                         if (statusEl) {
                             const raw = payment.display_status || payment.status || '';
-                            statusEl.className = 'pl-status ' + (raw === 'captured' ? 'pl-status--paid' : (raw === 'failed' ? 'pl-status--cancelled' : (raw === 'refunded' || raw === 'partial_refund' ? 'pl-status--refunded' : 'pl-status--pending')));
+                            statusEl.className = 'pl-status ' + (raw === 'captured' ? 'pl-status--paid' : (raw === 'failed' ? 'pl-status--cancelled' : (raw === 'refunded' || raw === 'partial_refund' || raw === 'refund_pending' ? 'pl-status--refunded' : 'pl-status--pending')));
+                        }
+                    });
+                });
+
+                const refundDetailModal = document.getElementById('razorpayRefundDetailModal');
+                document.querySelectorAll('.pl-refund-details').forEach(function (btn) {
+                    btn.addEventListener('click', function () {
+                        let refund = {};
+                        try { refund = JSON.parse(btn.getAttribute('data-refund') || '{}'); } catch (e) { refund = {}; }
+                        const money = function (value) {
+                            if (value == null || value === '') return '';
+                            return '₹' + Number(value).toFixed(2);
+                        };
+                        const values = {
+                            amount: refund.amount != null ? money(refund.amount) : '',
+                            created_at: refund.created_at_label || '',
+                            status: refund.status_label || '',
+                            refund_id: refund.refund_id || '',
+                            payment_id: refund.payment_id || '',
+                            transfer_label: refund.transfer_label || '',
+                            transfer_hint: refund.transfer_hint || '',
+                            transfer_remark: refund.transfer_remark || '',
+                            status_label: refund.status_label || '',
+                            speed_label: refund.speed_label || ((refund.speed === 'instant' || refund.speed === 'optimum') ? '{{ translate('Instant_refund') }}' : '{{ translate('Normal_refund_5_7_days') }}'),
+                            payer_name: refund.payer_name || '',
+                            contact: refund.contact || '',
+                            record_label: refund.record_label && refund.record_label !== '—' ? refund.record_label : '',
+                            payment_amount: refund.payment_amount != null ? money(refund.payment_amount) : '',
+                            order_id: refund.order_id || '',
+                            destination: refund.destination || '',
+                            arn: refund.arn || '',
+                            note: refund.note || '',
+                            receipt: refund.receipt || ''
+                        };
+                        if (!refundDetailModal) return;
+                        Object.keys(values).forEach(function (key) {
+                            const cell = refundDetailModal.querySelector('[data-field="' + key + '"]');
+                            if (!cell) return;
+                            const empty = values[key] == null || values[key] === '';
+                            cell.textContent = empty ? '—' : values[key];
+                            const wrap = cell.closest('[data-optional]');
+                            if (wrap) wrap.classList.toggle('d-none', empty);
+                        });
+                        const statusEl = refundDetailModal.querySelector('[data-field="status"]');
+                        if (statusEl) {
+                            const raw = refund.status || '';
+                            statusEl.className = 'pl-status ' + (raw === 'processed' ? 'pl-status--refunded' : (raw === 'failed' ? 'pl-status--cancelled' : 'pl-status--pending'));
+                        }
+                        const remarkBtn = refundDetailModal.querySelector('.pl-refund-info');
+                        if (remarkBtn) {
+                            const remark = refund.transfer_remark || '';
+                            remarkBtn.setAttribute('data-remark', remark);
+                            remarkBtn.classList.toggle('d-none', remark === '');
+                        }
+                        const linkBtn = document.getElementById('rf-open-payment-link');
+                        if (linkBtn) {
+                            if (refund.payment_link_url) {
+                                linkBtn.href = refund.payment_link_url;
+                                linkBtn.classList.remove('d-none');
+                            } else {
+                                linkBtn.classList.add('d-none');
+                            }
                         }
                     });
                 });
@@ -906,6 +1081,75 @@
                     });
                 }
             });
+
+            const deleteModal = document.getElementById('deletePaymentLinkModal');
+            const deleteForm = document.getElementById('delete-payment-link-form');
+            const deleteMeta = document.getElementById('delete-payment-link-meta');
+            document.querySelectorAll('.pl-delete-link').forEach(function (btn) {
+                btn.addEventListener('click', function () {
+                    if (deleteForm) deleteForm.setAttribute('action', btn.getAttribute('data-delete-url') || '#');
+                    if (deleteMeta) {
+                        const payer = btn.getAttribute('data-payer') || '';
+                        const amount = btn.getAttribute('data-amount') || '';
+                        deleteMeta.textContent = [payer, amount].filter(Boolean).join(' · ');
+                    }
+                });
+            });
+            if (deleteForm) {
+                deleteForm.addEventListener('submit', function () {
+                    const submit = deleteForm.querySelector('button[type="submit"]');
+                    if (submit) submit.disabled = true;
+                });
+            }
+
+            const refundTooltip = document.createElement('div');
+            refundTooltip.className = 'pl-refund-tooltip d-none';
+            refundTooltip.setAttribute('role', 'tooltip');
+            document.body.appendChild(refundTooltip);
+            let refundTooltipPinned = false;
+
+            const hideRefundTooltip = function () {
+                refundTooltipPinned = false;
+                refundTooltip.classList.add('d-none');
+                refundTooltip.textContent = '';
+            };
+
+            const showRefundTooltip = function (btn) {
+                const remark = (btn.getAttribute('data-remark') || '').trim();
+                if (!remark) return;
+                refundTooltip.textContent = remark;
+                refundTooltip.classList.remove('d-none');
+                const rect = btn.getBoundingClientRect();
+                const tipRect = refundTooltip.getBoundingClientRect();
+                let left = rect.left;
+                let top = rect.bottom + 8;
+                if (left + tipRect.width > window.innerWidth - 12) left = window.innerWidth - tipRect.width - 12;
+                if (left < 12) left = 12;
+                if (top + tipRect.height > window.innerHeight - 12) top = rect.top - tipRect.height - 8;
+                refundTooltip.style.left = left + 'px';
+                refundTooltip.style.top = top + 'px';
+            };
+
+            document.querySelectorAll('.pl-refund-info').forEach(function (btn) {
+                btn.addEventListener('mouseenter', function () { showRefundTooltip(btn); });
+                btn.addEventListener('focus', function () { showRefundTooltip(btn); });
+                btn.addEventListener('mouseleave', function () { if (!refundTooltipPinned) hideRefundTooltip(); });
+                btn.addEventListener('blur', function () { if (!refundTooltipPinned) hideRefundTooltip(); });
+                btn.addEventListener('click', function (event) {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    if (refundTooltipPinned && refundTooltip.textContent === (btn.getAttribute('data-remark') || '').trim()) {
+                        hideRefundTooltip();
+                        return;
+                    }
+                    refundTooltipPinned = true;
+                    showRefundTooltip(btn);
+                });
+            });
+            document.addEventListener('click', function (event) {
+                if (!event.target.closest('.pl-refund-info')) hideRefundTooltip();
+            });
+            window.addEventListener('scroll', hideRefundTooltip, true);
         })();
     </script>
 @endpush

@@ -81,6 +81,15 @@ class RazorpayReceivedPaymentServiceTest extends TestCase
             $table->timestamps();
         });
 
+        Schema::create('razorpay_refunds', function (Blueprint $table) {
+            $table->uuid('id')->primary();
+            $table->string('razorpay_payment_id');
+            $table->string('razorpay_refund_id')->nullable();
+            $table->decimal('amount', 24, 2);
+            $table->string('status', 24)->default('pending');
+            $table->timestamps();
+        });
+
         Schema::create('users', function (Blueprint $table) {
             $table->uuid('id')->primary();
             $table->string('first_name')->nullable();
@@ -317,5 +326,35 @@ class RazorpayReceivedPaymentServiceTest extends TestCase
 
         $this->assertSame(0.98, $balance['amount']);
         $this->assertNull($balance['error']);
+    }
+
+    public function test_pending_local_refund_hides_refund_button_and_shows_status(): void
+    {
+        \Modules\PaymentModule\Entities\RazorpayRefund::query()->create([
+            'razorpay_payment_id' => 'pay_pending_refund',
+            'razorpay_refund_id' => 'rfnd_pending_1',
+            'amount' => 100,
+            'status' => 'pending',
+        ]);
+
+        $rows = $this->service->enrich([
+            [
+                'id' => 'pay_pending_refund',
+                'order_id' => 'order_pending_refund',
+                'amount' => 10000,
+                'amount_refunded' => 0,
+                'status' => 'captured',
+                'captured' => true,
+                'created_at' => 1767000000,
+                'notes' => [],
+            ],
+        ]);
+
+        $this->assertSame('refund_pending', $rows[0]['display_status']);
+        $this->assertSame('pending', $rows[0]['refund_status']);
+        $this->assertFalse($rows[0]['can_refund']);
+        $this->assertSame(0.0, $rows[0]['refundable_amount']);
+        $this->assertCount(1, $this->service->filter($rows, '', 'refunded', 'all'));
+        $this->assertCount(0, $this->service->filter($rows, '', 'received', 'all'));
     }
 }

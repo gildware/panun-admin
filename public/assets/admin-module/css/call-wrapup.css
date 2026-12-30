@@ -4402,6 +4402,109 @@ body.call-wrapup-lock {
     color: #0f7a3a;
 }
 
+.call-wrapup__conference {
+    margin-top: 0.45rem;
+    padding: 0.38rem 0.5rem;
+    border: 1px solid #e2e8f0;
+    border-radius: 8px;
+    background: #f8fafc;
+}
+
+.call-wrapup__conference-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.4rem;
+    flex-wrap: wrap;
+}
+
+.call-wrapup__conference-label {
+    color: #475569;
+    font-size: 0.68rem;
+    font-weight: 700;
+}
+
+.call-wrapup__conference-pills {
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: 0.22rem;
+}
+
+.call-wrapup__conference-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.18rem;
+    padding: 0.16rem 0.42rem;
+    border-radius: 999px;
+    border: 1px solid #d7dfec;
+    background: #ffffff;
+    color: #475569;
+    font-size: 0.66rem;
+    font-weight: 700;
+    line-height: 1.2;
+    cursor: pointer;
+}
+
+.call-wrapup__conference-btn .material-icons {
+    font-size: 13px;
+    line-height: 1;
+}
+
+.call-wrapup__conference-btn:hover {
+    border-color: #94a3b8;
+    background: #f1f5f9;
+    color: #0f172a;
+}
+
+.call-wrapup__conference-btn.is-active {
+    background: #e7f6ee;
+    border-color: #0f7a3a;
+    color: #0f5132;
+}
+
+.call-wrapup__conference-customer,
+.call-wrapup__conference-row {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    margin-top: 0.55rem;
+}
+
+.call-wrapup__conference-customer {
+    padding: 0.45rem 0.6rem;
+    border-radius: 8px;
+    background: #fff;
+    border: 1px solid #e2e8f0;
+    font-size: 0.78rem;
+}
+
+.call-wrapup__conference-customer strong,
+.call-wrapup__conference-customer span {
+    display: block;
+}
+
+.call-wrapup__conference-customer span:last-child {
+    margin-left: auto;
+    color: #0f7a3a;
+    font-weight: 700;
+}
+
+.call-wrapup__conference-row .select2-container,
+.call-wrapup__conference-row select {
+    flex: 1;
+}
+
+.call-wrapup__conference-remove {
+    border: 0;
+    background: transparent;
+    color: #64748b;
+    padding: 0.2rem;
+}
+
+#wrapup-conference-add {
+    margin-top: 0.5rem;
+}
+
 @media (max-width: 720px) {
     .manual-call-log-modal .mcl-row-call-meta {
         grid-template-columns: 1fr;

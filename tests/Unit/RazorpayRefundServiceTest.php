@@ -211,4 +211,21 @@ class RazorpayRefundServiceTest extends TestCase
         $this->assertSame('refund_processed', $result['status']);
         $this->assertSame(RazorpayRefund::STATUS_PROCESSED, RazorpayRefund::query()->first()->status);
     }
+
+    public function test_full_refund_hides_payment_link_refund_button(): void
+    {
+        $link = PaymentLink::query()->create([
+            'share_token' => 'token',
+            'payer_name' => 'Asha',
+            'purpose' => PaymentLink::PURPOSE_BOOKING,
+            'amount' => 250,
+            'status' => PaymentLink::STATUS_PAID,
+            'razorpay_payment_id' => 'pay_refund_1',
+            'razorpay_order_id' => 'order_refund_1',
+        ]);
+
+        $this->service->issue('pay_refund_1', 250, 'Cancelled booking', 'normal', null);
+
+        $this->assertFalse($link->fresh()->canRefund());
+    }
 }

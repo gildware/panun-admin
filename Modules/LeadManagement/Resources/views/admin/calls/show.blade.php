@@ -397,6 +397,12 @@
         $canWrapCall = ! $call->trashed()
             && ! $isWrapped
             && (is_super_admin() || $call->employee_user_id === null || (string) $call->employee_user_id === $currentUserId);
+        $canEditWrapup = ! $call->trashed()
+            && $wrapupStatus === 'wrapped'
+            && (is_super_admin()
+                || $call->employee_user_id === null
+                || (string) $call->employee_user_id === $currentUserId
+                || auth()->user()?->can('lead_update'));
         $canRevertNotRelevant = ! $call->trashed() && $wrapupStatus === 'not_relevant';
         $wrappedByUser = $call->wrapupCompletedByUser;
         $wrappedByName = trim((string) (($wrappedByUser->first_name ?? '').' '.($wrappedByUser->last_name ?? '')));
@@ -493,6 +499,14 @@
                                     data-call-wrapup-modal="{{ route('admin.calls.wrap-up.modal', $call) }}"
                                     data-call-wrapup-id="{{ $call->id }}">
                                 {{ translate('Wrap_call') }}
+                            </button>
+                        @endif
+                        @if($canEditWrapup)
+                            <button type="button"
+                                    class="btn btn-outline-secondary call-act-btn"
+                                    data-call-wrapup-modal="{{ route('admin.calls.wrap-up.modal', $call) }}"
+                                    data-call-wrapup-id="{{ $call->id }}">
+                                {{ translate('Edit_wrap_up') }}
                             </button>
                         @endif
                         @if($canRevertNotRelevant)

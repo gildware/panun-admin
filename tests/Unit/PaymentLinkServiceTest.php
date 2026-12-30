@@ -145,6 +145,17 @@ class PaymentLinkServiceTest extends TestCase
 
         $this->assertFalse($allowed);
         $this->assertSame(PaymentLink::STATUS_CANCELLED, $link->fresh()->status);
+        $this->assertFalse($link->fresh()->canDelete());
+    }
+
+    public function test_paid_link_cannot_be_deleted(): void
+    {
+        $link = $this->makeLink([
+            'status' => PaymentLink::STATUS_PAID,
+        ]);
+
+        $this->expectException(\Illuminate\Validation\ValidationException::class);
+        $this->service->cancel($link, 'staff-1');
     }
 
     public function test_mark_paid_updates_link_and_fulfillment(): void

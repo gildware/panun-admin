@@ -16,6 +16,7 @@ use Modules\PaymentModule\Services\PaymentLinkService;
 use Modules\PaymentModule\Services\PaymentLinkSettlementService;
 use Modules\PaymentModule\Services\PaymentLinkWhatsAppService;
 use Modules\PaymentModule\Services\RazorpayReceivedPaymentService;
+use Modules\PaymentModule\Services\RazorpayRefundListService;
 use Modules\PaymentModule\Services\RazorpayRefundService;
 use Modules\ProviderManagement\Entities\Provider;
 use Modules\UserManagement\Entities\User;
@@ -30,16 +31,72 @@ class PaymentLinkController extends Controller
         private readonly PaymentLinkSettlementService $settlement,
         private readonly PaymentLinkWhatsAppService $whatsapp,
         private readonly RazorpayReceivedPaymentService $receivedPayments,
-        private readonly RazorpayRefundService $refunds
+        private readonly RazorpayRefundService $refunds,
+        private readonly RazorpayRefundListService $refundList
     ) {}
 
     public function index(Request $request): Renderable
     {
         $this->authorize('payment_link_manage');
 
-        $tab = $request->get('tab') === 'status' ? 'status' : 'generate';
+        $tab = in_array($request->get('tab'), ['status', 'refunds'], true) ? (string) $request->get('tab') : 'generate';
         $razorpayBalance = $tab === 'status' ? $this->receivedPayments->currentBalance() : null;
         $canIssueRefund = (bool) auth()->user()?->can('razorpay_refund');
+
+        if ($tab === 'refunds') {
+            $request->validate([
+                'search' => 'nullable|string|max:191',
+                'refund_status' => 'nullable|string|in:all,pending,processed,failed',
+                'period' => 'nullable|string|in:all,this_month,last_month,last_90,custom',
+                'date_from' => 'nullable|date_format:Y-m-d',
+                'date_to' => 'nullable|date_format:Y-m-d',
+            ]);
+
+            $result = $this->refundList->list([
+                'search' => trim((string) $request->get('search', '')),
+                'status' => trim((string) $request->get('refund_status', 'all')),
+                'period' => trim((string) $request->get('period', 'all')),
+                'date_from' => trim((string) $request->get('date_from', '')),
+                'date_to' => trim((string) $request->get('date_to', '')),
+                'page' => (int) $request->get('page', 1),
+            ]);
+
+            return view('paymentmodule::admin.payment-links.index', [
+                'tab' => 'refunds',
+                'razorpayBalance' => null,
+                'canIssueRefund' => $canIssueRefund,
+                'links' => collect(),
+                'status' => 'all',
+                'purpose' => 'all',
+                'search' => trim((string) $request->get('search', '')),
+                'refundStatus' => trim((string) $request->get('refund_status', 'all')) ?: 'all',
+                'period' => $result['range']['period'] ?? 'all',
+                'dateFrom' => $result['range']['date_from'] ?? '',
+                'dateTo' => $result['range']['date_to'] ?? '',
+                'razorpayRefunds' => $result['refunds'],
+                'razorpayRefundSummary' => $result['summary'],
+                'razorpayFetchError' => $result['fetch_error'],
+                'razorpayFetchedFrom' => $result['fetched_from'],
+                'razorpayRange' => $result['range'],
+                'prefill' => [
+                    'purpose' => PaymentLink::PURPOSE_BOOKING,
+                    'booking_id' => '',
+                    'lead_id' => '',
+                    'provider_id' => '',
+                    'payer_id' => '',
+                ],
+                'confirmationAmount' => $this->settlement->confirmationAmount(),
+                'whatsappTemplateStatuses' => [],
+                'openGenerateModal' => false,
+                'summary' => [
+                    'total' => 0,
+                    'pending' => 0,
+                    'paid' => 0,
+                    'expired' => 0,
+                    'paid_amount' => 0,
+                ],
+            ]);
+        }
 
         if ($tab === 'status') {
             $request->validate([
@@ -160,6 +217,7 @@ class PaymentLinkController extends Controller
         $links = $query->paginate(25)->withQueryString();
         $this->ensureHostedLinks($links->getCollection());
         $this->hydrateContextLabels($links->getCollection());
+        $this->hydrateRefundStatuses($links->getCollection());
 
         $prefillPurpose = (string) $request->query('generate', $request->query('purpose_prefill', PaymentLink::PURPOSE_BOOKING));
         if (! in_array($prefillPurpose, $allowedPurposes, true)) {
@@ -246,6 +304,7 @@ class PaymentLinkController extends Controller
         $link = $this->paymentLinks->refreshStatus($link);
         $link = $this->razorpayLinks->ensureHostedLink($link);
         $this->hydrateContextLabels(collect([$link]));
+        $this->hydrateRefundStatuses(collect([$link]));
 
         return view('paymentmodule::admin.payment-links.show', [
             'link' => $link,
@@ -257,11 +316,43 @@ class PaymentLinkController extends Controller
         $this->authorize('payment_link_manage');
 
         $link = PaymentLink::query()->findOrFail($id);
-        $this->paymentLinks->cancel($link, (string) auth()->id());
+        try {
+            $this->paymentLinks->cancel($link, (string) auth()->id());
+        } catch (\Illuminate\Validation\ValidationException $e) {
+            return back()->withErrors($e->errors());
+        }
 
         return redirect()
-            ->route('admin.payment-links.show', $link->id)
-            ->with('success', translate('Payment_link_cancelled'));
+            ->route('admin.payments.index', ['tab' => 'generate'])
+            ->with('success', translate('Payment_link_deleted'));
+    }
+
+    public function destroy(Request $request, string $id): RedirectResponse
+    {
+        $this->authorize('payment_link_manage');
+
+        $link = PaymentLink::query()->findOrFail($id);
+        try {
+            $this->paymentLinks->cancel($link, (string) auth()->id());
+        } catch (\Illuminate\Validation\ValidationException $e) {
+            return back()->withErrors($e->errors());
+        }
+
+        $returnLeadId = (int) $request->input('return_lead_id', 0);
+        if ($returnLeadId > 0) {
+            $leadUrl = route('admin.lead.show', $returnLeadId);
+            if ($request->boolean('in_modal')) {
+                $leadUrl .= '?in_modal=1';
+            }
+
+            return redirect()
+                ->to($leadUrl)
+                ->with('success', translate('Payment_link_deleted'));
+        }
+
+        return redirect()
+            ->route('admin.payments.index', ['tab' => 'generate'])
+            ->with('success', translate('Payment_link_deleted'));
     }
 
     public function refund(Request $request): RedirectResponse
@@ -293,17 +384,14 @@ class PaymentLinkController extends Controller
         if ($refund->razorpay_refund_id) {
             $message .= ' · '.$refund->razorpay_refund_id;
         }
-
-        $returnTo = trim((string) ($validated['return_to'] ?? ''));
-        if ($returnTo !== '' && str_starts_with($returnTo, url('/admin'))) {
-            return redirect()->to($returnTo)->with('success', $message);
+        if ($refund->status) {
+            $message .= ' · '.$this->receivedPayments->refundStatusLabel((string) $refund->status, (float) $refund->amount, 0);
         }
 
         return redirect()
             ->route('admin.payments.index', [
-                'tab' => 'status',
-                'search' => $validated['payment_id'],
-                'pay_status' => 'all',
+                'tab' => 'refunds',
+                'search' => $refund->razorpay_refund_id ?: $validated['payment_id'],
             ])
             ->with('success', $message);
     }
@@ -615,6 +703,29 @@ class PaymentLinkController extends Controller
                 $link->applied_booking_label = $booking->readable_id ?: $booking->id;
                 $link->applied_booking_url = route('admin.booking.details', [$booking->id]);
             }
+        }
+    }
+
+    /**
+     * @param  \Illuminate\Support\Collection<int, PaymentLink>  $links
+     */
+    private function hydrateRefundStatuses($links): void
+    {
+        $paymentIds = $links->pluck('razorpay_payment_id')->filter()->unique()->values()->all();
+        $refunds = $this->receivedPayments->refundsForPayments($paymentIds);
+
+        foreach ($links as $link) {
+            $paymentRefunds = collect($refunds->get((string) $link->razorpay_payment_id, collect()));
+            $latest = $paymentRefunds->sortByDesc('created_at')->first();
+            $status = (string) ($latest->status ?? '');
+            $refunded = (float) ($link->refunded_amount ?? 0);
+            $link->refund_status = $status;
+            $link->refund_id = (string) ($latest->razorpay_refund_id ?? $link->razorpay_refund_id ?? '');
+            $link->refund_status_label = $this->receivedPayments->refundStatusLabel(
+                $status !== '' ? $status : ($refunded >= 0.01 ? 'processed' : ''),
+                $refunded,
+                $link->refundableAmount()
+            );
         }
     }
 }

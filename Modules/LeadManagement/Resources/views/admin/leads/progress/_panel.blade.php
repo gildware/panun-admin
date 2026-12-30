@@ -360,6 +360,9 @@
                             <p class="text-muted small mt-2 mb-0">{{ translate('Payment_link_share_hint') }}</p>
                         </div>
                         <div class="modal-footer">
+                            @if($pendingConfirmLink)
+                                <button type="button" class="btn btn-outline-danger" data-bs-toggle="modal" data-bs-target="#leadDeletePaymentLinkModal">{{ translate('Delete_link') }}</button>
+                            @endif
                             <button type="button" class="btn btn--secondary" data-bs-dismiss="modal">{{ translate('Close') }}</button>
                         </div>
                     @else
@@ -393,6 +396,42 @@
                 </div>
             </div>
         </div>
+        @if($pendingConfirmLink)
+            <div class="modal fade lead-status-modal" id="leadDeletePaymentLinkModal" tabindex="-1" aria-labelledby="leadDeletePaymentLinkModalLabel" aria-hidden="true">
+                <div class="modal-dialog modal-dialog-centered">
+                    <div class="modal-content lead-status-modal__card">
+                        <div class="modal-header lead-status-modal__head">
+                            <div class="lead-status-modal__brand">
+                                <span class="lead-status-modal__icon" aria-hidden="true">
+                                    <span class="material-icons">delete</span>
+                                </span>
+                                <div>
+                                    <h5 class="modal-title" id="leadDeletePaymentLinkModalLabel">{{ translate('Delete_link') }}</h5>
+                                    <p class="lead-status-modal__sub">{{ translate('Lead_confirmation') }} · {{ $confirmAmount }}</p>
+                                </div>
+                            </div>
+                            <button type="button" class="lead-status-modal__close" data-bs-dismiss="modal" aria-label="{{ translate('Close') }}">
+                                <span class="material-icons" aria-hidden="true">close</span>
+                            </button>
+                        </div>
+                        <div class="modal-body">
+                            {{ translate('Delete_payment_link_confirm') }}
+                        </div>
+                        <div class="modal-footer">
+                            <button type="button" class="btn btn--secondary" data-bs-dismiss="modal">{{ translate('Keep_link') }}</button>
+                            <form method="POST" action="{{ route('admin.payment-links.delete', $pendingConfirmLink->id) }}">
+                                @csrf
+                                <input type="hidden" name="return_lead_id" value="{{ $lead->id }}">
+                                @if(! empty($inModal))
+                                    <input type="hidden" name="in_modal" value="1">
+                                @endif
+                                <button type="submit" class="btn btn-danger">{{ translate('Delete_link') }}</button>
+                            </form>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        @endif
     @endif
 @endcan
 

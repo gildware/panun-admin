@@ -147,6 +147,7 @@ Route::group(['prefix' => 'admin', 'as' => 'admin.', 'namespace' => 'Web\Admin',
         Route::get('lookup', [PaymentLinkController::class, 'lookup'])->name('lookup');
         Route::get('{id}', [PaymentLinkController::class, 'show'])->name('show');
         Route::post('{id}/cancel', [PaymentLinkController::class, 'cancel'])->name('cancel');
+        Route::post('{id}/delete', [PaymentLinkController::class, 'destroy'])->name('delete');
         Route::post('{id}/whatsapp', [PaymentLinkController::class, 'sendWhatsApp'])->name('whatsapp');
     });
 });

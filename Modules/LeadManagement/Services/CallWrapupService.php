@@ -1680,9 +1680,11 @@ class CallWrapupService
         $this->lastWhatsAppStatus = null;
         $whatsappPlan = null;
         $whatsapp = app(CallWrapupWhatsAppService::class);
+        $editingWrapup = false;
 
-        $completed = DB::transaction(function () use ($call, $user, $input, $whatsapp, &$whatsappPlan) {
+        $completed = DB::transaction(function () use ($call, $user, $input, $whatsapp, &$whatsappPlan, &$editingWrapup) {
             $call = SuperfoneCall::query()->lockForUpdate()->findOrFail($call->id);
+            $editingWrapup = $call->wrapup_completed_at !== null && blank($call->wrapup_skip_reason);
 
             if (! empty($input['not_relevant'])) {
                 $guard = $this->evaluateNotRelevant($call, $user);
@@ -1783,7 +1785,7 @@ class CallWrapupService
 
             $remarks = self::buildRemarksForCallStatus($callStatus, (string) ($input['remarks'] ?? ''));
             if ($remarks !== '') {
-                $this->saveHumanRemarks($call, $remarks);
+                $this->saveHumanRemarks($call, $remarks, $editingWrapup);
                 $call->refresh()->load(['lead', 'booking', 'followup']);
             }
 
@@ -1834,6 +1836,13 @@ class CallWrapupService
                 LeadFollowup::query()->whereKey($call->lead_followup_id)->update(['call_status' => $callStatus]);
             }
 
+            $freshCall = $call->fresh() ?? $call;
+            if ($callStatus === self::CALL_STATUS_CONNECTED) {
+                $this->saveCustomerConference($freshCall, $input);
+            } elseif ($this->isCustomerLeadCall($freshCall)) {
+                $this->clearCustomerConference($freshCall);
+            }
+
             return $call->fresh() ?? $call;
         });
 
@@ -1868,13 +1877,15 @@ class CallWrapupService
             $waStatus = $this->lastWhatsAppStatus ?: $completed->wrapup_whatsapp_status;
             $callStatusLabel = $completed->wrapupCallStatusLabel();
             $summaryParts = array_filter([
-                translate('Call_wrapped'),
+                $editingWrapup ? translate('Wrap_up_updated') : translate('Call_wrapped'),
                 $callStatusLabel && self::isNonConnectedCallStatus($completed->wrapup_call_status) ? $callStatusLabel : null,
                 $linkedTo,
             ]);
             $changeLog->record(
                 (int) $completed->id,
-                \Modules\LeadManagement\Entities\SuperfoneCallChangeLog::ACTION_WRAPPED,
+                $editingWrapup
+                    ? \Modules\LeadManagement\Entities\SuperfoneCallChangeLog::ACTION_WRAPUP_EDITED
+                    : \Modules\LeadManagement\Entities\SuperfoneCallChangeLog::ACTION_WRAPPED,
                 implode(' · ', $summaryParts),
                 [
                     'to' => $linkedTo,
@@ -1887,6 +1898,116 @@ class CallWrapupService
         }
 
         return $completed;
+    }
+
+    public function isCustomerPartyCall(SuperfoneCall $call): bool
+    {
+        return blank($call->provider_id)
+            && $call->called_party_type !== LeadFollowup::CALLED_PARTY_PROVIDER;
+    }
+
+    public function isCustomerLeadCall(SuperfoneCall $call): bool
+    {
+        $call->loadMissing('lead');
+
+        return $this->isCustomerPartyCall($call)
+            && $call->lead
+            && $call->lead->lead_type === Lead::TYPE_CUSTOMER;
+    }
+
+    /**
+     * Save or clear a conference on a Superfone customer call.
+     * Superfone only reports the first party, so staff attach the provider here.
+     *
+     * @param  array<string, mixed>  $input
+     */
+    public function saveCustomerConference(SuperfoneCall $call, array $input): void
+    {
+        if (! $this->isCustomerLeadCall($call)) {
+            return;
+        }
+
+        $format = ManualCallLogWrapupService::normalizeCallFormat($input['call_format'] ?? null);
+        $call->loadMissing(['lead', 'followup']);
+
+        if ($format !== ManualCallLogWrapupService::FORMAT_CONFERENCE) {
+            $this->clearCustomerConference($call);
+
+            return;
+        }
+
+        if (! $call->lead_followup_id && ! $call->booking_followup_id) {
+            throw new \InvalidArgumentException('This call is not linked to a call log yet.');
+        }
+
+        $raw = $input['conference_participants_json'] ?? $input['conference_participants'] ?? [];
+        $decoded = is_string($raw) ? json_decode($raw, true) : $raw;
+        if (! is_array($decoded)) {
+            throw new \InvalidArgumentException('Add the provider who joined this conference call.');
+        }
+
+        $customerInfo = [
+            'id' => $call->lead ? (string) $call->lead->id : null,
+            'name' => $call->lead?->name ?: 'Customer',
+            'phone' => $call->lead?->phone_number ?: $call->customer_phone,
+        ];
+        $hasCustomer = collect($decoded)->contains(
+            fn ($part) => is_array($part) && strtolower((string) ($part['type'] ?? '')) === ManualCallLogWrapupService::PARTICIPANT_CUSTOMER
+        );
+        if (! $hasCustomer) {
+            array_unshift($decoded, [
+                'type' => ManualCallLogWrapupService::PARTICIPANT_CUSTOMER,
+                'id' => $customerInfo['id'],
+                'name' => $customerInfo['name'],
+                'phone' => $customerInfo['phone'],
+            ]);
+        }
+
+        $conference = ManualCallLogWrapupService::resolveConferenceParticipants($decoded, $customerInfo);
+        $hasProvider = collect($conference['participants'])->contains(
+            fn (array $part) => ($part['type'] ?? '') === ManualCallLogWrapupService::PARTICIPANT_PROVIDER && filled($part['id'] ?? null)
+        );
+        if (! $hasProvider) {
+            throw new \InvalidArgumentException('Select the provider who joined this conference call.');
+        }
+
+        $this->writeConferenceToFollowups($call, ManualCallLogWrapupService::FORMAT_CONFERENCE, $conference['participants']);
+
+        $followup = $call->lead_followup_id ? LeadFollowup::query()->find($call->lead_followup_id) : null;
+        if ($followup) {
+            try {
+                app(LeadProgressService::class)->onFollowup($followup);
+            } catch (\Throwable $e) {
+                report($e);
+            }
+        }
+    }
+
+    private function clearCustomerConference(SuperfoneCall $call): void
+    {
+        $this->writeConferenceToFollowups($call, ManualCallLogWrapupService::FORMAT_SINGLE, null);
+    }
+
+    /**
+     * @param  list<array{type: string, id: ?string, name: string, phone: ?string}>|null  $participants
+     */
+    private function writeConferenceToFollowups(SuperfoneCall $call, string $format, ?array $participants): void
+    {
+        if ($call->lead_followup_id && Schema::hasTable('lead_followups') && Schema::hasColumn('lead_followups', 'call_format')) {
+            $attrs = ['call_format' => $format];
+            if (Schema::hasColumn('lead_followups', 'conference_participants')) {
+                $attrs['conference_participants'] = $participants;
+            }
+            LeadFollowup::query()->whereKey($call->lead_followup_id)->update($attrs);
+        }
+
+        if ($call->booking_followup_id && Schema::hasTable('booking_followups') && Schema::hasColumn('booking_followups', 'call_format')) {
+            $attrs = ['call_format' => $format];
+            if (Schema::hasColumn('booking_followups', 'conference_participants')) {
+                $attrs['conference_participants'] = $participants;
+            }
+            BookingFollowup::query()->whereKey($call->booking_followup_id)->update($attrs);
+        }
     }
 
     /**
@@ -2190,7 +2311,7 @@ class CallWrapupService
         ], (string) $user->id);
     }
 
-    private function saveHumanRemarks(SuperfoneCall $call, string $remarks): void
+    private function saveHumanRemarks(SuperfoneCall $call, string $remarks, bool $replace = false): void
     {
         if (! self::remarksAreHuman($remarks)) {
             throw new \InvalidArgumentException(translate('Write_what_happened_on_the_call'));
@@ -2201,7 +2322,9 @@ class CallWrapupService
         if ($call->lead_followup_id) {
             $followup = LeadFollowup::query()->find($call->lead_followup_id);
             if ($followup) {
-                $followup->remarks = $this->mergedRemarks($followup->remarks, $remarks);
+                $followup->remarks = $replace
+                    ? $this->replacedRemarks($followup->remarks, $remarks)
+                    : $this->mergedRemarks($followup->remarks, $remarks);
                 $followup->save();
             }
         }
@@ -2209,12 +2332,30 @@ class CallWrapupService
         if ($call->booking_followup_id) {
             $followup = BookingFollowup::query()->find($call->booking_followup_id);
             if ($followup) {
-                $followup->remarks = $this->mergedRemarks($followup->remarks, $remarks);
+                $followup->remarks = $replace
+                    ? $this->replacedRemarks($followup->remarks, $remarks)
+                    : $this->mergedRemarks($followup->remarks, $remarks);
                 $followup->save();
             }
         }
 
         $call->save();
+    }
+
+    private function replacedRemarks(?string $existing, string $human): string
+    {
+        $kept = [];
+        foreach (preg_split("/\r\n|\n|\r/", trim((string) $existing)) ?: [] as $line) {
+            $trimmed = trim($line);
+            if ($trimmed === '') {
+                continue;
+            }
+            if (preg_match('/^(Superfone\s|Answered\b|Unanswered\b|Missed\b|Ended\s|Agent:\s|Provider:\s)/i', $trimmed)) {
+                $kept[] = $trimmed;
+            }
+        }
+
+        return $kept === [] ? $human : implode("\n", $kept)."\n\n".$human;
     }
 
     private function mergedRemarks(?string $existing, string $human): string

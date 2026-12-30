@@ -4,6 +4,7 @@ namespace Modules\PaymentModule\Services;
 
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Validation\ValidationException;
 use Modules\PaymentModule\Entities\PaymentLink;
 use Modules\PaymentModule\Entities\PaymentRequest;
 use Razorpay\Api\Api;
@@ -21,7 +22,7 @@ final class PaymentLinkRazorpayService
         }
 
         if (filled($link->razorpay_short_url) && filled($link->razorpay_payment_link_id)) {
-            return $link;
+            return $this->syncFromHostedLink($link);
         }
 
         $api = $this->completionService->configureApiFromGatewaySettings();
@@ -46,6 +47,71 @@ final class PaymentLinkRazorpayService
 
         $this->storeHostedLink($link, $hosted);
 
+        return $this->syncFromHostedLink($link->fresh() ?? $link, $hosted);
+    }
+
+    /**
+     * @param  array<string, mixed>|null  $hosted
+     */
+    public function syncFromHostedLink(PaymentLink $link, ?array $hosted = null): PaymentLink
+    {
+        if (! $this->hasHostedColumns() || ! filled($link->razorpay_payment_link_id)) {
+            return $link;
+        }
+
+        $api = $this->completionService->configureApiFromGatewaySettings();
+        if (! $api) {
+            return $link;
+        }
+
+        try {
+            $hosted ??= $api->paymentLink->fetch((string) $link->razorpay_payment_link_id)->toArray();
+        } catch (\Throwable $e) {
+            Log::warning('Unable to fetch Razorpay payment link', [
+                'payment_link_id' => $link->id,
+                'message' => $e->getMessage(),
+            ]);
+
+            return $link;
+        }
+
+        $this->storeHostedLink($link, $hosted);
+        $status = strtolower((string) ($hosted['status'] ?? ''));
+        if ($status !== 'paid') {
+            return $link->fresh() ?? $link;
+        }
+
+        $paymentId = $this->hostedPaymentId($hosted);
+        $paymentRequest = PaymentRequest::query()->find($link->payment_request_id);
+        if ($paymentId === '' || ! $paymentRequest) {
+            return $link->fresh() ?? $link;
+        }
+
+        try {
+            $payment = $api->payment->fetch($paymentId);
+            $paymentData = $payment ? $payment->toArray() : [];
+            $paymentStatus = strtolower((string) ($paymentData['status'] ?? ''));
+            $captured = ! empty($paymentData['captured']) || in_array($paymentStatus, ['captured', 'refunded'], true);
+            if ($payment && $captured && in_array($paymentStatus, ['captured', 'authorized', 'refunded'], true)) {
+                if ($paymentStatus === 'refunded') {
+                    $paymentData['status'] = 'captured';
+                }
+                $this->completionService->completeIfValid(
+                    $paymentRequest,
+                    $paymentId,
+                    $paymentData,
+                    $api,
+                    $paymentStatus === 'authorized'
+                );
+                $this->applyHostedRefund($link->fresh() ?? $link, $paymentData, $paymentStatus === 'refunded' ? $payment->toArray() : $paymentData);
+            }
+        } catch (\Throwable $e) {
+            Log::warning('Unable to sync paid Razorpay payment link', [
+                'payment_link_id' => $link->id,
+                'message' => $e->getMessage(),
+            ]);
+        }
+
         return $link->fresh() ?? $link;
     }
 
@@ -57,16 +123,40 @@ final class PaymentLinkRazorpayService
 
         $api = $this->completionService->configureApiFromGatewaySettings();
         if (! $api) {
-            return;
+            throw ValidationException::withMessages([
+                'status' => translate('Razorpay_is_not_configured'),
+            ]);
         }
 
         try {
+            $hosted = $api->paymentLink->fetch((string) $link->razorpay_payment_link_id)->toArray();
+            $status = strtolower((string) ($hosted['status'] ?? ''));
+            if (in_array($status, ['cancelled', 'canceled', 'expired'], true)) {
+                return;
+            }
+            if ($status === 'paid') {
+                throw ValidationException::withMessages([
+                    'status' => translate('Paid_payment_links_cannot_be_deleted'),
+                ]);
+            }
+
             $api->paymentLink->fetch((string) $link->razorpay_payment_link_id)->cancel();
+        } catch (ValidationException $e) {
+            throw $e;
         } catch (\Throwable $e) {
+            $message = strtolower((string) $e->getMessage());
+            if (str_contains($message, 'cancelled') || str_contains($message, 'canceled') || str_contains($message, 'expired')) {
+                return;
+            }
+
             Log::warning('Unable to cancel Razorpay payment link', [
                 'payment_link_id' => $link->id,
                 'razorpay_payment_link_id' => $link->razorpay_payment_link_id,
                 'message' => $e->getMessage(),
+            ]);
+
+            throw ValidationException::withMessages([
+                'status' => translate('Payment_link_delete_failed'),
             ]);
         }
     }
@@ -342,6 +432,54 @@ final class PaymentLinkRazorpayService
         $phone = trim($phone);
 
         return $phone !== '' ? $phone : null;
+    }
+
+    /**
+     * @param  array<string, mixed>  $settledPayment
+     * @param  array<string, mixed>  $originalPayment
+     */
+    private function applyHostedRefund(PaymentLink $link, array $settledPayment, array $originalPayment): void
+    {
+        $refundedPaise = (int) ($originalPayment['amount_refunded'] ?? $settledPayment['amount_refunded'] ?? 0);
+        if ($refundedPaise < 1 || ! Schema::hasColumn('payment_links', 'refunded_amount')) {
+            return;
+        }
+
+        $refunded = round($refundedPaise / 100, 2);
+        $link->refresh();
+        if (! in_array($link->status, [PaymentLink::STATUS_PAID, PaymentLink::STATUS_REFUNDED], true)) {
+            return;
+        }
+
+        $link->refunded_amount = $refunded;
+        if ($refunded + 0.009 >= round((float) $link->amount, 2)) {
+            $link->status = PaymentLink::STATUS_REFUNDED;
+        }
+        $link->save();
+    }
+
+    /**
+     * @param  array<string, mixed>  $hosted
+     */
+    private function hostedPaymentId(array $hosted): string
+    {
+        $payments = $hosted['payments'] ?? [];
+        if (! is_array($payments)) {
+            return '';
+        }
+
+        foreach ($payments as $payment) {
+            if (! is_array($payment)) {
+                continue;
+            }
+            $paymentId = trim((string) ($payment['payment_id'] ?? $payment['id'] ?? ''));
+            $status = strtolower((string) ($payment['status'] ?? ''));
+            if ($paymentId !== '' && in_array($status, ['captured', 'authorized', ''], true)) {
+                return $paymentId;
+            }
+        }
+
+        return '';
     }
 
     private function hasHostedColumns(): bool

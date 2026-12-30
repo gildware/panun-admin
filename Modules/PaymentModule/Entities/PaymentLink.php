@@ -114,7 +114,13 @@ class PaymentLink extends Model
     {
         return $this->isPaid()
             && filled($this->razorpay_payment_id)
-            && $this->refundableAmount() >= 0.01;
+            && $this->refundableAmount() >= 0.01
+            && ($this->refund_status ?? '') !== 'pending';
+    }
+
+    public function canDelete(): bool
+    {
+        return in_array($this->status, [self::STATUS_PENDING, self::STATUS_EXPIRED], true);
     }
 
     public function shareUrl(): string

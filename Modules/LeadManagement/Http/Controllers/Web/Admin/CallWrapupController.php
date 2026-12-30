@@ -18,6 +18,7 @@ use Modules\LeadManagement\Entities\ProviderLeadStatus;
 use Modules\LeadManagement\Entities\SuperfoneCall;
 use Modules\LeadManagement\Services\CallLinkGuardService;
 use Modules\LeadManagement\Services\CallWrapupService;
+use Modules\LeadManagement\Services\ManualCallLogWrapupService;
 use Modules\LeadManagement\Services\CallWrapupWhatsAppService;
 use Modules\LeadManagement\Services\LeadOpenStatusService;
 use Modules\LeadManagement\Services\SuperfoneCallService;
@@ -181,26 +182,32 @@ class CallWrapupController extends Controller
             abort(403);
         }
 
-        $this->calls->assignEmployee($call);
-        if ($call->isDirty('employee_user_id')) {
-            $call->save();
+        $editingWrapup = $call->wrapupStatus() === 'wrapped';
+        if ($editingWrapup) {
+            if (! $this->canManageWrapup($user, $call, true)) {
+                abort(403);
+            }
+        } else {
+            $this->calls->assignEmployee($call);
+            if ($call->isDirty('employee_user_id')) {
+                $call->save();
+            }
+
+            if ($this->wrapup->lockSnoozeIsHiddenFor($user, (int) $call->id)) {
+                $this->wrapup->openLockSnoozeFor($user, (int) $call->id);
+            }
+
+            $locked = $this->wrapup->pendingLockFor($user);
+            if ($locked && (int) $locked->id !== (int) $call->id) {
+                $call = $locked;
+            }
+
+            if (! $this->canManageWrapup($user, $call, false)) {
+                abort(403);
+            }
         }
 
-        if ($this->wrapup->lockSnoozeIsHiddenFor($user, (int) $call->id)) {
-            $this->wrapup->openLockSnoozeFor($user, (int) $call->id);
-        }
-
-        $locked = $this->wrapup->pendingLockFor($user);
-        if ($locked && (int) $locked->id !== (int) $call->id) {
-            $call = $locked;
-        }
-
-        $ownsCall = (string) $call->employee_user_id === (string) $user->id
-            || $call->employee_user_id === null
-            || (function_exists('is_super_admin') && is_super_admin());
-        if (! $ownsCall) {
-            abort(403);
-        }
+        $locked = $editingWrapup ? null : ($locked ?? $this->wrapup->pendingLockFor($user));
 
         $call->load([
             'lead.source:id,name',
@@ -283,7 +290,8 @@ class CallWrapupController extends Controller
             'suggestedBookings' => $call->booking_id ? collect() : $suggestedBookings->take(2)->values(),
             'suggestedLeadTotal' => $suggestedLeads->count(),
             'suggestedBookingTotal' => $suggestedBookings->count(),
-            'locked' => $locked !== null && (int) $locked->id === (int) $call->id,
+            'locked' => ! $editingWrapup && $locked !== null && (int) $locked->id === (int) $call->id,
+            'editingWrapup' => $editingWrapup,
             'lockSnoozeRemaining' => $this->wrapup->lockSnoozeRemainingFor($user, (int) $call->id),
             'lockSnoozeCount' => $this->wrapup->lockSnoozeCountFor($user, (int) $call->id),
             'lockSnoozeMinutes' => $this->wrapup->lockSnoozeMinutes(),
@@ -299,10 +307,8 @@ class CallWrapupController extends Controller
             abort(403);
         }
 
-        $ownsCall = (string) $call->employee_user_id === (string) $user->id
-            || $call->employee_user_id === null
-            || (function_exists('is_super_admin') && is_super_admin());
-        if (! $ownsCall) {
+        $editingWrapup = $call->wrapupStatus() === 'wrapped';
+        if (! $this->canManageWrapup($user, $call, $editingWrapup)) {
             abort(403);
         }
 
@@ -326,7 +332,7 @@ class CallWrapupController extends Controller
             return back()->withInput();
         }
 
-        $successMessage = translate('Call_wrap_up_saved');
+        $successMessage = $editingWrapup ? translate('Call_wrap_up_updated') : translate('Call_wrap_up_saved');
         $whatsappWarning = $this->wrapup->lastWhatsAppWarning;
         $whatsappStatus = $this->wrapup->lastWhatsAppStatus;
 
@@ -360,6 +366,50 @@ class CallWrapupController extends Controller
         }
 
         return $linkedUrls !== [] ? redirect()->to($linkedUrls[0]) : back();
+    }
+
+    public function saveConference(Request $request, SuperfoneCall $call): RedirectResponse|JsonResponse
+    {
+        $user = Auth::user();
+        if (! $user instanceof User) {
+            abort(403);
+        }
+
+        $ownsCall = (string) $call->employee_user_id === (string) $user->id
+            || $call->employee_user_id === null
+            || (function_exists('is_super_admin') && is_super_admin())
+            || auth()->user()?->can('lead_update');
+        if (! $ownsCall) {
+            abort(403);
+        }
+
+        try {
+            if (! $this->wrapup->isCustomerLeadCall($call)) {
+                throw new \InvalidArgumentException('Conference can be marked on a call linked to a customer lead.');
+            }
+            $wrappedStatus = strtolower(trim((string) ($call->wrapup_call_status ?? '')));
+            if ($wrappedStatus !== '' && $wrappedStatus !== CallWrapupService::CALL_STATUS_CONNECTED) {
+                throw new \InvalidArgumentException('Conference can be marked on a connected customer call.');
+            }
+            $this->wrapup->saveCustomerConference($call, array_merge($request->all(), [
+                'call_format' => ManualCallLogWrapupService::FORMAT_CONFERENCE,
+            ]));
+        } catch (\InvalidArgumentException $e) {
+            if ($request->expectsJson()) {
+                return response()->json(['ok' => false, 'message' => $e->getMessage()], 422);
+            }
+            toastr()->error($e->getMessage());
+
+            return back()->withInput();
+        }
+
+        $message = 'Conference saved. This call can now be chosen for the provider.';
+        if ($request->expectsJson()) {
+            return response()->json(['ok' => true, 'message' => $message]);
+        }
+        toastr()->success($message);
+
+        return back();
     }
 
     public function revert(Request $request, SuperfoneCall $call): RedirectResponse|JsonResponse
@@ -832,5 +882,18 @@ class CallWrapupController extends Controller
         })->values()->all();
 
         return ['total' => $total, 'items' => $items];
+    }
+
+    private function canManageWrapup(User $user, SuperfoneCall $call, bool $editingWrapup): bool
+    {
+        $ownsCall = (string) $call->employee_user_id === (string) $user->id
+            || $call->employee_user_id === null
+            || (function_exists('is_super_admin') && is_super_admin());
+
+        if ($ownsCall) {
+            return true;
+        }
+
+        return $editingWrapup && $user->can('lead_update');
     }
 }

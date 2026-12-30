@@ -103,12 +103,21 @@
                             $statusClass = match ($displayStatus) {
                                 'captured' => 'paid',
                                 'failed' => 'cancelled',
-                                'refunded', 'partial_refund' => 'refunded',
+                                'refunded', 'partial_refund', 'refund_pending' => 'refunded',
                                 default => 'pending',
                             };
-                            $statusLabel = $displayStatus === 'partial_refund' ? translate('Partially_refunded') : ucfirst((string) ($item['status'] ?: '—'));
+                            $statusLabel = match ($displayStatus) {
+                                'partial_refund' => translate('Partially_refunded'),
+                                'refund_pending' => translate('Refund_pending'),
+                                'refunded' => translate('Refunded'),
+                                'captured' => translate('Received'),
+                                default => ucfirst((string) ($item['status'] ?: '—')),
+                            };
                         @endphp
                         <span class="pl-status pl-status--{{ $statusClass }}">{{ $statusLabel }}</span>
+                        @if(!empty($item['refund_status_label']))
+                            <div class="pl-subline">{{ $item['refund_status_label'] }}@if(!empty($item['refund_id'])) · {{ $item['refund_id'] }}@endif</div>
+                        @endif
                     </td>
                     <td title="{{ $item['payer_name'] }} {{ $item['contact'] }}">
                         <div class="pl-payer">{{ $item['payer_name'] }}</div>
@@ -189,6 +198,8 @@
                     <div class="pl-detail-item pl-detail-item--wide" data-optional="record_label"><span>{{ translate('Linked_record') }}</span><b data-field="record_label">—</b></div>
                     <div class="pl-detail-item" data-optional="amount_refunded"><span>{{ translate('Refunded') }}</span><b data-field="amount_refunded">—</b></div>
                     <div class="pl-detail-item" data-optional="refundable_amount"><span>{{ translate('Refundable') }}</span><b data-field="refundable_amount">—</b></div>
+                    <div class="pl-detail-item" data-optional="refund_status_label"><span>{{ translate('Refund_status') }}</span><b data-field="refund_status_label">—</b></div>
+                    <div class="pl-detail-item pl-detail-item--wide" data-optional="refund_id"><span>{{ translate('Razorpay_refund_id') }}</span><b data-field="refund_id">—</b></div>
                     <div class="pl-detail-item" data-optional="vpa"><span>{{ translate('UPI') }}</span><b data-field="vpa">—</b></div>
                     <div class="pl-detail-item" data-optional="bank"><span>{{ translate('Bank') }}</span><b data-field="bank">—</b></div>
                     <div class="pl-detail-item" data-optional="wallet"><span>{{ translate('Wallet') }}</span><b data-field="wallet">—</b></div>
