@@ -86,6 +86,7 @@ services:
       --collation-server=utf8mb4_unicode_ci
       --innodb-buffer-pool-size=1G
       --max-connections=150
+      --max-execution-time=30000
       --skip-log-bin
     healthcheck:
       test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1"]

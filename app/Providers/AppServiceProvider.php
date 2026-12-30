@@ -3,11 +3,13 @@
 namespace App\Providers;
 
 use App\Routing\StaticAwareUrlGenerator;
+use Illuminate\Database\Events\ConnectionEstablished;
 use Illuminate\Foundation\AliasLoader;
 use Illuminate\Http\Request;
 use Illuminate\Pagination\Paginator;
 use Illuminate\Routing\UrlGenerator as LaravelUrlGenerator;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Redirect;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Support\Facades\Config;
@@ -86,6 +88,22 @@ class AppServiceProvider extends ServiceProvider
         }
 
         URL::defaults(['channel' => 'whatsapp']);
+
+        Event::listen(ConnectionEstablished::class, function (ConnectionEstablished $event) {
+            if ($event->connection->getDriverName() !== 'mysql') {
+                return;
+            }
+
+            $timeoutMs = (int) config('database.mysql_max_execution_time', 30000);
+            if ($timeoutMs <= 0) {
+                return;
+            }
+
+            try {
+                $event->connection->statement('SET SESSION max_execution_time = '.$timeoutMs);
+            } catch (\Throwable) {
+            }
+        });
     }
 
     protected function registerAliases(array $aliases): void

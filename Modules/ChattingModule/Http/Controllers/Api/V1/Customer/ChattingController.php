@@ -45,7 +45,7 @@ class ChattingController extends Controller
             'limit' => 'required|numeric|min:1|max:200',
             'offset' => 'required|numeric|min:1|max:100000',
             'type' => 'nullable|in:provider,serviceman',
-            'search' => 'nullable'
+            'search' => 'nullable|string|max:80'
         ]);
 
         if ($validator->fails()) {
@@ -87,7 +87,7 @@ class ChattingController extends Controller
                 $query->where(['user_id' => $request->user()->id]);
             })
             ->when($request->has('search'), function ($query) use ($request) {
-                $query->searchByUser(['provider', 'serviceman'], explode(' ', $request->input('search')), ['first_name', 'last_name']);
+                $query->searchByUser(['provider', 'serviceman'], $request->input('search'), ['first_name', 'last_name']);
             })
             ->when(!$request->has('search'), function ($query) use ($request) {
                 $query->filterByType($request['type']);
@@ -129,7 +129,7 @@ class ChattingController extends Controller
         $validator = Validator::make($request->all(), [
             'limit' => 'required|numeric|min:1|max:200',
             'offset' => 'required|numeric|min:1|max:100000',
-            'search' => 'required'
+            'search' => 'required|string|max:80'
         ]);
 
         if ($validator->fails()) {
@@ -144,7 +144,7 @@ class ChattingController extends Controller
             ->whereHas('channelUsers', function ($query) use ($request) {
                 $query->where(['user_id' => $request->user()->id]);
             })
-            ->searchByUser(['provider', 'serviceman'], explode(' ', $request->input('search')), ['first_name', 'last_name'])
+            ->searchByUser(['provider', 'serviceman'], $request->input('search'), ['first_name', 'last_name'])
             ->orderBy('updated_at', 'DESC')
             ->paginate($request['limit'], ['*'], 'offset', $request['offset'])->withPath('');
 

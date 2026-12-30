@@ -112,7 +112,7 @@ class ChattingController extends Controller
         $validator = Validator::make($request->all(), [
             'limit' => 'required|numeric|min:1|max:200',
             'offset' => 'required|numeric|min:1|max:100000',
-            'search' => 'required'
+            'search' => 'required|string|max:80'
         ]);
 
         if ($validator->fails()) {
@@ -127,7 +127,7 @@ class ChattingController extends Controller
                 'channelLastConversation',
                 'channelUsers.user',
             ])
-            ->searchByUser(['customer', 'serviceman'], explode(' ', $request->input('search')), ['first_name', 'last_name'])
+            ->searchByUser(['customer', 'serviceman'], $request->input('search'), ['first_name', 'last_name'])
             ->whereHas('channelUsers', function ($query) use ($request) {
                 $query->where(['user_id' => $request->user()->id]);
             })

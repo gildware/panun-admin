@@ -17,6 +17,9 @@ return [
 
     'default' => env('DB_CONNECTION', 'mysql'),
 
+    // Abort runaway SELECTs (milliseconds). 0 disables the cap.
+    'mysql_max_execution_time' => (int) env('MYSQL_MAX_EXECUTION_TIME', 30000),
+
     /*
     |--------------------------------------------------------------------------
     | Database Connections
