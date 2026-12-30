@@ -53,7 +53,7 @@ class LeadWhatsAppAssignmentSyncService
      */
     public function onChatHandlerAssigned(string $phone, ?string $chatHandledBy): void
     {
-        if (self::$syncing || !Lead::assigneeIsHuman($chatHandledBy)) {
+        if (self::$syncing || !Lead::assigneeIsStaff($chatHandledBy)) {
             return;
         }
 
@@ -85,7 +85,7 @@ class LeadWhatsAppAssignmentSyncService
 
     public static function chatHandlerForLead(?string $leadHandledBy): string
     {
-        return Lead::assigneeIsHuman($leadHandledBy) ? (string) $leadHandledBy : Lead::HANDLED_BY_AI;
+        return Lead::assigneeIsStaff($leadHandledBy) ? (string) $leadHandledBy : Lead::HANDLED_BY_AI;
     }
 
     protected function syncChatHandlerFromLead(Lead $lead): void

@@ -303,6 +303,11 @@ class WhatsAppMessagePersistenceService
         if ($actorId === '' || ! \Modules\LeadManagement\Entities\Lead::assigneeIsHuman($actorId)) {
             $actorId = null;
         }
+        // Provider/customer logins can trigger booking WhatsApp sends. Record them as
+        // the sender, but only staff may take ownership of the chat or CRM lead.
+        $staffActorId = ($actorId !== null && \Modules\LeadManagement\Entities\Lead::assigneeIsStaff($actorId))
+            ? $actorId
+            : null;
 
         $msg = new WhatsAppMessage();
         $msg->fill([
@@ -322,10 +327,10 @@ class WhatsAppMessagePersistenceService
         );
         $msg->save();
 
-        if ($actorId !== null) {
+        if ($staffActorId !== null) {
             $waUser = WhatsAppUser::firstOrNew(['phone' => $normalizedPhone]);
             $previousHandler = $waUser->exists ? ($waUser->handled_by ?? null) : null;
-            $newHandler = $actorId;
+            $newHandler = $staffActorId;
             $waUser->handled_by = $newHandler;
             $waUser->save();
 

@@ -1062,6 +1062,9 @@ class WhatsAppController extends Controller
 
         $previousHandler = $waUser->exists ? ($waUser->handled_by ?? null) : null;
         $newHandler = (string) $handledBy;
+        if ($newHandler !== '' && strcasecmp($newHandler, Lead::HANDLED_BY_AI) !== 0 && ! Lead::assigneeIsStaff($newHandler)) {
+            return;
+        }
         $handlerChanged = (string) ($previousHandler ?? '') !== $newHandler;
 
         $waUser->handled_by = $newHandler;
@@ -1070,7 +1073,7 @@ class WhatsAppController extends Controller
 
         // Open-chat / reply / template-send all go through here — must log assignment
         // changes or daily report WA-assigned metrics stay empty on Live.
-        if ($handlerChanged && Lead::assigneeIsHuman($newHandler)) {
+        if ($handlerChanged && Lead::assigneeIsStaff($newHandler)) {
             app(StaffActivityLogger::class)->logWhatsAppAssigned(
                 $newHandler,
                 $threadPhone,
@@ -2471,12 +2474,13 @@ class WhatsAppController extends Controller
             $waUser->handled_by = Lead::HANDLED_BY_AI;
         } else {
             $admin = $request->user();
-            $waUser->handled_by = $admin ? (string) $admin->id : Lead::HANDLED_BY_AI;
+            $adminId = $admin ? (string) $admin->id : '';
+            $waUser->handled_by = Lead::assigneeIsStaff($adminId) ? $adminId : Lead::HANDLED_BY_AI;
         }
         $waUser->human_support_requested_at = null;
         $waUser->save();
 
-        if ($data['mode'] === 'take' && Lead::assigneeIsHuman($waUser->handled_by)) {
+        if ($data['mode'] === 'take' && Lead::assigneeIsStaff($waUser->handled_by)) {
             app(StaffActivityLogger::class)->logWhatsAppAssigned(
                 (string) $waUser->handled_by,
                 $threadPhone,

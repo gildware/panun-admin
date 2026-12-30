@@ -1011,6 +1011,7 @@ class CallWrapupRulesTest extends TestCase
             $table->string('last_name')->nullable();
             $table->string('email')->nullable();
             $table->string('phone')->nullable();
+            $table->string('user_type')->nullable();
             $table->timestamps();
             $table->softDeletes();
         });
@@ -1127,10 +1128,17 @@ class CallWrapupRulesTest extends TestCase
             'customer_phone_digits' => '9876543210',
         ]);
 
+        \Illuminate\Support\Facades\DB::table('users')->insert([
+            'id' => 'emp-uuid-finish-1',
+            'first_name' => 'Amina',
+            'last_name' => 'Khan',
+            'user_type' => 'admin-employee',
+        ]);
         $employee = new \Modules\UserManagement\Entities\User();
         $employee->id = 'emp-uuid-finish-1';
         $employee->first_name = 'Amina';
         $employee->last_name = 'Khan';
+        $employee->user_type = 'admin-employee';
 
         $cloudMock = \Mockery::mock(\Modules\WhatsAppModule\Services\WhatsAppCloudService::class)->makePartial();
         $cloudMock->shouldReceive('sendText')

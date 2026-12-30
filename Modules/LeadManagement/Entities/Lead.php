@@ -8,6 +8,8 @@ use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
+use Illuminate\Support\Facades\Schema;
+use Modules\UserManagement\Entities\User;
 class Lead extends Model
 {
     use SoftDeletes;
@@ -82,6 +84,31 @@ class Lead extends Model
         return $handledBy !== ''
             && $handledBy !== '0'
             && $handledBy !== self::HANDLED_BY_AI;
+    }
+
+    /**
+     * True only when handled_by is an active staff account (super-admin or admin-employee).
+     * Provider, customer, and serviceman ids must never own a CRM lead or WhatsApp thread.
+     */
+    public static function assigneeIsStaff(?string $handledBy): bool
+    {
+        if (! self::assigneeIsHuman($handledBy)) {
+            return false;
+        }
+
+        try {
+            if (! Schema::hasTable('users')) {
+                return false;
+            }
+
+            $userType = User::query()
+                ->where('id', trim((string) $handledBy))
+                ->value('user_type');
+        } catch (\Throwable) {
+            return false;
+        }
+
+        return in_array((string) $userType, ADMIN_USER_TYPES, true);
     }
 
     public static function leadTypes(): array

@@ -3188,8 +3188,12 @@ class BookingWhatsAppNotificationService
         }
 
         $id = trim((string) $u->getAuthIdentifier());
+        if ($id === '' || $id === '0') {
+            return null;
+        }
 
-        return $id !== '' && $id !== '0' ? $id : null;
+        // Provider-app and customer-app logins must not be treated as the staff actor.
+        return in_array((string) ($u->user_type ?? ''), ADMIN_USER_TYPES, true) ? $id : null;
     }
 
     /**
@@ -3796,10 +3800,7 @@ class BookingWhatsAppNotificationService
             return false;
         }
 
-        $actor = $actingAdminUserId;
-        if ($actor === null && Auth::check()) {
-            $actor = (int) Auth::id();
-        }
+        $actor = $actingAdminUserId ?? $this->triggerAdminId();
 
         return $this->trySendWaTemplate(
             $config,

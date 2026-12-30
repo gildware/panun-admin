@@ -1360,7 +1360,7 @@ class CallWrapupWhatsAppService
         array $auditMeta = [],
     ): void {
         $newHandler = trim((string) ($user->id ?? ''));
-        if ($threadPhone === '' || ! Lead::assigneeIsHuman($newHandler)) {
+        if ($threadPhone === '' || ! Lead::assigneeIsStaff($newHandler)) {
             return;
         }
 
