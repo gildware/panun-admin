@@ -1079,6 +1079,9 @@
         var waNewPhoneInput = document.getElementById('wrapup-wa-new-phone');
         var waRecipientError = document.getElementById('wrapup-wa-recipient-error');
         var waRecipientPhoneLabel = document.getElementById('wrapup-wa-recipient-phone-label');
+        var waRecipientDefaultLabel = document.getElementById('wrapup-wa-recipient-default-label');
+        var waSendOtherBtn = document.getElementById('wrapup-wa-send-other-btn');
+        var waRecipientOptionsWrap = document.getElementById('wrapup-wa-recipient-options-wrap');
         var waMessagePhoneLabel = document.getElementById('wrapup-wa-message-phone');
         var waPreviewPhoneLabel = document.getElementById('wrapup-wa-preview-phone');
         var waWindowChip = document.getElementById('wrapup-wa-window-chip');
@@ -1114,8 +1117,42 @@
             if (waSendToInput) waSendToInput.value = sendTo;
             if (waBox) waBox.setAttribute('data-wa-phone', display === 'customer' ? '' : display);
             if (waRecipientPhoneLabel) waRecipientPhoneLabel.textContent = display;
+            if (waRecipientDefaultLabel) waRecipientDefaultLabel.textContent = display;
             if (waMessagePhoneLabel) waMessagePhoneLabel.textContent = display;
             if (waPreviewPhoneLabel) waPreviewPhoneLabel.textContent = display;
+        }
+
+        function setRecipientOptionsOpen(open) {
+            if (waRecipientOptionsWrap) waRecipientOptionsWrap.hidden = !open;
+            if (waSendOtherBtn) {
+                waSendOtherBtn.classList.toggle('is-open', !!open);
+                waSendOtherBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+                waSendOtherBtn.textContent = open ? 'Use original' : 'Send to other';
+            }
+        }
+
+        function defaultRecipientRadio() {
+            if (!waBox) return null;
+            var defaultPhone = lastTenDigits(waBox.getAttribute('data-wa-default-phone') || '');
+            var radios = waBox.querySelectorAll('input[name="wrapup_wa_recipient_choice"]');
+            var fallback = null;
+            for (var i = 0; i < radios.length; i++) {
+                var radio = radios[i];
+                var kind = radio.getAttribute('data-wa-recipient-kind') || '';
+                if (kind === 'called' || (defaultPhone && lastTenDigits(radio.value) === defaultPhone)) {
+                    return radio;
+                }
+                if (!fallback && kind !== 'new') fallback = radio;
+            }
+            return fallback;
+        }
+
+        function restoreOriginalRecipient() {
+            var original = defaultRecipientRadio();
+            if (original) original.checked = true;
+            if (waNewPhoneInput) waNewPhoneInput.value = '';
+            setRecipientOptionsOpen(false);
+            syncRecipientChoice();
         }
 
         function applyRecipientSession(sessionOpen) {
@@ -1185,7 +1222,12 @@
             }
             var selected = waBox.querySelector('input[name="wrapup_wa_recipient_choice"]:checked');
             var kind = selected ? (selected.getAttribute('data-wa-recipient-kind') || 'called') : 'called';
+            waBox.querySelectorAll('[data-wa-saved-other]').forEach(function (btn) {
+                var selectedDigits = selected ? lastTenDigits(selected.value) : '';
+                btn.classList.toggle('is-active', lastTenDigits(btn.getAttribute('data-wa-saved-other')) === selectedDigits && kind !== 'new');
+            });
             if (kind === 'new') {
+                setRecipientOptionsOpen(true);
                 if (waNewPhoneWrap) waNewPhoneWrap.hidden = false;
                 var typed = waNewPhoneInput ? String(waNewPhoneInput.value || '').trim() : '';
                 applyRecipientPhone(typed, 'other');
@@ -1200,9 +1242,12 @@
                 }, 280);
                 return;
             }
-            if (waNewPhoneWrap) waNewPhoneWrap.hidden = true;
+            if (waNewPhoneWrap) waNewPhoneWrap.hidden = !(waRecipientOptionsWrap && !waRecipientOptionsWrap.hidden);
             var digits = selected ? String(selected.value || '') : '';
             var sendTo = kind === 'called' ? 'called' : 'other';
+            if (sendTo === 'other') {
+                setRecipientOptionsOpen(true);
+            }
             applyRecipientPhone(digits, sendTo);
             lookupRecipientStatus(digits);
         }
@@ -1783,8 +1828,39 @@
                 radio.addEventListener('change', syncRecipientChoice);
             });
             if (waNewPhoneInput) {
-                waNewPhoneInput.addEventListener('input', syncRecipientChoice);
+                waNewPhoneInput.addEventListener('input', function () {
+                    var addNew = waBox.querySelector('input[name="wrapup_wa_recipient_choice"][data-wa-recipient-kind="new"]');
+                    if (addNew) addNew.checked = true;
+                    syncRecipientChoice();
+                });
             }
+            waBox.querySelectorAll('[data-wa-saved-other]').forEach(function (btn) {
+                btn.addEventListener('click', function () {
+                    var digits = lastTenDigits(btn.getAttribute('data-wa-saved-other') || '');
+                    var radio = null;
+                    waBox.querySelectorAll('input[name="wrapup_wa_recipient_choice"]').forEach(function (item) {
+                        if (lastTenDigits(item.value) === digits) radio = item;
+                    });
+                    if (radio) radio.checked = true;
+                    if (waNewPhoneInput) waNewPhoneInput.value = '';
+                    syncRecipientChoice();
+                });
+            });
+            if (waSendOtherBtn) {
+                waSendOtherBtn.addEventListener('click', function () {
+                    var open = waRecipientOptionsWrap ? waRecipientOptionsWrap.hidden : true;
+                    if (!open) {
+                        restoreOriginalRecipient();
+                        return;
+                    }
+                    setRecipientOptionsOpen(true);
+                    var addNew = waBox.querySelector('input[name="wrapup_wa_recipient_choice"][data-wa-recipient-kind="new"]');
+                    if (addNew) addNew.checked = true;
+                    syncRecipientChoice();
+                    if (waNewPhoneInput) waNewPhoneInput.focus();
+                });
+            }
+            setRecipientOptionsOpen(false);
             syncRecipientChoice();
             if (waDraftBtn && waMessageEl) {
                 waDraftBtn.addEventListener('click', function () {

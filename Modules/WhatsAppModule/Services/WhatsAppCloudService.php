@@ -1645,13 +1645,7 @@ class WhatsAppCloudService
                     }
                 }
                 $text = (string) ($c['text'] ?? '');
-                $displayText = $text;
-                $ht = $example['header_text'] ?? null;
-                if (is_array($ht) && isset($ht[0])) {
-                    $displayText = str_replace('{{1}}', (string) $ht[0], $displayText);
-                } else {
-                    $displayText = self::stripOrEllipsizePlaceholders($displayText);
-                }
+                $displayText = self::applyHeaderTextExamples($text, $example);
                 $out['header'] = [
                     'format' => $format,
                     'display_text' => $displayText,
@@ -1661,12 +1655,7 @@ class WhatsAppCloudService
 
             if ($type === 'BODY') {
                 $out['body'] = (string) ($c['text'] ?? '');
-                $bt = $example['body_text'] ?? null;
-                if (is_array($bt) && $bt !== []) {
-                    $out['body_display'] = self::applyBodyTextExamples($out['body'], $bt);
-                } else {
-                    $out['body_display'] = self::stripOrEllipsizePlaceholders($out['body']);
-                }
+                $out['body_display'] = self::applyBodyComponentExamples($out['body'], $example);
             }
 
             if ($type === 'FOOTER') {
@@ -1698,19 +1687,133 @@ class WhatsAppCloudService
         return $out;
     }
 
+    /**
+     * Meta BODY examples are nested for positional templates (`[["Ada","2500"]]`)
+     * and named for newer templates (`[{param_name, example}]`). Casting either
+     * shape as a flat string list crashes template pickers on HTTP requests.
+     *
+     * @param  array<string, mixed>  $example
+     */
+    private static function applyBodyComponentExamples(string $body, array $example): string
+    {
+        $named = $example['body_text_named_params'] ?? null;
+        if (is_array($named) && $named !== []) {
+            return self::applyNamedParamExamples($body, $named);
+        }
+
+        $bt = $example['body_text'] ?? null;
+        if (is_array($bt) && $bt !== []) {
+            return self::applyBodyTextExamples($body, $bt);
+        }
+
+        return self::stripOrEllipsizePlaceholders($body);
+    }
+
+    /**
+     * @param  array<string, mixed>  $example
+     */
+    private static function applyHeaderTextExamples(string $text, array $example): string
+    {
+        $named = $example['header_text_named_params'] ?? null;
+        if (is_array($named) && $named !== []) {
+            return self::applyNamedParamExamples($text, $named);
+        }
+
+        $ht = $example['header_text'] ?? null;
+        if (is_array($ht) && $ht !== []) {
+            $values = self::flattenExampleValues($ht);
+            if ($values !== []) {
+                return self::stripOrEllipsizePlaceholders(
+                    str_replace('{{1}}', $values[0], $text)
+                );
+            }
+        }
+
+        return self::stripOrEllipsizePlaceholders($text);
+    }
+
+    /**
+     * @param  array<int, mixed>  $examples
+     */
     private static function applyBodyTextExamples(string $body, array $examples): string
     {
         $s = $body;
-        foreach (array_values($examples) as $idx => $replacement) {
-            $s = str_replace('{{' . ($idx + 1) . '}}', (string) $replacement, $s);
+        foreach (self::flattenExampleValues($examples) as $idx => $replacement) {
+            $s = str_replace('{{' . ($idx + 1) . '}}', $replacement, $s);
         }
 
         return self::stripOrEllipsizePlaceholders($s);
     }
 
+    /**
+     * @param  array<int, mixed>  $rows
+     */
+    private static function applyNamedParamExamples(string $text, array $rows): string
+    {
+        $s = $text;
+        foreach ($rows as $row) {
+            if (! is_array($row)) {
+                continue;
+            }
+            $name = trim((string) ($row['param_name'] ?? ''));
+            if ($name === '') {
+                continue;
+            }
+            $s = str_replace('{{' . $name . '}}', self::exampleValueToString($row['example'] ?? ''), $s);
+        }
+
+        return self::stripNamedAndPositionalPlaceholders($s);
+    }
+
+    /**
+     * @param  array<int, mixed>  $examples
+     * @return list<string>
+     */
+    private static function flattenExampleValues(array $examples): array
+    {
+        if (isset($examples[0]) && is_array($examples[0]) && ! isset($examples[0]['param_name'])) {
+            $examples = $examples[0];
+        }
+
+        $out = [];
+        foreach (array_values($examples) as $replacement) {
+            if (is_array($replacement) && isset($replacement['param_name'])) {
+                $out[] = self::exampleValueToString($replacement['example'] ?? '');
+                continue;
+            }
+            $out[] = self::exampleValueToString($replacement);
+        }
+
+        return $out;
+    }
+
+    private static function exampleValueToString(mixed $value): string
+    {
+        if (is_array($value)) {
+            if (array_key_exists('example', $value)) {
+                return self::exampleValueToString($value['example']);
+            }
+            $first = reset($value);
+
+            return $first === false ? '' : self::exampleValueToString($first);
+        }
+        if (is_scalar($value) || $value === null) {
+            return trim((string) $value);
+        }
+
+        return '';
+    }
+
     private static function stripOrEllipsizePlaceholders(string $text): string
     {
         return preg_replace('/\{\{\d+\}\}/u', '…', $text) ?? $text;
+    }
+
+    private static function stripNamedAndPositionalPlaceholders(string $text): string
+    {
+        $text = self::stripOrEllipsizePlaceholders($text);
+
+        return preg_replace('/\{\{[a-z][a-z0-9_]*\}\}/u', '…', $text) ?? $text;
     }
 
     /**

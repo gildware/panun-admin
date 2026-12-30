@@ -766,58 +766,66 @@
                             <div id="wrapup-wa-send-pane" class="call-wrapup__wa-pane" @if($waDefaultMode !== 'send') hidden @endif>
                                 @if($waCanSendOther)
                                     <div class="call-wrapup__wa-recipient-picker" id="wrapup-wa-recipient-picker">
-                                        <div class="call-wrapup__wa-recipient-picker-head">Send WhatsApp to</div>
-                                        <div class="call-wrapup__wa-recipient-options" role="radiogroup" aria-label="WhatsApp recipient number">
-                                            @forelse($waRecipientOptions as $option)
-                                                @php
-                                                    $optDigits = (string) ($option['phone_digits'] ?? '');
-                                                    $optKind = (string) ($option['kind'] ?? 'other');
-                                                    $optLabel = match ($optKind) {
-                                                        'called' => 'Called number',
-                                                        'main' => 'Main number',
-                                                        default => 'Other number',
-                                                    };
-                                                    $isDefault = $waDefaultRecipientDigits !== null && $optDigits === $waDefaultRecipientDigits;
-                                                @endphp
-                                                <label class="call-wrapup__wa-recipient-option">
+                                        <div class="call-wrapup__wa-recipient-picker-bar">
+                                            <div class="call-wrapup__wa-recipient-picker-head">
+                                                <span>Send WhatsApp to</span>
+                                                <strong id="wrapup-wa-recipient-default-label">{{ $waCtx['phone'] ?? 'original number' }}</strong>
+                                            </div>
+                                            <button type="button"
+                                                    id="wrapup-wa-send-other-btn"
+                                                    class="call-wrapup__wa-send-other-btn"
+                                                    aria-expanded="false"
+                                                    aria-controls="wrapup-wa-recipient-options-wrap">
+                                                Send to other
+                                            </button>
+                                        </div>
+                                        <div id="wrapup-wa-recipient-options-wrap" class="call-wrapup__wa-recipient-options-wrap" hidden>
+                                            <div class="call-wrapup__wa-recipient-options call-wrapup__wa-recipient-options--sr" aria-hidden="true">
+                                                @forelse($waRecipientOptions as $option)
+                                                    @php
+                                                        $optDigits = (string) ($option['phone_digits'] ?? '');
+                                                        $optKind = (string) ($option['kind'] ?? 'other');
+                                                        $isDefault = $waDefaultRecipientDigits !== null && $optDigits === $waDefaultRecipientDigits;
+                                                    @endphp
                                                     <input type="radio"
                                                            name="wrapup_wa_recipient_choice"
                                                            value="{{ $optDigits }}"
                                                            data-wa-recipient-kind="{{ $optKind }}"
                                                            @checked($isDefault)>
-                                                    <span>
-                                                        <strong>{{ $optLabel }}</strong>
-                                                        <span>{{ $option['display'] ?? $optDigits }}</span>
-                                                    </span>
-                                                </label>
-                                            @empty
-                                                <label class="call-wrapup__wa-recipient-option">
+                                                @empty
                                                     <input type="radio" name="wrapup_wa_recipient_choice" value="{{ $waDefaultRecipientDigits }}" data-wa-recipient-kind="called" checked>
-                                                    <span>
-                                                        <strong>Called number</strong>
-                                                        <span>{{ $waCtx['phone'] ?? '' }}</span>
-                                                    </span>
-                                                </label>
-                                            @endforelse
-                                            <label class="call-wrapup__wa-recipient-option">
+                                                @endforelse
                                                 <input type="radio" name="wrapup_wa_recipient_choice" value="new" data-wa-recipient-kind="new">
-                                                <span>
-                                                    <strong>Add another number</strong>
-                                                    <span>Save it on this customer and send WhatsApp there</span>
-                                                </span>
-                                            </label>
-                                        </div>
-                                        <div id="wrapup-wa-new-phone-wrap" class="call-wrapup__wa-new-phone" hidden>
-                                            <label for="wrapup-wa-new-phone">Other customer number <span class="call-wrapup__req">*</span></label>
-                                            <input type="text"
-                                                   id="wrapup-wa-new-phone"
-                                                   name="whatsapp_other_phone"
-                                                   class="form-control"
-                                                   maxlength="32"
-                                                   inputmode="tel"
-                                                   autocomplete="off"
-                                                   placeholder="Enter the other number">
-                                            <p class="call-wrapup__hint mb-0">This number will be saved as another phone for this customer, same as provider other numbers.</p>
+                                            </div>
+                                            @php
+                                                $waSavedOtherOptions = collect($waRecipientOptions)->filter(function ($option) use ($waDefaultRecipientDigits) {
+                                                    $digits = (string) ($option['phone_digits'] ?? '');
+                                                    $kind = (string) ($option['kind'] ?? 'other');
+                                                    return $digits !== '' && $digits !== (string) $waDefaultRecipientDigits && in_array($kind, ['other', 'main'], true);
+                                                })->values();
+                                            @endphp
+                                            @if($waSavedOtherOptions->isNotEmpty())
+                                                <div class="call-wrapup__wa-saved-others" role="group" aria-label="Saved other numbers">
+                                                    @foreach($waSavedOtherOptions as $option)
+                                                        <button type="button"
+                                                                class="call-wrapup__wa-saved-other"
+                                                                data-wa-saved-other="{{ $option['phone_digits'] }}">
+                                                            {{ $option['display'] ?? $option['phone_digits'] }}
+                                                        </button>
+                                                    @endforeach
+                                                </div>
+                                            @endif
+                                            <div id="wrapup-wa-new-phone-wrap" class="call-wrapup__wa-new-phone">
+                                                <label for="wrapup-wa-new-phone">Other number <span class="call-wrapup__req">*</span></label>
+                                                <input type="text"
+                                                       id="wrapup-wa-new-phone"
+                                                       name="whatsapp_other_phone"
+                                                       class="form-control"
+                                                       maxlength="32"
+                                                       inputmode="tel"
+                                                       autocomplete="off"
+                                                       placeholder="Enter the other number">
+                                            </div>
                                         </div>
                                         <p id="wrapup-wa-recipient-error" class="call-wrapup__hint text-danger mb-0" hidden></p>
                                     </div>

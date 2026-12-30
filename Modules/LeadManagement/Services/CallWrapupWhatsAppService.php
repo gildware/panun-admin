@@ -831,7 +831,7 @@ class CallWrapupWhatsAppService
             return ['ok' => false, 'error' => 'WhatsApp Cloud API is not configured.', 'templates' => []];
         }
 
-        $cacheKey = 'superfone.wrapup.waba_templates.v3';
+        $cacheKey = 'superfone.wrapup.waba_templates.v4';
         if (! $fresh) {
             $cached = Cache::get($cacheKey);
             if (is_array($cached)) {

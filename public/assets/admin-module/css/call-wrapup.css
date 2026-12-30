@@ -2482,25 +2482,109 @@ body.call-wrapup-lock {
 }
 
 .call-wrapup__wa-recipient-picker {
+    position: relative;
     display: flex;
     flex-direction: column;
     gap: 0.4rem;
-    padding: 0.55rem 0.65rem;
+    padding: 0.45rem 0.6rem;
     border: 1px solid #bbf7d0;
     border-radius: 10px;
     background: #fff;
 }
 
+.call-wrapup__wa-recipient-picker-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+}
+
 .call-wrapup__wa-recipient-picker-head {
+    display: inline-flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.28rem;
+    min-width: 0;
     font-size: 0.78rem;
     font-weight: 700;
     color: #14532d;
+}
+
+.call-wrapup__wa-recipient-picker-head strong {
+    font-variant-numeric: tabular-nums;
+    color: #0f172a;
+}
+
+.call-wrapup__wa-send-other-btn {
+    flex-shrink: 0;
+    border: 1px solid #86c9a3;
+    background: #f0fdf4;
+    color: #14532d;
+    font-size: 0.7rem;
+    font-weight: 700;
+    line-height: 1.2;
+    padding: 0.18rem 0.5rem;
+    border-radius: 999px;
+    cursor: pointer;
+}
+
+.call-wrapup__wa-send-other-btn:hover,
+.call-wrapup__wa-send-other-btn:focus {
+    border-color: #15803d;
+    background: #dcfce7;
+}
+
+.call-wrapup__wa-send-other-btn.is-open {
+    background: #14532d;
+    border-color: #14532d;
+    color: #fff;
+}
+
+.call-wrapup__wa-recipient-options-wrap {
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+}
+
+.call-wrapup__wa-recipient-options-wrap[hidden] {
+    display: none !important;
 }
 
 .call-wrapup__wa-recipient-options {
     display: flex;
     flex-direction: column;
     gap: 0.3rem;
+}
+
+.call-wrapup__wa-recipient-options--sr {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+}
+
+.call-wrapup__wa-saved-others {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.3rem;
+}
+
+.call-wrapup__wa-saved-other {
+    border: 1px solid #cbd5e1;
+    background: #f8fafc;
+    color: #14532d;
+    font-size: 0.72rem;
+    font-weight: 700;
+    padding: 0.16rem 0.48rem;
+    border-radius: 999px;
+    cursor: pointer;
+}
+
+.call-wrapup__wa-saved-other.is-active,
+.call-wrapup__wa-saved-other:hover {
+    border-color: #86c9a3;
+    background: #f0fdf4;
 }
 
 .call-wrapup__wa-recipient-option {
