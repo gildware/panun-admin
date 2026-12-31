@@ -123,4 +123,22 @@ class AdminDashboardCacheTest extends TestCase
         $this->assertStringContainsString("\$payload['progress_deferred'] = true", $source);
         $this->assertStringNotContainsString("buildAdminProgressScope('__all__')", $source);
     }
+
+    public function test_score_dashboard_caches_chart_and_employee_progress(): void
+    {
+        $service = file_get_contents(module_path('AdminModule', 'Services/EmployeeDashboardService.php'));
+        $scripts = file_get_contents(module_path('AdminModule', 'Resources/views/partials/_admin-team-progress-scripts.blade.php'));
+        $deferred = file_get_contents(module_path('AdminModule', 'Resources/views/partials/_admin-team-progress-deferred.blade.php'));
+        $charts = file_get_contents(public_path('assets/admin-module/js/employee-dashboard-charts.js'));
+
+        $this->assertNotFalse($service);
+        $this->assertNotFalse($scripts);
+        $this->assertNotFalse($deferred);
+        $this->assertNotFalse($charts);
+        $this->assertStringContainsString("rank_marks_chart:v1:", $service);
+        $this->assertStringContainsString("work_employee_progress:v1:", $service);
+        $this->assertStringContainsString('data-progress-prefetch', $deferred);
+        $this->assertStringContainsString('PROGRESS_SCOPE_TIMEOUT_MS', $scripts);
+        $this->assertStringContainsString('chartReloadRequests', $charts);
+    }
 }

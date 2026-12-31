@@ -133,10 +133,15 @@ class EmployeeDashboardService
             throw new \InvalidArgumentException('Invalid employee.');
         }
 
-        $teamRankDaily = $this->cachedTeamRankRows($employees, $today, $today, 'daily');
-        $teamRankMonthly = $this->cachedTeamRankRows($employees, $monthStart, $monthEnd, 'monthly');
+        return AdminDashboardCache::rememberMetrics(
+            'work_employee_progress:v1:'.$scopeId.':'.$monthStart->format('Y-m').':'.$today->toDateString(),
+            function () use ($employee, $employees, $today, $monthStart, $monthEnd) {
+                $teamRankDaily = $this->cachedTeamRankRows($employees, $today, $today, 'daily');
+                $teamRankMonthly = $this->cachedTeamRankRows($employees, $monthStart, $monthEnd, 'monthly');
 
-        return $this->buildEmployeeProgressScope($employee, $teamRankDaily, $teamRankMonthly);
+                return $this->buildEmployeeProgressScope($employee, $teamRankDaily, $teamRankMonthly);
+            },
+        );
     }
 
     /**
@@ -674,8 +679,12 @@ class EmployeeDashboardService
         $monthEnd = $monthStart->copy()->endOfMonth();
         $employees = $this->dashboardEmployees();
         $onlyEmployeeId = $this->resolveRankMarksChartEmployeeFilter($user, $scopeEmployeeId, $employees);
+        $filterKey = $onlyEmployeeId ?: 'all';
 
-        return $this->rankMarksChartPayload($employees, $monthStart, $monthEnd, $onlyEmployeeId);
+        return AdminDashboardCache::rememberMetrics(
+            'rank_marks_chart:v1:'.$monthKey.':'.$filterKey,
+            fn () => $this->rankMarksChartPayload($employees, $monthStart, $monthEnd, $onlyEmployeeId),
+        );
     }
 
     /**

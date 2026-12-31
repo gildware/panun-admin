@@ -2,6 +2,7 @@
     'use strict';
 
     var charts = {};
+    var chartReloadRequests = {};
     var palette = ['#3b82f6', '#22c55e', '#f59e0b', '#a855f7', '#ef4444', '#06b6d4', '#ec4899', '#84cc16', '#f97316', '#6366f1'];
 
     function isDarkTheme() {
@@ -153,19 +154,26 @@
             wrap.classList.add('is-loading');
         }
 
-        return fetch(requestUrl, {
-            headers: {
-                Accept: 'application/json',
-                'X-Requested-With': 'XMLHttpRequest',
-            },
-            credentials: 'same-origin',
-        })
-            .then(function (response) {
-                if (!response.ok) {
-                    throw new Error('Failed to load chart');
-                }
-                return response.json();
+        if (! chartReloadRequests[requestUrl]) {
+            chartReloadRequests[requestUrl] = fetch(requestUrl, {
+                headers: {
+                    Accept: 'application/json',
+                    'X-Requested-With': 'XMLHttpRequest',
+                },
+                credentials: 'same-origin',
             })
+                .then(function (response) {
+                    if (!response.ok) {
+                        throw new Error('Failed to load chart');
+                    }
+                    return response.json();
+                })
+                .finally(function () {
+                    delete chartReloadRequests[requestUrl];
+                });
+        }
+
+        return chartReloadRequests[requestUrl]
             .then(function (payload) {
                 writeChartConfig(chartEl, {
                     categories: payload.categories || [],

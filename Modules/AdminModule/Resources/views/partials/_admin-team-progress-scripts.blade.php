@@ -1,5 +1,5 @@
 <script src="{{ asset('assets/admin-module/plugins/apex/apexcharts.min.js') }}"></script>
-<script src="{{ asset('assets/admin-module/js/employee-dashboard-charts.js') }}?v=20260829dash1"></script>
+<script src="{{ asset('assets/admin-module/js/employee-dashboard-charts.js') }}?v=20261231score1"></script>
 <script>
     'use strict';
 
@@ -33,17 +33,80 @@
 
     var activeDashboardScope = null;
     var progressScopeRequests = {};
+    var PROGRESS_SCOPE_TIMEOUT_MS = 25000;
 
     function progressScopePanel(scopeValue) {
         var targetId = (scopeValue === '__all__' || scopeValue === '') ? '__all__' : scopeValue;
         return document.querySelector('.js-progress-scope-panel[data-scope-id="' + targetId + '"]');
     }
 
-    function setProgressScopeLoading(isLoading) {
+    function setProgressScopeLoading(isLoading, message) {
         var loading = document.querySelector('.js-progress-scope-loading');
-        if (loading) {
-            loading.classList.toggle('d-none', ! isLoading);
+        if (! loading) {
+            return;
         }
+
+        loading.classList.toggle('d-none', ! isLoading && ! message);
+        var text = loading.querySelector('.js-progress-scope-loading-text');
+        var spinner = loading.querySelector('.spinner-border');
+        if (text) {
+            if (message) {
+                text.textContent = message;
+            } else if (isLoading) {
+                text.textContent = text.getAttribute('data-default-text') || text.textContent;
+            }
+        }
+        if (spinner) {
+            spinner.classList.toggle('d-none', !! message);
+        }
+    }
+
+    function progressScopeErrorText() {
+        var wrapper = document.querySelector('.js-progress-scope-wrapper');
+        return wrapper ? (wrapper.getAttribute('data-error-text') || 'Could not load team progress. Refresh the page and try again.') : 'Could not load team progress. Refresh the page and try again.';
+    }
+
+    function withProgressTimeout(promise) {
+        return new Promise(function (resolve, reject) {
+            var timeoutId = window.setTimeout(function () {
+                reject(new Error('Progress load timed out'));
+            }, PROGRESS_SCOPE_TIMEOUT_MS);
+
+            promise.then(function (value) {
+                window.clearTimeout(timeoutId);
+                resolve(value);
+            }, function (error) {
+                window.clearTimeout(timeoutId);
+                reject(error);
+            });
+        });
+    }
+
+    function fetchProgressScope(url, targetId) {
+        var prefetch = window.__panunProgressScopePrefetch;
+        if (prefetch && prefetch.id === targetId && prefetch.promise) {
+            var pending = prefetch.promise;
+            window.__panunProgressScopePrefetch = null;
+            return withProgressTimeout(pending);
+        }
+
+        var controller = typeof AbortController === 'function' ? new AbortController() : null;
+        var timeoutId = window.setTimeout(function () {
+            if (controller) {
+                controller.abort();
+            }
+        }, PROGRESS_SCOPE_TIMEOUT_MS);
+
+        return fetch(url + '?employee_id=' + encodeURIComponent(targetId), {
+            headers: {
+                Accept: 'text/html',
+                'X-Requested-With': 'XMLHttpRequest',
+            },
+            credentials: 'same-origin',
+            signal: controller ? controller.signal : undefined,
+        }).finally(function () {
+            window.clearTimeout(timeoutId);
+        });
     }
 
     function ensureProgressScope(scopeValue) {
@@ -64,13 +127,7 @@
         }
 
         setProgressScopeLoading(true);
-        progressScopeRequests[targetId] = fetch(url + '?employee_id=' + encodeURIComponent(targetId), {
-            headers: {
-                Accept: 'text/html',
-                'X-Requested-With': 'XMLHttpRequest',
-            },
-            credentials: 'same-origin',
-        })
+        progressScopeRequests[targetId] = fetchProgressScope(url, targetId)
             .then(function (response) {
                 if (! response.ok) {
                     throw new Error('Failed to load progress');
@@ -91,11 +148,14 @@
             })
             .catch(function (error) {
                 console.warn('Progress scope load failed:', error);
+                setProgressScopeLoading(true, progressScopeErrorText());
                 return null;
             })
             .finally(function () {
                 delete progressScopeRequests[targetId];
-                setProgressScopeLoading(Object.keys(progressScopeRequests).length > 0);
+                if (progressScopePanel(targetId) || Object.keys(progressScopeRequests).length > 0) {
+                    setProgressScopeLoading(Object.keys(progressScopeRequests).length > 0);
+                }
             });
 
         return progressScopeRequests[targetId];
@@ -135,8 +195,12 @@
             }
         }
 
-        ensureProgressScope(scopeValue).then(function () {
+        ensureProgressScope(scopeValue).then(function (panel) {
             if (activeDashboardScope !== scopeValue) {
+                return;
+            }
+
+            if (! panel) {
                 return;
             }
 
@@ -163,6 +227,19 @@
     });
 
     (function restoreDashboardScope() {
+        var wrapper = document.querySelector('.js-progress-scope-wrapper');
+        if (wrapper && wrapper.getAttribute('data-progress-bound') === '1') {
+            return;
+        }
+        if (wrapper) {
+            wrapper.setAttribute('data-progress-bound', '1');
+        }
+
+        var loadingText = document.querySelector('.js-progress-scope-loading-text');
+        if (loadingText && ! loadingText.getAttribute('data-default-text')) {
+            loadingText.setAttribute('data-default-text', loadingText.textContent);
+        }
+
         var select = document.getElementById('dashboard-employee-select');
         var storedScope = null;
         try {
@@ -181,7 +258,10 @@
             return;
         }
 
-        ensureProgressScope('__all__').then(function () {
+        ensureProgressScope('__all__').then(function (panel) {
+            if (! panel) {
+                return;
+            }
             showProgressScope('__all__');
             reloadProgressChart('__all__', null);
         });

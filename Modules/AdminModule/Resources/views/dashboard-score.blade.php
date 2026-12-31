@@ -70,7 +70,7 @@
 @push('script')
     @if($isEmployeeScore ?? false)
         <script src="{{ asset('assets/admin-module/plugins/apex/apexcharts.min.js') }}"></script>
-        <script src="{{ asset('assets/admin-module/js/employee-dashboard-charts.js') }}?v=20260829dash1"></script>
+        <script src="{{ asset('assets/admin-module/js/employee-dashboard-charts.js') }}?v=20261231score1"></script>
         <script>
             'use strict';
 
