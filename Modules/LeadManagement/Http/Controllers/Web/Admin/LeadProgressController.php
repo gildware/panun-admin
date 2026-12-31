@@ -537,11 +537,22 @@ class LeadProgressController extends Controller
         return $this->ok('Provider attempt removed.');
     }
 
+    public function confirmationLink(Lead $lead): JsonResponse
+    {
+        $this->tracked($lead, false);
+        abort_unless(class_exists(\Modules\PaymentModule\Services\PaymentLinkSettlementService::class), 404);
+
+        return response()->json([
+            'success' => true,
+            ...app(\Modules\PaymentModule\Services\PaymentLinkSettlementService::class)->leadConfirmationStatus($lead),
+        ]);
+    }
+
     public function advance(Request $request, Lead $lead): JsonResponse
     {
         $p = $this->tracked($lead);
         $data = $request->validate([
-            'advance_status' => ['required', Rule::in(['not_asked', 'requested', 'paid', 'refused', 'waiver_requested', 'waived'])],
+            'advance_status' => ['required', Rule::in(['not_asked', 'pay_now', 'pay_on_site', 'qr_sent', 'requested', 'paid', 'refused', 'waiver_requested', 'waived'])],
             'advance_note' => ['nullable', 'string', 'max:500'],
         ]);
         $status = $data['advance_status'];
@@ -573,7 +584,16 @@ class LeadProgressController extends Controller
             return $this->ok('Waiver request sent to a manager.');
         }
 
-        return $this->ok('Booking confirmation amount saved.');
+        return $this->ok(match ($status) {
+            'pay_now' => 'Customer will pay before the booking.',
+            'pay_on_site' => 'Customer will pay on the site visit.',
+            'qr_sent' => 'QR sent. Mark payment received when the customer pays.',
+            'requested' => 'Payment link is ready. Copy it and share it with the customer.',
+            'paid' => 'Payment received. Create the booking.',
+            'refused' => 'Customer does not want to pay. Cancel the lead.',
+            'not_asked' => 'Ask the customer for the booking confirmation amount.',
+            default => 'Booking confirmation amount saved.',
+        });
     }
 
     public function decideWaiver(Request $request, Lead $lead): RedirectResponse|JsonResponse

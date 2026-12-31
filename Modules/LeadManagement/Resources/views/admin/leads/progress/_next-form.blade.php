@@ -60,6 +60,6 @@
     </div>
     <div class="lp-actions">
         <span class="lp-sub me-auto">A call wrap-up already saves this. Change it here only if needed.</span>
-        <button class="ld-btn ld-btn-primary">Save next step</button>
+        <button class="ld-btn ld-btn-primary"><span class="material-icons" aria-hidden="true">event</span>Save next step</button>
     </div>
 </form>

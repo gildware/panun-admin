@@ -278,7 +278,7 @@ class LeadProgressService
 
     public function confirmationSettled(?LeadProgress $progress): bool
     {
-        return in_array((string) ($progress?->advance_status ?: 'not_asked'), ['paid', 'waived'], true);
+        return in_array((string) ($progress?->advance_status ?: 'not_asked'), C::confirmationSettledStatuses(), true);
     }
 
     public function autoAdvance(Lead $lead, LeadProgress $p): void
@@ -1292,7 +1292,7 @@ class LeadProgressService
             $risks[] = 'Same-day urgency';
         }
         if ($p->advance_status === 'refused') {
-            $risks[] = 'Booking confirmation amount refused';
+            $risks[] = 'Customer does not want to pay the confirmation amount';
         }
         if ($p->advance_status === 'waiver_requested') {
             $risks[] = 'Waiver awaiting manager';

@@ -9,17 +9,27 @@
     $money = fn ($v) => $v ? '₹'.number_format((float) $v) : '—';
     $discussionAttempt = $lp['attempts']->first(fn ($a) => $p->discussion_provider_name && ($p->discussion_provider_id ? $a->provider_id === $p->discussion_provider_id : $a->provider_name === $p->discussion_provider_name));
     $hasAvailable = $lp['attempts']->contains(fn ($a) => $a->response === 'available');
+    $confirmLink = null;
+    if (class_exists(\Modules\PaymentModule\Services\PaymentLinkSettlementService::class)) {
+        $confirmLink = app(\Modules\PaymentModule\Services\PaymentLinkSettlementService::class)->syncLeadConfirmation($lead);
+        $p = $p->fresh() ?? $p;
+        $lp['progress'] = $p;
+    }
     $advanceStatus = $p->advance_status ?: 'not_asked';
-    $advanceDone = in_array($advanceStatus, ['paid', 'waived'], true);
+    $advanceDone = in_array($advanceStatus, $C::confirmationSettledStatuses(), true);
+    $advanceWaitingPay = in_array($advanceStatus, ['qr_sent', 'requested'], true);
+    $confirmLinkPending = $confirmLink && $confirmLink->status === \Modules\PaymentModule\Entities\PaymentLink::STATUS_PENDING;
+    $showConfirmLinkBox = in_array($advanceStatus, ['pay_now', 'requested'], true);
     $advanceTrail = [
         ['key' => 'ask', 'label' => 'Ask customer'],
-        ['key' => 'link', 'label' => 'Link sent'],
-        ['key' => 'paid', 'label' => $advanceStatus === 'waived' ? 'Waived' : ($advanceStatus === 'waiver_requested' ? 'Waiver requested' : ($advanceStatus === 'refused' ? 'Refused' : 'Payment received'))],
+        ['key' => 'collect', 'label' => $advanceStatus === 'pay_on_site' ? 'Pay on site' : 'Collect payment'],
+        ['key' => 'paid', 'label' => $advanceStatus === 'waived' ? 'Waived' : ($advanceStatus === 'waiver_requested' ? 'Waiver requested' : ($advanceStatus === 'refused' ? 'Does not want to pay' : ($advanceStatus === 'pay_on_site' ? 'Pay on site' : 'Payment received')))],
         ['key' => 'book', 'label' => 'Create booking'],
     ];
     $advanceAt = match ($advanceStatus) {
-        'requested', 'waiver_requested', 'refused' => 2,
-        'paid', 'waived' => 3,
+        'pay_now' => 1,
+        'qr_sent', 'requested', 'waiver_requested', 'refused' => 2,
+        'paid', 'waived', 'pay_on_site' => 3,
         default => 0,
     };
     $customer = is_array($customerTypeEditData ?? null) ? $customerTypeEditData : [];
@@ -45,26 +55,16 @@
         : (function_exists('booking_confirmation_amount_per_service')
             ? round((float) booking_confirmation_amount_per_service(), 2)
             : 100.0);
-    $pendingConfirmLink = null;
-    $shareConfirmUrl = session('payment_link_share_url');
-    if (auth()->user()?->can('payment_link_manage') && class_exists(\Modules\PaymentModule\Entities\PaymentLink::class)) {
-        $pendingConfirmLink = \Modules\PaymentModule\Entities\PaymentLink::query()
-            ->where('purpose', \Modules\PaymentModule\Entities\PaymentLink::PURPOSE_LEAD)
-            ->where('context_type', 'lead')
-            ->where('context_id', (string) $lead->id)
-            ->where('status', \Modules\PaymentModule\Entities\PaymentLink::STATUS_PENDING)
-            ->latest('id')
-            ->first();
-        if ($pendingConfirmLink) {
-            $pendingConfirmLink = app(\Modules\PaymentModule\Services\PaymentLinkRazorpayService::class)
-                ->ensureHostedLink($pendingConfirmLink);
-        }
-        if ($pendingConfirmLink && ! $shareConfirmUrl) {
-            $shareConfirmUrl = $pendingConfirmLink->shareUrl();
-        }
-    }
-    $openConfirmPayModal = (bool) $shareConfirmUrl && session()->has('payment_link_share_url')
-        || ((int) old('return_lead_id') === (int) $lead->id && ($errors->any() || old('purpose') === 'lead_confirmation'));
+    $pendingConfirmLink = $confirmLinkPending ? $confirmLink : null;
+    $shareConfirmUrl = $pendingConfirmLink ? $pendingConfirmLink->shareUrl() : null;
+    $confirmLinkStatus = $confirmLink?->status;
+    $confirmLinkAmount = $confirmLink ? '₹'.number_format((float) $confirmLink->amount, 2) : $confirmAmount;
+    $confirmCustomerPhone = trim((string) ($lead->phone_number ?? ''));
+    $confirmOtherPhones = collect(($linkedPhoneInfo ?? [])['other_phones'] ?? [])
+        ->map(fn ($row) => trim((string) ($row['display'] ?? $row['phone_digits'] ?? '')))
+        ->filter(fn ($phone) => $phone !== '' && $phone !== $confirmCustomerPhone)
+        ->unique()
+        ->values();
     $stepHelp = [
         $C::NEW => 'Call or WhatsApp the customer. Recorded calls and the official WhatsApp count as proof.',
         $C::QUALIFY => 'Save the full job before finding a provider: urgency, zone, area, category, subcategory, when they need it, and job details.',
@@ -78,12 +78,15 @@
                     ? 'The customer did not agree. Keep negotiating, or cancel the lead.'
                     : 'Enter the quote, then ask whether the customer agreed.')),
         $C::CONFIRM => match ($p->advance_status) {
-            'requested' => 'The '.$confirmAmount.' booking confirmation link is sent. Mark payment received when the customer pays.',
-            'paid' => 'Booking confirmation amount received. Create the booking.',
-            'waived' => 'Booking confirmation amount waived. Create the booking.',
+            'pay_now' => 'Customer will pay '.$confirmAmount.' before booking. Generate a payment link, or share the QR.',
+            'qr_sent' => 'QR is with the customer. Mark payment received when '.$confirmAmount.' arrives.',
+            'requested' => 'Share the payment link. Status updates when the customer pays.',
+            'paid' => $confirmAmount.' received. Create the booking.',
+            'pay_on_site' => 'Customer will pay '.$confirmAmount.' on the site visit. Create the booking.',
+            'waived' => 'Confirmation amount waived. Create the booking.',
             'waiver_requested' => 'Waiver is waiting for a manager.',
-            'refused' => 'Customer refused the booking confirmation amount. Send the link again, or request a waiver.',
-            default => 'Send the '.$confirmAmount.' booking confirmation amount link, then mark Link sent.',
+            'refused' => 'Customer does not want to pay. Cancel the lead, or ask again.',
+            default => 'Ask how the customer wants to pay the '.$confirmAmount.' confirmation amount.',
         },
     ];
 @endphp
@@ -96,9 +99,9 @@
         </div>
         @if($canEdit)
             <div class="lp-nav" id="lp-nav">
-                <button type="button" class="ld-btn ld-btn-outline" data-lp-nav="back">Back</button>
-                <button type="button" class="ld-btn ld-btn-outline d-none" data-lp-nav="current">Lead step</button>
-                <button type="button" class="ld-btn ld-btn-outline" data-lp-nav="next">Next</button>
+                <button type="button" class="ld-btn ld-btn-ghost" data-lp-nav="back"><span class="material-icons" aria-hidden="true">chevron_left</span>Back</button>
+                <button type="button" class="ld-btn ld-btn-ghost d-none" data-lp-nav="current"><span class="material-icons" aria-hidden="true">flag</span>Lead step</button>
+                <button type="button" class="ld-btn ld-btn-ghost" data-lp-nav="next">Next<span class="material-icons" aria-hidden="true">chevron_right</span></button>
             </div>
         @endif
     </div>
@@ -155,8 +158,8 @@
             <div class="alert alert-warning py-2 px-3 mt-2 mb-0 d-flex flex-wrap align-items-center gap-2 small">
                 <span class="me-auto">Waiver requested by {{ $lp['names'][(string) $p->waiver_requested_by] ?? 'staff' }}: {{ $p->advance_note }}</span>
                 @if($lp['manager'])
-                    <button type="button" class="ld-btn ld-btn-primary" data-lp-post="{{ route('admin.lead.progress.waiver', $lead->id) }}" data-decision="approve">Approve</button>
-                    <button type="button" class="ld-btn ld-btn-outline" data-lp-post="{{ route('admin.lead.progress.waiver', $lead->id) }}" data-decision="reject">Reject</button>
+                    <button type="button" class="ld-btn ld-btn-success" data-lp-post="{{ route('admin.lead.progress.waiver', $lead->id) }}" data-decision="approve"><span class="material-icons" aria-hidden="true">check</span>Approve</button>
+                    <button type="button" class="ld-btn ld-btn-danger-outline" data-lp-post="{{ route('admin.lead.progress.waiver', $lead->id) }}" data-decision="reject"><span class="material-icons" aria-hidden="true">close</span>Reject</button>
                 @endif
             </div>
         @endif
@@ -175,7 +178,7 @@
                             <span class="lp-step-badge">Step 1</span>
                         </div>
                         <div class="lp-actions">
-                            <a href="{{ request()->fullUrlWithQuery(['activity' => 'proof']) }}#lead-activity" class="ld-btn ld-btn-primary">Add other contact</a>
+                            <a href="{{ request()->fullUrlWithQuery(['activity' => 'proof']) }}#lead-activity" class="ld-btn ld-btn-primary"><span class="material-icons" aria-hidden="true">add_comment</span>Add other contact</a>
                         </div>
                     </div>
                 </div>
@@ -199,12 +202,16 @@
                                 </div>
                             @endforeach
                         </div>
-                        <div class="lp-actions">
+                        <div class="lp-actions lp-actions--bar">
                             @if(! $qualified)
-                                <button type="button" class="ld-btn ld-btn-primary" data-bs-toggle="modal" data-bs-target="#leadCustomerModal">Fill missing details</button>
+                                <div class="lp-actions__main">
+                                    <button type="button" class="ld-btn ld-btn-primary" data-bs-toggle="modal" data-bs-target="#leadCustomerModal"><span class="material-icons" aria-hidden="true">edit_note</span>Fill missing details</button>
+                                </div>
                             @else
-                                <div class="lp-ready mb-0">The job is ready. Find a provider next.</div>
-                                <button type="button" class="ld-btn ld-btn-primary" data-lp-step="{{ $C::FIND_PROVIDER }}">Find provider</button>
+                                <div class="lp-ready mb-0"><span class="material-icons" aria-hidden="true">check_circle</span>The job is ready. Find a provider next.</div>
+                                <div class="lp-actions__main">
+                                    <button type="button" class="ld-btn ld-btn-success" data-lp-step="{{ $C::FIND_PROVIDER }}"><span class="material-icons" aria-hidden="true">person_search</span>Find provider</button>
+                                </div>
                             @endif
                         </div>
                     </div>
@@ -221,7 +228,7 @@
                                 </div>
                             </div>
                             <div class="lp-actions">
-                                <button type="button" class="ld-btn ld-btn-primary" data-bs-toggle="modal" data-bs-target="#leadCustomerModal">Fill missing details</button>
+                                <button type="button" class="ld-btn ld-btn-primary" data-bs-toggle="modal" data-bs-target="#leadCustomerModal"><span class="material-icons" aria-hidden="true">edit_note</span>Fill missing details</button>
                             </div>
                         </div>
                     @else
@@ -258,23 +265,26 @@
                         <div class="lp-q">
                             <div class="lp-q__label d-none">Did the customer and provider talk about the job?</div>
                             <div class="lp-choice-grid lp-choice-grid--3">
-                                <label class="lp-choice">
+                                <label class="lp-choice lp-choice--pay">
                                     <input type="radio" name="discussion_choice" value="yes" data-lp-discussion-choice @checked($discussionChoice === 'yes')>
                                     <span>
+                                        <span class="lp-choice__icon material-icons" aria-hidden="true">forum</span>
                                         <strong>Yes, they talked</strong>
                                         <small>Save how they spoke and which provider</small>
                                     </span>
                                 </label>
-                                <label class="lp-choice">
+                                <label class="lp-choice lp-choice--site">
                                     <input type="radio" name="discussion_choice" value="not_yet" data-lp-discussion-choice @checked($discussionChoice === '')>
                                     <span>
+                                        <span class="lp-choice__icon material-icons" aria-hidden="true">schedule</span>
                                         <strong>Not yet</strong>
                                         <small>Stay here and arrange the talk</small>
                                     </span>
                                 </label>
-                                <label class="lp-choice">
+                                <label class="lp-choice lp-choice--info">
                                     <input type="radio" name="discussion_choice" value="book_direct" data-lp-discussion-choice @checked($discussionChoice === 'book_direct')>
                                     <span>
+                                        <span class="lp-choice__icon material-icons" aria-hidden="true">event_available</span>
                                         <strong>Book without talking</strong>
                                         <small>Skip the provider talk</small>
                                     </span>
@@ -299,9 +309,13 @@
                         </div>
                         <div class="lp-sub {{ $discussionChoice === 'book_direct' ? '' : 'd-none' }}" data-lp-discussion-direct>The customer will book without talking to the provider. Next, quote a price only if they need one.</div>
                         <div class="lp-sub {{ $discussionChoice === '' ? '' : 'd-none' }}" data-lp-discussion-wait>They have not talked yet. Save this, then arrange the discussion.</div>
-                        <div class="lp-actions">
-                            <button type="button" class="ld-btn ld-btn-outline" data-lp-step="{{ $C::FIND_PROVIDER }}">Change provider</button>
-                            <button class="ld-btn ld-btn-primary">Save</button>
+                        <div class="lp-actions lp-actions--bar">
+                            <div class="lp-actions__side">
+                                <button type="button" class="ld-btn ld-btn-ghost" data-lp-step="{{ $C::FIND_PROVIDER }}"><span class="material-icons" aria-hidden="true">swap_horiz</span>Change provider</button>
+                            </div>
+                            <div class="lp-actions__main">
+                                <button class="ld-btn ld-btn-primary"><span class="material-icons" aria-hidden="true">save</span>Save</button>
+                            </div>
                         </div>
                     </form>
                 </div>
@@ -320,23 +334,26 @@
                         <div class="lp-q">
                             <div class="lp-q__label">Has the price been quoted?</div>
                             <div class="lp-choice-grid lp-choice-grid--3">
-                                <label class="lp-choice">
+                                <label class="lp-choice lp-choice--pay">
                                     <input type="radio" name="price_quoted_choice" value="yes" data-lp-price-quoted @checked($priceQuotedYes)>
                                     <span>
+                                        <span class="lp-choice__icon material-icons" aria-hidden="true">request_quote</span>
                                         <strong>Yes</strong>
                                         <small>Enter the quoted price</small>
                                     </span>
                                 </label>
-                                <label class="lp-choice">
+                                <label class="lp-choice lp-choice--site">
                                     <input type="radio" name="price_quoted_choice" value="wait" data-lp-price-quoted @checked($quoteWaiting)>
                                     <span>
+                                        <span class="lp-choice__icon material-icons" aria-hidden="true">hourglass_top</span>
                                         <strong>{{ $quoteWaitCopy['choice'] }}</strong>
                                         <small>{{ $quoteWaitCopy['help'] }}</small>
                                     </span>
                                 </label>
-                                <label class="lp-choice">
+                                <label class="lp-choice lp-choice--info">
                                     <input type="radio" name="price_quoted_choice" value="none" data-lp-price-quoted @checked($quoteNotNeeded)>
                                     <span>
+                                        <span class="lp-choice__icon material-icons" aria-hidden="true">money_off</span>
                                         <strong>No quote needed</strong>
                                         <small>Customer does not need a price</small>
                                     </span>
@@ -354,16 +371,18 @@
                             <div class="lp-q {{ ($priceQuotedYes && ($p->quoted_price || $aiQuote)) ? '' : 'd-none' }}" data-lp-agreed-question>
                                 <div class="lp-q__label">Did the customer agree to this price?</div>
                                 <div class="lp-choice-grid">
-                                    <label class="lp-choice">
+                                    <label class="lp-choice lp-choice--pay">
                                         <input type="radio" name="price_agreed_choice" value="yes" data-lp-price-agreed-choice @checked($p->price_agreed)>
                                         <span>
+                                            <span class="lp-choice__icon material-icons" aria-hidden="true">thumb_up</span>
                                             <strong>Yes</strong>
                                             <small>They accepted the quote</small>
                                         </span>
                                     </label>
-                                    <label class="lp-choice">
+                                    <label class="lp-choice lp-choice--refuse">
                                         <input type="radio" name="price_agreed_choice" value="no" data-lp-price-agreed-choice @checked($priceAgreedNo)>
                                         <span>
+                                            <span class="lp-choice__icon material-icons" aria-hidden="true">thumb_down</span>
                                             <strong>No</strong>
                                             <small>Write what they said</small>
                                         </span>
@@ -376,25 +395,39 @@
                             </div>
                         </div>
                         <div class="lp-disagree {{ $priceAgreedNo ? '' : 'd-none' }}" data-lp-disagree-next>
-                            <div class="lp-sub">The customer did not agree. Change the quote to keep negotiating, or cancel the lead.</div>
+                            <div class="lp-callout lp-callout--warn">
+                                <span class="material-icons" aria-hidden="true">info</span>
+                                <div>
+                                    <strong>Customer did not agree</strong>
+                                    <span>Change the quote to keep negotiating, or cancel the lead.</span>
+                                </div>
+                            </div>
                             <div class="lp-actions">
-                                <button type="button" class="ld-btn ld-btn-outline" data-lp-cancel-lead>Cancel lead</button>
+                                <button type="button" class="ld-btn ld-btn-danger" data-lp-cancel-lead><span class="material-icons" aria-hidden="true">cancel</span>Cancel lead</button>
                             </div>
                         </div>
-                        <div class="lp-actions {{ ($quoteWaiting || $quoteNotNeeded || $p->price_agreed || $priceAgreedNo) ? '' : 'd-none' }}" data-lp-price-save>
-                            <button class="ld-btn ld-btn-primary" data-lp-price-save-label>{{ ($quoteWaiting || $quoteNotNeeded) ? 'Save' : 'Save price' }}</button>
+                        <div class="lp-actions lp-actions--bar {{ ($quoteWaiting || $quoteNotNeeded || $p->price_agreed || $priceAgreedNo) ? '' : 'd-none' }}" data-lp-price-save>
+                            <div class="lp-actions__main">
+                                <button class="ld-btn ld-btn-primary" data-lp-price-save-label>
+                                    <span class="material-icons" aria-hidden="true">save</span>
+                                    <span data-lp-btn-text>{{ ($quoteWaiting || $quoteNotNeeded) ? 'Save' : 'Save price' }}</span>
+                                </button>
+                            </div>
                         </div>
                     </form>
                 </div>
 
                 <div class="lp-step-panel {{ $p->step === $C::CONFIRM ? '' : 'd-none' }}" data-lp-step-panel="{{ $C::CONFIRM }}">
-                    <form class="lp-form lp-form--step" action="{{ route('admin.lead.progress.advance', $lead->id) }}" id="lp-advance">
+                    <form class="lp-form lp-form--step lp-form--confirm" action="{{ route('admin.lead.progress.advance', $lead->id) }}" id="lp-advance">
                         <div class="lp-step-intro">
                             <div>
                                 <div class="lp-kicker">Confirm booking</div>
-                                <div class="lp-q__label mb-0">Collect the {{ $confirmAmount }} booking confirmation amount</div>
+                                <div class="lp-q__label mb-0">Collect {{ $confirmAmount }}, then create the booking</div>
                             </div>
-                            <span class="lp-step-badge {{ $advanceDone ? 'is-ready' : '' }}">{{ $advanceDone ? 'Ready' : 'Step 6' }}</span>
+                            <div class="lp-step-intro__meta">
+                                <span class="lp-amount-chip">{{ $confirmAmount }}</span>
+                                <span class="lp-step-badge {{ $advanceDone ? 'is-ready' : '' }}">{{ $advanceDone ? 'Ready' : 'Step 6' }}</span>
+                            </div>
                         </div>
                         <input type="hidden" name="advance_status" value="{{ $advanceStatus }}">
                         <ol class="lp-advance">
@@ -411,43 +444,276 @@
                             @endforeach
                         </ol>
                         @if($advanceDone)
-                            <div class="lp-sub">{{ $advanceStatus === 'waived' ? 'Booking confirmation amount waived.' : $confirmAmount.' booking confirmation amount received.' }} Create the booking for this lead.</div>
-                            <div class="lp-actions">
-                                <a href="{{ route('admin.booking.create-from-lead', ['lead' => $lead->id, 'context' => 'lead']) }}" class="ld-btn ld-btn-primary workflow-gated-link js-lead-create-booking" data-workflow-action="{{ \Modules\AdminModule\Support\WorkflowStepDefinitions::ACTION_LEAD_CREATE_BOOKING }}" data-ai-focus="create_booking">Create booking</a>
-                                <button type="button" class="ld-btn ld-btn-outline" data-lp-advance="requested">Mark link sent again</button>
+                            <div class="lp-callout lp-callout--ok">
+                                <span class="material-icons" aria-hidden="true">verified</span>
+                                <div>
+                                    @if($advanceStatus === 'waived')
+                                        <strong>Confirmation amount waived</strong>
+                                        <span>Create the booking for this lead.</span>
+                                    @elseif($advanceStatus === 'pay_on_site')
+                                        <strong>Pay on site visit</strong>
+                                        <span>Collect {{ $confirmAmount }} when the provider visits, then create the booking.</span>
+                                    @else
+                                        <strong>{{ $confirmAmount }} received</strong>
+                                        <span>Create the booking for this lead.</span>
+                                    @endif
+                                </div>
+                            </div>
+                            <div class="lp-actions lp-actions--bar">
+                                <div class="lp-actions__side">
+                                    @if($advanceStatus === 'pay_on_site')
+                                        <button type="button" class="ld-btn ld-btn-ghost" data-lp-advance="not_asked"><span class="material-icons" aria-hidden="true">replay</span>Ask again</button>
+                                    @endif
+                                </div>
+                                <div class="lp-actions__main">
+                                    <a href="{{ route('admin.booking.create-from-lead', ['lead' => $lead->id, 'context' => 'lead']) }}" class="ld-btn ld-btn-success workflow-gated-link js-lead-create-booking" data-workflow-action="{{ \Modules\AdminModule\Support\WorkflowStepDefinitions::ACTION_LEAD_CREATE_BOOKING }}" data-ai-focus="create_booking"><span class="material-icons" aria-hidden="true">event_available</span>Create booking</a>
+                                </div>
                             </div>
                         @elseif($advanceStatus === 'waiver_requested')
-                            <div class="lp-sub">Waiver requested. A manager needs to approve it before the booking.</div>
+                            <div class="lp-callout lp-callout--warn">
+                                <span class="material-icons" aria-hidden="true">hourglass_top</span>
+                                <div>
+                                    <strong>Waiver requested</strong>
+                                    <span>A manager needs to approve it before the booking.</span>
+                                </div>
+                            </div>
+                        @elseif($advanceStatus === 'refused')
+                            <div class="lp-callout lp-callout--danger">
+                                <span class="material-icons" aria-hidden="true">money_off</span>
+                                <div>
+                                    <strong>Customer does not want to pay {{ $confirmAmount }}</strong>
+                                    <span>Cancel the lead, or ask again if they change their mind.</span>
+                                </div>
+                            </div>
+                            <div class="lp-actions lp-actions--bar">
+                                <div class="lp-actions__side">
+                                    <button type="button" class="ld-btn ld-btn-ghost" data-lp-advance="not_asked"><span class="material-icons" aria-hidden="true">replay</span>Ask again</button>
+                                </div>
+                                <div class="lp-actions__main">
+                                    <button type="button" class="ld-btn ld-btn-danger" data-lp-cancel-lead><span class="material-icons" aria-hidden="true">cancel</span>Cancel lead</button>
+                                </div>
+                            </div>
+                            @if($lp['manager'])
+                                <div class="lp-manager-box">
+                                    <label class="form-label">Manager waiver note</label>
+                                    <input name="advance_note" class="form-control" maxlength="500" value="{{ $p->advance_note }}" placeholder="Required for a waiver">
+                                    <div class="lp-actions lp-actions--bar">
+                                        <span class="lp-sub">A waiver needs a manager. Write why, then waive it.</span>
+                                        <button type="button" class="ld-btn ld-btn-warning" data-lp-advance="waived"><span class="material-icons" aria-hidden="true">gavel</span>Waive confirmation amount</button>
+                                    </div>
+                                </div>
+                            @endif
+                        @elseif($advanceStatus === 'qr_sent')
+                            <div class="lp-callout lp-callout--wait">
+                                <span class="material-icons" aria-hidden="true">qr_code_2</span>
+                                <div>
+                                    <strong>QR shared with customer</strong>
+                                    <span>When {{ $confirmAmount }} arrives, mark payment received, then create the booking.</span>
+                                </div>
+                            </div>
+                            <div class="lp-actions lp-actions--bar">
+                                <div class="lp-actions__side">
+                                    <button type="button" class="ld-btn ld-btn-ghost" data-lp-advance="pay_now"><span class="material-icons" aria-hidden="true">swap_horiz</span>Change how they pay</button>
+                                    <button type="button" class="ld-btn ld-btn-danger-outline" data-lp-advance="refused"><span class="material-icons" aria-hidden="true">money_off</span>Does not want to pay</button>
+                                </div>
+                                <div class="lp-actions__main">
+                                    <button type="button" class="ld-btn ld-btn-success" data-lp-advance="paid"><span class="material-icons" aria-hidden="true">payments</span>Payment received</button>
+                                </div>
+                            </div>
+                        @elseif($advanceStatus === 'requested' || $advanceStatus === 'pay_now')
+                            @if($advanceStatus === 'pay_now')
+                                <div class="lp-q">
+                                    <div class="lp-q__label">How will the customer pay {{ $confirmAmount }}?</div>
+                                    <div class="lp-choice-grid">
+                                        <label class="lp-choice lp-choice--pay">
+                                            <input type="radio" name="confirm_collect_choice" value="link" data-lp-confirm-collect @checked($shareConfirmUrl || $advanceStatus === 'requested')>
+                                            <span>
+                                                <span class="lp-choice__icon material-icons" aria-hidden="true">link</span>
+                                                <strong>Generate payment link</strong>
+                                                <small>Enter the amount, generate the link, then copy it</small>
+                                            </span>
+                                        </label>
+                                        <label class="lp-choice lp-choice--info">
+                                            <input type="radio" name="confirm_collect_choice" value="qr_sent" data-lp-confirm-collect>
+                                            <span>
+                                                <span class="lp-choice__icon material-icons" aria-hidden="true">qr_code_2</span>
+                                                <strong>QR share with customer</strong>
+                                                <small>Share the QR, then mark payment received</small>
+                                            </span>
+                                        </label>
+                                    </div>
+                                </div>
+                                <div class="lp-actions lp-actions--bar d-none" data-lp-confirm-qr>
+                                    <div class="lp-actions__main">
+                                        <button type="button" class="ld-btn ld-btn-info" data-lp-advance="qr_sent"><span class="material-icons" aria-hidden="true">qr_code_2</span>QR shared with customer</button>
+                                    </div>
+                                </div>
+                            @endif
                         @else
-                            <div class="lp-actions">
-                                @can('payment_link_manage')
-                                    <button type="button" class="ld-btn ld-btn-primary" data-bs-toggle="modal" data-bs-target="#leadConfirmPaymentModal">{{ $shareConfirmUrl ? translate('Share_link') : translate('Generate_payment_link') }}</button>
-                                @endcan
-                                @if($advanceStatus !== 'requested')
-                                    <button type="button" class="ld-btn {{ auth()->user()?->can('payment_link_manage') ? 'ld-btn-outline' : 'ld-btn-primary' }}" data-lp-advance="requested">Link sent</button>
-                                @endif
-                                <button type="button" class="ld-btn {{ $advanceStatus === 'requested' ? 'ld-btn-primary' : 'ld-btn-outline' }}" data-lp-advance="paid">Payment received</button>
-                                @if($advanceStatus !== 'refused')
-                                    <button type="button" class="ld-btn ld-btn-outline" data-lp-advance="refused">Customer refused</button>
-                                @endif
-                                @if($lp['manager'])
-                                    <button type="button" class="ld-btn ld-btn-outline" data-lp-advance="waived">Waive confirmation amount</button>
-                                @endif
+                            <div class="lp-q">
+                                <div class="lp-q__label">How does the customer want to pay {{ $confirmAmount }}?</div>
+                                <div class="lp-choice-grid lp-choice-grid--3">
+                                    <label class="lp-choice lp-choice--pay">
+                                        <input type="radio" name="confirm_ask_choice" value="pay_now" data-lp-confirm-ask>
+                                        <span>
+                                            <span class="lp-choice__icon material-icons" aria-hidden="true">payments</span>
+                                            <strong>Ready to pay now</strong>
+                                            <small>Customer will pay before the booking</small>
+                                        </span>
+                                    </label>
+                                    <label class="lp-choice lp-choice--site">
+                                        <input type="radio" name="confirm_ask_choice" value="pay_on_site" data-lp-confirm-ask>
+                                        <span>
+                                            <span class="lp-choice__icon material-icons" aria-hidden="true">home_work</span>
+                                            <strong>Pay on site visit</strong>
+                                            <small>Collect the amount when the provider visits</small>
+                                        </span>
+                                    </label>
+                                    <label class="lp-choice lp-choice--refuse">
+                                        <input type="radio" name="confirm_ask_choice" value="refused" data-lp-confirm-ask>
+                                        <span>
+                                            <span class="lp-choice__icon material-icons" aria-hidden="true">money_off</span>
+                                            <strong>Does not want to pay</strong>
+                                            <small>Cancel the lead</small>
+                                        </span>
+                                    </label>
+                                </div>
+                            </div>
+                            <div class="lp-actions lp-actions--bar d-none" data-lp-confirm-ask-save>
+                                <div class="lp-actions__main">
+                                    <button class="ld-btn ld-btn-primary" data-lp-confirm-ask-save-btn>
+                                        <span class="material-icons" aria-hidden="true">arrow_forward</span>
+                                        <span data-lp-btn-text>Continue</span>
+                                    </button>
+                                </div>
                             </div>
                         @endif
-                        @if(! $advanceDone && $advanceStatus !== 'waiver_requested')
-                            <div class="mt-2">
-                                <label class="form-label">Note</label>
-                                <input name="advance_note" class="form-control" maxlength="500" value="{{ $p->advance_note }}" placeholder="Required for a waiver">
-                            </div>
-                            <div class="lp-actions">
-                                <span class="lp-sub me-auto">A waiver needs a manager. Write why, then request it.</span>
-                                <button type="button" class="ld-btn ld-btn-outline" data-lp-advance="waiver_requested">Request waiver</button>
-                            </div>
-                        @elseif($p->advance_note)
+                        @if($p->advance_note && ($advanceDone || $advanceStatus === 'waiver_requested' || $advanceWaitingPay || $advanceStatus === 'pay_now'))
                             <input type="hidden" name="advance_note" value="{{ $p->advance_note }}">
                         @endif
                     </form>
+                    @if($showConfirmLinkBox)
+                        <div class="lp-pay-box {{ $advanceStatus === 'requested' || $shareConfirmUrl ? '' : 'd-none' }}" data-lp-confirm-link>
+                            @can('payment_link_manage')
+                                @if($shareConfirmUrl && $pendingConfirmLink)
+                                    <div class="lp-pay-box__head">
+                                        <div>
+                                            <div class="lp-kicker">Share payment link</div>
+                                            <div class="lp-sub mb-0">Copy it, or send it on WhatsApp to this number or another number.</div>
+                                        </div>
+                                    </div>
+                                    <div class="lp-link-row">
+                                        <input type="text" class="form-control" id="lead-confirm-share" value="{{ $shareConfirmUrl }}" readonly aria-label="Payment link">
+                                        <button type="button" class="ld-btn ld-btn-info" id="lead-confirm-copy"><span class="material-icons" aria-hidden="true">content_copy</span><span data-lp-btn-text>Copy</span></button>
+                                    </div>
+                                    <div class="lp-wa-share" data-lp-wa-share data-send-url="{{ route('admin.payment-links.whatsapp', $pendingConfirmLink->id) }}">
+                                        <div class="lp-wa-share__label">WhatsApp</div>
+                                        <div class="lp-wa-share__choices">
+                                            <label class="lp-wa-chip">
+                                                <input type="radio" name="lead_confirm_wa_to" value="this" checked data-lp-wa-to>
+                                                <span>This number{{ $confirmCustomerPhone !== '' ? ' · '.$confirmCustomerPhone : '' }}</span>
+                                            </label>
+                                            @foreach($confirmOtherPhones as $otherPhone)
+                                                <label class="lp-wa-chip">
+                                                    <input type="radio" name="lead_confirm_wa_to" value="saved:{{ $otherPhone }}" data-lp-wa-to data-phone="{{ $otherPhone }}">
+                                                    <span>{{ $otherPhone }}</span>
+                                                </label>
+                                            @endforeach
+                                            <label class="lp-wa-chip">
+                                                <input type="radio" name="lead_confirm_wa_to" value="other" data-lp-wa-to>
+                                                <span>Other number</span>
+                                            </label>
+                                        </div>
+                                        <div class="lp-wa-share__other d-none" data-lp-wa-other>
+                                            <input type="text" class="form-control" id="lead-confirm-wa-phone" maxlength="32" inputmode="tel" autocomplete="off" placeholder="Enter the other number" aria-label="Other WhatsApp number">
+                                        </div>
+                                        <button type="button" class="ld-btn ld-btn-success" id="lead-confirm-wa-send"><span class="material-icons" aria-hidden="true">chat</span><span data-lp-btn-text>Send WhatsApp</span></button>
+                                    </div>
+                                @else
+                                    <div class="lp-pay-box__head">
+                                        <div>
+                                            <div class="lp-kicker">Generate payment link</div>
+                                            <div class="lp-sub mb-0">Enter the amount, then generate the link.</div>
+                                        </div>
+                                    </div>
+                                    <form method="POST" action="{{ route('admin.payment-links.store') }}" id="lead-confirm-payment-form" class="lp-pay-generate">
+                                        @csrf
+                                        <input type="hidden" name="purpose" value="lead_confirmation">
+                                        <input type="hidden" name="lead_id" value="{{ $lead->id }}">
+                                        <input type="hidden" name="return_lead_id" value="{{ $lead->id }}">
+                                        @if(! empty($inModal))
+                                            <input type="hidden" name="in_modal" value="1">
+                                        @endif
+                                        <div class="lp-pay-generate__row">
+                                            <div>
+                                                <label class="form-label" for="lead-confirm-amount">Amount</label>
+                                                <input type="number" name="amount" id="lead-confirm-amount" class="form-control" min="1" step="0.01" value="{{ $confirmAmountValue }}" required>
+                                            </div>
+                                            <div>
+                                                <label class="form-label" for="lead-confirm-note">Note</label>
+                                                <input type="text" name="note" id="lead-confirm-note" class="form-control" maxlength="500" value="{{ old('return_lead_id') == $lead->id ? old('note') : '' }}" placeholder="Optional">
+                                            </div>
+                                            <button type="submit" class="ld-btn ld-btn-info"><span class="material-icons" aria-hidden="true">add_link</span>Generate link</button>
+                                        </div>
+                                    </form>
+                                @endif
+                            @else
+                                <div class="lp-sub">Ask someone who can manage payment links to generate the link.</div>
+                            @endcan
+                            <div class="lp-status-box {{ $confirmLinkStatus === 'paid' ? 'is-paid' : ($confirmLinkStatus === 'pending' ? 'is-pending' : ($confirmLink ? 'is-bad' : '')) }}" data-lp-link-status data-status-url="{{ route('admin.lead.progress.confirmation-link', $lead->id) }}" data-pending="{{ $confirmLinkPending ? '1' : '0' }}">
+                                <div class="lp-status-box__row">
+                                    <span class="lp-kicker">Payment link status</span>
+                                    @if($confirmLink)
+                                        <strong data-lp-link-status-label>
+                                            @if($confirmLinkStatus === 'paid')
+                                                Paid
+                                            @elseif($confirmLinkStatus === 'pending')
+                                                Pending
+                                            @elseif($confirmLinkStatus === 'expired')
+                                                Expired
+                                            @elseif($confirmLinkStatus === 'cancelled')
+                                                Cancelled
+                                            @else
+                                                {{ ucfirst((string) $confirmLinkStatus) }}
+                                            @endif
+                                        </strong>
+                                        <span>{{ $confirmLinkAmount }}</span>
+                                    @else
+                                        <strong>Not generated</strong>
+                                        <span>{{ $confirmAmount }}</span>
+                                    @endif
+                                    @if($pendingConfirmLink)
+                                        @can('payment_link_manage')
+                                            <button type="button" class="ld-btn ld-btn-danger-outline" data-bs-toggle="modal" data-bs-target="#leadDeletePaymentLinkModal"><span class="material-icons" aria-hidden="true">delete</span>Delete</button>
+                                        @endcan
+                                    @endif
+                                </div>
+                                <div class="lp-sub" data-lp-link-status-help>
+                                    @if(! $confirmLink)
+                                        Enter the amount and generate the payment link.
+                                    @elseif($confirmLinkStatus === 'paid')
+                                        Payment received. Create the booking.
+                                    @elseif($confirmLinkStatus === 'pending')
+                                        Waiting for payment. This updates automatically.
+                                    @else
+                                        Generate a new payment link to collect the confirmation amount.
+                                    @endif
+                                </div>
+                            </div>
+                        </div>
+                    @endif
+                    @if(in_array($advanceStatus, ['pay_now', 'requested'], true))
+                        <div class="lp-actions lp-actions--bar lp-confirm-foot">
+                            <div class="lp-actions__side">
+                                @if($advanceStatus === 'requested')
+                                    <button type="button" class="ld-btn ld-btn-ghost" data-lp-advance="pay_now"><span class="material-icons" aria-hidden="true">swap_horiz</span>Change how they pay</button>
+                                @else
+                                    <button type="button" class="ld-btn ld-btn-ghost" data-lp-advance="not_asked"><span class="material-icons" aria-hidden="true">replay</span>Ask again</button>
+                                @endif
+                                <button type="button" class="ld-btn ld-btn-danger-outline" data-lp-advance="refused"><span class="material-icons" aria-hidden="true">money_off</span>Does not want to pay</button>
+                            </div>
+                        </div>
+                    @endif
                 </div>
             </div>
 
@@ -456,71 +722,7 @@
 </section>
 
 @can('payment_link_manage')
-    @if($lead->lead_type === \Modules\LeadManagement\Entities\Lead::TYPE_CUSTOMER && ! $advanceDone && $advanceStatus !== 'waiver_requested')
-        <div class="modal fade lead-status-modal" id="leadConfirmPaymentModal" tabindex="-1" aria-labelledby="leadConfirmPaymentModalLabel" aria-hidden="true">
-            <div class="modal-dialog modal-dialog-centered">
-                <div class="modal-content lead-status-modal__card">
-                    <div class="modal-header lead-status-modal__head">
-                        <div class="lead-status-modal__brand">
-                            <span class="lead-status-modal__icon" aria-hidden="true">
-                                <span class="material-icons">payments</span>
-                            </span>
-                            <div>
-                                <h5 class="modal-title" id="leadConfirmPaymentModalLabel">{{ $shareConfirmUrl ? translate('Share_link') : translate('Generate_payment_link') }}</h5>
-                                <p class="lead-status-modal__sub">{{ translate('Lead_confirmation') }} · {{ $confirmAmount }}</p>
-                            </div>
-                        </div>
-                        <button type="button" class="lead-status-modal__close" data-bs-dismiss="modal" aria-label="{{ translate('Close') }}">
-                            <span class="material-icons" aria-hidden="true">close</span>
-                        </button>
-                    </div>
-                    @if($shareConfirmUrl)
-                        <div class="modal-body">
-                            <label class="form-label" for="lead-confirm-share">{{ translate('Share_link') }}</label>
-                            <div class="input-group">
-                                <input type="text" class="form-control" id="lead-confirm-share" value="{{ $shareConfirmUrl }}" readonly>
-                                <button type="button" class="btn btn--primary" id="lead-confirm-copy">{{ translate('Copy') }}</button>
-                            </div>
-                            <p class="text-muted small mt-2 mb-0">{{ translate('Payment_link_share_hint') }}</p>
-                        </div>
-                        <div class="modal-footer">
-                            @if($pendingConfirmLink)
-                                <button type="button" class="btn btn-outline-danger" data-bs-toggle="modal" data-bs-target="#leadDeletePaymentLinkModal">{{ translate('Delete_link') }}</button>
-                            @endif
-                            <button type="button" class="btn btn--secondary" data-bs-dismiss="modal">{{ translate('Close') }}</button>
-                        </div>
-                    @else
-                        <form method="POST" action="{{ route('admin.payment-links.store') }}" id="lead-confirm-payment-form">
-                            @csrf
-                            <input type="hidden" name="purpose" value="lead_confirmation">
-                            <input type="hidden" name="lead_id" value="{{ $lead->id }}">
-                            <input type="hidden" name="return_lead_id" value="{{ $lead->id }}">
-                            @if(! empty($inModal))
-                                <input type="hidden" name="in_modal" value="1">
-                            @endif
-                            <div class="modal-body">
-                                <div class="row g-2">
-                                    <div class="col-5">
-                                        <label class="form-label" for="lead-confirm-amount">{{ translate('Amount') }}</label>
-                                        <input type="number" name="amount" id="lead-confirm-amount" class="form-control" min="1" step="0.01" value="{{ $confirmAmountValue }}" required>
-                                    </div>
-                                    <div class="col-7">
-                                        <label class="form-label" for="lead-confirm-note">{{ translate('Note') }}</label>
-                                        <input type="text" name="note" id="lead-confirm-note" class="form-control" maxlength="500" value="{{ old('return_lead_id') == $lead->id ? old('note') : '' }}" placeholder="{{ translate('Optional_purpose') }}">
-                                    </div>
-                                </div>
-                                <p class="text-muted small mt-2 mb-0">{{ translate('Payment_link_lead_hint') }}</p>
-                            </div>
-                            <div class="modal-footer">
-                                <button type="button" class="btn btn--secondary" data-bs-dismiss="modal">{{ translate('Cancel') }}</button>
-                                <button type="submit" class="btn btn--primary">{{ translate('Generate_link') }}</button>
-                            </div>
-                        </form>
-                    @endif
-                </div>
-            </div>
-        </div>
-        @if($pendingConfirmLink)
+    @if($lead->lead_type === \Modules\LeadManagement\Entities\Lead::TYPE_CUSTOMER && $pendingConfirmLink)
             <div class="modal fade lead-status-modal" id="leadDeletePaymentLinkModal" tabindex="-1" aria-labelledby="leadDeletePaymentLinkModalLabel" aria-hidden="true">
                 <div class="modal-dialog modal-dialog-centered">
                     <div class="modal-content lead-status-modal__card">
@@ -555,13 +757,36 @@
                     </div>
                 </div>
             </div>
-        @endif
     @endif
 @endcan
 
 @push('css_or_js')
 <style>
-    #lead-progress.lp { font-size: .8125rem; scroll-margin-top: 180px; overflow: visible; color: var(--ld-text, #18181a); }
+    #lead-progress.lp { font-size: .8125rem; scroll-margin-top: var(--lead-flow-offset, calc(var(--top-chrome-height, 11rem) + 10.5rem)); overflow: visible; color: var(--ld-text, #18181a); }
+    #lead-progress .lp-step-panel { scroll-margin-top: calc(var(--lead-flow-offset, 18rem) + 8px); }
+    #lead-progress .ld-btn {
+        min-height: 38px; padding: .45rem .85rem; border-radius: 10px; gap: .35rem;
+        font-size: .78rem; font-weight: 700; box-shadow: none;
+    }
+    #lead-progress .ld-btn .material-icons { font-size: 18px; line-height: 1; }
+    #lead-progress .ld-btn:disabled { opacity: .45; cursor: not-allowed; }
+    #lead-progress .ld-btn-primary { background: #25274D; color: #fff; border-color: #25274D; }
+    #lead-progress .ld-btn-primary:hover { background: #1A1C38; color: #fff; }
+    #lead-progress .ld-btn-success { background: #15803d; color: #fff; border-color: #15803d; }
+    #lead-progress .ld-btn-success:hover { background: #166534; color: #fff; }
+    #lead-progress .ld-btn-info { background: #0f766e; color: #fff; border-color: #0f766e; }
+    #lead-progress .ld-btn-info:hover { background: #115e59; color: #fff; }
+    #lead-progress .ld-btn-warning { background: #fff7ed; color: #9a3412; border-color: #fdba74; }
+    #lead-progress .ld-btn-warning:hover { background: #ffedd5; color: #9a3412; }
+    #lead-progress .ld-btn-danger { background: #dc2626; color: #fff; border-color: #dc2626; }
+    #lead-progress .ld-btn-danger:hover { background: #b91c1c; color: #fff; }
+    #lead-progress .ld-btn-danger-outline { background: #fff; color: #b91c1c; border-color: #fecaca; }
+    #lead-progress .ld-btn-danger-outline:hover { background: #fef2f2; color: #991b1b; border-color: #f87171; }
+    #lead-progress .ld-btn-ghost, #lead-progress .ld-btn-outline { background: #fff; color: #334155; border-color: #dbe2ea; }
+    #lead-progress .ld-btn-ghost:hover, #lead-progress .ld-btn-outline:hover { background: #f8fafc; color: #25274D; border-color: #94a3b8; }
+    #lead-progress .ld-btn:focus-visible { outline: 2px solid #25274D; outline-offset: 2px; }
+    .lead-status-modal .btn { display: inline-flex; align-items: center; gap: .3rem; }
+    .lead-status-modal .btn .material-icons { font-size: 16px; }
     .lp-panel-head { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem .75rem; }
     .lp-head-current { min-width: 0; }
     .lp-head-current strong { display: block; font-size: .82rem; line-height: 1.2; color: var(--ld-text, #18181a); }
@@ -611,7 +836,77 @@
     .lp-todo__text { flex: 1; min-width: 0; }
     .lp-todo__text strong, .lp-todo__text span { display: block; }
     .lp-todo__text span { color: var(--ld-muted, #5e6472); font-size: .74rem; }
-    .lp-ready { margin-top: .7rem; padding: .55rem .75rem; border-radius: 10px; background: #f0fdf4; color: #166534; }
+    .lp-ready { margin-top: .7rem; padding: .55rem .75rem; border-radius: 10px; background: #f0fdf4; color: #166534; display: flex; align-items: center; gap: .4rem; }
+    .lp-ready .material-icons { font-size: 18px; }
+    .lp-step-intro__meta { display: flex; align-items: center; gap: .4rem; flex: 0 0 auto; }
+    .lp-amount-chip { display: inline-flex; align-items: center; padding: .22rem .6rem; border-radius: 999px; background: #ecfdf5; color: #166534; font-size: .78rem; font-weight: 800; }
+    .lp-callout { display: flex; align-items: flex-start; gap: .65rem; margin: .15rem 0 .75rem; padding: .7rem .8rem; border-radius: 12px; border: 1px solid transparent; }
+    .lp-callout .material-icons { font-size: 22px; margin-top: .05rem; }
+    .lp-callout strong, .lp-callout span { display: block; }
+    .lp-callout strong { font-size: .86rem; }
+    .lp-callout span { margin-top: .12rem; font-size: .76rem; font-weight: 500; }
+    .lp-callout--ok { background: #f0fdf4; border-color: #bbf7d0; color: #166534; }
+    .lp-callout--wait { background: #f0fdfa; border-color: #99f6e4; color: #115e59; }
+    .lp-callout--warn { background: #fff7ed; border-color: #fed7aa; color: #9a3412; }
+    .lp-callout--danger { background: #fef2f2; border-color: #fecaca; color: #991b1b; }
+    .lp-manager-box { margin-top: .75rem; padding: .75rem; border: 1px dashed #fdba74; border-radius: 12px; background: #fffbeb; }
+    .lp-step-panel[data-lp-step-panel="confirm_booking"] {
+        padding: .8rem .85rem .75rem; border: 1px solid var(--ld-border, #e2e5eb); border-radius: 14px;
+        background: linear-gradient(180deg, #fff 0%, #fbfcfe 100%);
+    }
+    .lp-form--confirm { padding: 0; border: 0; background: transparent; margin: 0; }
+    .lp-form--confirm .lp-step-intro { margin-bottom: .55rem; }
+    .lp-form--confirm .lp-advance { margin-bottom: .65rem; }
+    .lp-form--confirm .lp-q { margin-bottom: .55rem; }
+    .lp-form--confirm .lp-choice-grid,
+    .lp-form--confirm .lp-choice-grid--3 { grid-template-columns: 1fr; gap: .4rem; }
+    .lp-form--confirm .lp-choice > span {
+        flex-direction: row; align-items: center; gap: .6rem;
+        min-height: 58px; padding: .55rem .7rem; border-radius: 12px;
+    }
+    .lp-form--confirm .lp-choice strong,
+    .lp-form--confirm .lp-choice small { white-space: normal; }
+    .lp-form--confirm .lp-choice__icon { width: 32px; height: 32px; font-size: 18px; margin: 0; flex: 0 0 auto; }
+    .lp-form--confirm .lp-choice strong { font-size: .84rem; }
+    .lp-form--confirm .lp-choice small { font-size: .72rem; }
+    .lp-form--confirm .lp-callout { margin: .1rem 0 .55rem; padding: .6rem .7rem; }
+    .lp-form--confirm .lp-actions--bar { margin-top: .55rem; }
+    .lp-confirm-foot { margin-top: .65rem; }
+    .lp-pay-box { margin-top: .65rem; padding: .7rem .75rem; border: 1px solid #dbe2ea; border-radius: 12px; background: #fff; }
+    .lp-pay-box__head { margin-bottom: .5rem; }
+    .lp-pay-box .form-label { font-size: .72rem; font-weight: 600; color: var(--ld-muted, #5e6472); margin-bottom: .18rem; }
+    .lp-pay-box .form-control {
+        height: 38px; border-radius: 9px; border: 1px solid #dce0ea; background: #fbfcfe; font-size: .83rem; color: #1f2937;
+    }
+    .lp-pay-box .form-control:focus { background: #fff; border-color: var(--ld-primary, #25274D); box-shadow: 0 0 0 3px rgba(37, 39, 77, .12); }
+    .lp-pay-generate__row { display: grid; grid-template-columns: 120px minmax(0, 1fr) auto; gap: .5rem; align-items: end; }
+    .lp-link-row { display: flex; gap: .4rem; align-items: center; }
+    .lp-link-row .form-control { flex: 1; min-width: 0; }
+    .lp-wa-share {
+        display: flex; flex-wrap: wrap; gap: .4rem; align-items: center;
+        margin-top: .55rem; padding: .5rem .55rem; border: 1px solid #dcfce7; border-radius: 10px; background: #f8fffb;
+    }
+    .lp-wa-share__label { font-size: .72rem; font-weight: 700; color: #166534; }
+    .lp-wa-share__choices { display: flex; flex-wrap: wrap; gap: .3rem; }
+    .lp-wa-chip { margin: 0; position: relative; }
+    .lp-wa-chip input { position: absolute; opacity: 0; pointer-events: none; }
+    .lp-wa-chip span { display: inline-flex; align-items: center; min-height: 30px; padding: .2rem .55rem; border: 1px solid #dbe2ea; border-radius: 999px; background: #fff; font-size: .74rem; font-weight: 600; cursor: pointer; text-transform: none; }
+    .lp-wa-chip input:checked + span, .lp-wa-chip input:focus-visible + span { border-color: #16a34a; background: #f0fdf4; color: #166534; }
+    .lp-wa-share__other { flex: 1 1 170px; min-width: 150px; }
+    .lp-wa-share .ld-btn { margin-left: auto; }
+    .lp-status-box { margin-top: .55rem; padding: .5rem .6rem; border-radius: 10px; background: #f8fafc; border: 1px solid #e2e8f0; }
+    .lp-status-box__row { display: flex; flex-wrap: wrap; gap: .35rem .55rem; align-items: center; }
+    .lp-status-box__row .lp-kicker { margin-right: auto; }
+    .lp-status-box__row strong { font-size: .82rem; }
+    .lp-status-box .lp-sub { margin-top: .18rem; }
+    .lp-status-box.is-pending { background: #f0fdfa; border-color: #99f6e4; }
+    .lp-status-box.is-paid { background: #f0fdf4; border-color: #bbf7d0; }
+    .lp-status-box.is-bad { background: #fff7ed; border-color: #fed7aa; }
+    @media (max-width: 700px) {
+        .lp-pay-generate__row { grid-template-columns: 1fr; }
+        .lp-wa-share .ld-btn { margin-left: 0; width: 100%; justify-content: center; }
+        .lp-form--confirm .lp-choice > span { min-height: 0; }
+    }
     .lp-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: .45rem; margin-top: .55rem; }
     .lp-facts > div { background: #f8fafc; border: 1px solid var(--ld-border, #e2e5eb); border-radius: 8px; padding: .4rem .55rem; }
     .lp-facts > div > span:first-child { display: block; font-size: .68rem; color: var(--ld-muted, #5e6472); }
@@ -646,6 +941,9 @@
     .lp-form textarea.form-control { height: auto; min-height: 72px; padding: .45rem .65rem; resize: vertical; line-height: 1.35; }
     .lp-actions { display: flex; flex-wrap: wrap; justify-content: flex-start; align-items: center; gap: .5rem; margin-top: .45rem; }
     .lp-actions .me-auto { margin-right: auto; }
+    .lp-actions--bar { justify-content: space-between; gap: .65rem; margin-top: .85rem; padding-top: .75rem; border-top: 1px solid #e8edf3; }
+    .lp-actions__side, .lp-actions__main { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem; }
+    .lp-actions__main { margin-left: auto; }
     .lp-field { margin-top: .65rem; }
     .lp-when { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, .8fr); gap: .4rem; }
     .lp-field > .lp-when { margin-top: 0; }
@@ -667,16 +965,30 @@
     .lp-choice-grid--3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
     .lp-choice { margin: 0; position: relative; }
     .lp-choice input { position: absolute; opacity: 0; pointer-events: none; }
-    .lp-choice span {
-        display: block; min-height: 64px; padding: .65rem .75rem; border: 1px solid var(--ld-border, #e2e5eb);
-        border-radius: 10px; background: #fff; cursor: pointer;
+    .lp-choice > span {
+        display: flex; flex-direction: column; align-items: flex-start; gap: .2rem;
+        min-height: 108px; padding: .75rem .8rem; border: 1px solid var(--ld-border, #e2e5eb);
+        border-radius: 12px; background: #fff; cursor: pointer;
+        transition: border-color .15s ease, background-color .15s ease, box-shadow .15s ease;
+    }
+    .lp-choice__icon {
+        width: 32px; height: 32px; border-radius: 9px; display: grid; place-items: center;
+        font-size: 18px; margin-bottom: .2rem; background: #f1f5f9; color: #475569;
     }
     .lp-choice strong, .lp-choice small { display: block; text-transform: none; }
     .lp-choice strong { font-size: .86rem; color: var(--ld-text, #18181a); }
-    .lp-choice small { margin-top: .15rem; font-size: .74rem; font-weight: 500; color: var(--ld-muted, #5e6472); }
+    .lp-choice small { margin-top: .1rem; font-size: .74rem; font-weight: 500; color: var(--ld-muted, #5e6472); }
     .lp-choice input:checked + span, .lp-choice input:focus-visible + span {
         border-color: var(--ld-primary, #25274D); background: #f4f5fb; box-shadow: 0 0 0 3px rgba(37, 39, 77, .08);
     }
+    .lp-choice--pay .lp-choice__icon { background: #dcfce7; color: #166534; }
+    .lp-choice--pay input:checked + span, .lp-choice--pay input:focus-visible + span { border-color: #16a34a; background: #f0fdf4; box-shadow: 0 0 0 3px rgba(22, 163, 74, .12); }
+    .lp-choice--site .lp-choice__icon { background: #ffedd5; color: #c2410c; }
+    .lp-choice--site input:checked + span, .lp-choice--site input:focus-visible + span { border-color: #f59e0b; background: #fffbeb; box-shadow: 0 0 0 3px rgba(245, 158, 11, .14); }
+    .lp-choice--refuse .lp-choice__icon { background: #fee2e2; color: #b91c1c; }
+    .lp-choice--refuse input:checked + span, .lp-choice--refuse input:focus-visible + span { border-color: #ef4444; background: #fef2f2; box-shadow: 0 0 0 3px rgba(239, 68, 68, .12); }
+    .lp-choice--info .lp-choice__icon { background: #ccfbf1; color: #0f766e; }
+    .lp-choice--info input:checked + span, .lp-choice--info input:focus-visible + span { border-color: #0f766e; background: #f0fdfa; box-shadow: 0 0 0 3px rgba(15, 118, 110, .12); }
     .lp-disagree { margin: .2rem 0 .55rem; padding: .55rem .65rem; border-radius: 8px; background: #fff7ed; }
     @media (max-width: 700px) { .lp-choice-grid, .lp-choice-grid--3 { grid-template-columns: 1fr; } }
     .lp-checks { display: flex; flex-direction: column; align-items: flex-start; gap: .4rem; }
@@ -761,6 +1073,9 @@
     @media (max-width: 576px) {
         .lp-todo li { align-items: flex-start; flex-wrap: wrap; }
         .lp-when { grid-template-columns: 1fr; }
+        .lp-actions--bar, .lp-actions__side, .lp-actions__main { width: 100%; }
+        .lp-actions__main { margin-left: 0; }
+        .lp-actions__main .ld-btn, .lp-actions__side .ld-btn { flex: 1 1 auto; justify-content: center; }
     }
 </style>
 @endpush
@@ -770,28 +1085,29 @@
 (function () {
     var root = document.getElementById('lead-progress');
     if (!root) return;
-    var nextAvailableMap = @json(\Modules\LeadManagement\Support\LeadProgressCatalog::PROVIDER_NEXT_AVAILABLE);
-    document.querySelectorAll('body > #leadConfirmPaymentModal').forEach(function (el) { el.remove(); });
-    var confirmPayModals = document.querySelectorAll('#leadConfirmPaymentModal');
-    confirmPayModals.forEach(function (el, index) { if (index > 0) el.remove(); });
-    var confirmPayModal = document.getElementById('leadConfirmPaymentModal');
-    var openConfirmPayModal = @json($openConfirmPayModal);
-    if (confirmPayModal && openConfirmPayModal && window.bootstrap) {
-        window.bootstrap.Modal.getOrCreateInstance(confirmPayModal).show();
+    function syncLeadFlowOffset() {
+        var hero = document.querySelector('.lead-hero');
+        var offset = 12;
+        if (hero) {
+            var stickyTop = parseFloat(window.getComputedStyle(hero).top) || 0;
+            offset = stickyTop + hero.offsetHeight + 10;
+        }
+        document.documentElement.style.setProperty('--lead-flow-offset', offset + 'px');
     }
+    syncLeadFlowOffset();
+    window.addEventListener('resize', syncLeadFlowOffset);
+    var nextAvailableMap = @json(\Modules\LeadManagement\Support\LeadProgressCatalog::PROVIDER_NEXT_AVAILABLE);
     document.getElementById('lead-confirm-copy')?.addEventListener('click', async function () {
         var input = document.getElementById('lead-confirm-share');
         if (!input) return;
+        var copyLabel = this.querySelector('[data-lp-btn-text]');
         try {
             await navigator.clipboard.writeText(input.value);
-            this.textContent = @json(translate('Copied'));
         } catch (e) {
             input.select();
             document.execCommand('copy');
         }
-    });
-    document.addEventListener('turbo:before-cache', function () {
-        document.querySelectorAll('body > #leadConfirmPaymentModal').forEach(function (el) { el.remove(); });
+        if (copyLabel) copyLabel.textContent = 'Copied';
     });
     var token = @json(csrf_token());
     var storeKey = 'lp-tab-{{ $lead->id }}';
@@ -804,6 +1120,60 @@
         box.classList.remove('d-none', 'is-error', 'is-success');
         box.classList.add(type === 'error' ? 'is-error' : 'is-success');
     }
+    (function () {
+        var box = document.querySelector('[data-lp-wa-share]');
+        if (!box) return;
+        var otherWrap = box.querySelector('[data-lp-wa-other]');
+        var otherInput = document.getElementById('lead-confirm-wa-phone');
+        var sendBtn = document.getElementById('lead-confirm-wa-send');
+        var defaultPhone = @json($confirmCustomerPhone);
+        function selectedTo() {
+            return box.querySelector('[data-lp-wa-to]:checked');
+        }
+        function syncOther() {
+            var choice = selectedTo();
+            var isOther = choice && choice.value === 'other';
+            if (otherWrap) otherWrap.classList.toggle('d-none', !isOther);
+            if (isOther && otherInput) otherInput.focus();
+        }
+        box.addEventListener('change', syncOther);
+        syncOther();
+        sendBtn?.addEventListener('click', function () {
+            var choice = selectedTo();
+            var phone = defaultPhone;
+            if (choice && choice.value === 'other') phone = (otherInput && otherInput.value || '').trim();
+            else if (choice && choice.getAttribute('data-phone')) phone = choice.getAttribute('data-phone');
+            if (!phone) {
+                notify('error', 'Enter the WhatsApp number.');
+                if (otherInput) otherInput.focus();
+                return;
+            }
+            var fd = new FormData();
+            fd.append('phone', phone);
+            sendBtn.disabled = true;
+            fetch(box.getAttribute('data-send-url'), {
+                method: 'POST',
+                body: fd,
+                credentials: 'same-origin',
+                headers: { 'X-CSRF-TOKEN': token, 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' }
+            }).then(function (r) {
+                return r.json().catch(function () { return {}; }).then(function (j) { return { ok: r.ok, j: j }; });
+            }).then(function (res) {
+                sendBtn.disabled = false;
+                if (!res.ok || !res.j.success) {
+                    var errs = res.j.errors ? Object.values(res.j.errors).flat() : [];
+                    notify('error', errs[0] || res.j.message || 'WhatsApp could not be sent.');
+                    return;
+                }
+                var label = sendBtn.querySelector('[data-lp-btn-text]');
+                if (label) label.textContent = 'Sent';
+                notify('success', res.j.message || 'WhatsApp sent.');
+            }).catch(function () {
+                sendBtn.disabled = false;
+                notify('error', 'WhatsApp could not be sent.');
+            });
+        });
+    })();
     function send(url, body, method, btn) {
         if (btn) btn.disabled = true;
         if (method && method !== 'POST') body.append('_method', method);
@@ -939,6 +1309,79 @@
             else form.dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
         });
     });
+    (function () {
+        var form = document.getElementById('lp-advance');
+        if (!form) return;
+        function selectedConfirm(name) {
+            var el = form.querySelector('[name="' + name + '"]:checked');
+            return el ? el.value : '';
+        }
+        function syncConfirmAsk() {
+            var choice = selectedConfirm('confirm_ask_choice');
+            var save = form.querySelector('[data-lp-confirm-ask-save]');
+            var btn = form.querySelector('[data-lp-confirm-ask-save-btn]');
+            var label = btn ? btn.querySelector('[data-lp-btn-text]') : null;
+            if (save) save.classList.toggle('d-none', choice === '');
+            if (label) {
+                label.textContent = choice === 'pay_now' ? 'Continue to payment' : (choice === 'pay_on_site' ? 'Save pay on site' : (choice === 'refused' ? 'Continue to cancel' : 'Continue'));
+            }
+            if (btn) {
+                btn.classList.toggle('ld-btn-danger', choice === 'refused');
+                btn.classList.toggle('ld-btn-success', choice === 'pay_on_site');
+                btn.classList.toggle('ld-btn-primary', choice !== 'refused' && choice !== 'pay_on_site');
+            }
+        }
+        function syncConfirmCollect() {
+            var choice = selectedConfirm('confirm_collect_choice');
+            var qr = form.querySelector('[data-lp-confirm-qr]');
+            var link = document.querySelector('[data-lp-confirm-link]');
+            var requested = @json($advanceStatus === 'requested');
+            if (qr) qr.classList.toggle('d-none', choice !== 'qr_sent');
+            if (link) link.classList.toggle('d-none', !(requested || choice === 'link'));
+        }
+        form.addEventListener('change', function () {
+            syncConfirmAsk();
+            syncConfirmCollect();
+        });
+        form.addEventListener('submit', function (e) {
+            if (!form.querySelector('[data-lp-confirm-ask]')) return;
+            var choice = selectedConfirm('confirm_ask_choice');
+            var status = form.querySelector('[name=advance_status]');
+            if (!choice) {
+                e.preventDefault();
+                e.stopImmediatePropagation();
+                notify('error', 'Ask the customer, then choose how they want to pay.');
+                return;
+            }
+            if (status) status.value = choice;
+        }, true);
+        syncConfirmAsk();
+        syncConfirmCollect();
+    })();
+    (function () {
+        var box = document.querySelector('[data-lp-link-status]');
+        if (!box || box.getAttribute('data-pending') !== '1') return;
+        var url = box.getAttribute('data-status-url');
+        if (!url) return;
+        var tries = 0;
+        function poll() {
+            if (tries > 40) return;
+            tries += 1;
+            fetch(url, { credentials: 'same-origin', headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' } })
+                .then(function (r) { return r.json().catch(function () { return {}; }); })
+                .then(function (j) {
+                    if (j && (j.paid || j.advance_status === 'paid' || j.link_status === 'paid')) {
+                        try {
+                            sessionStorage.setItem(storeKey + '-msg', 'Payment received. Create the booking.');
+                            sessionStorage.removeItem(storeKey + '-step');
+                        } catch (e) {}
+                        window.location.reload();
+                    }
+                })
+                .catch(function () {});
+        }
+        setInterval(poll, 8000);
+    })();
     document.querySelectorAll('[data-lp-post]').forEach(function (b) {
         b.addEventListener('click', function () {
             var fd = new FormData();
@@ -1371,7 +1814,12 @@
         setBox(form.querySelector('[data-lp-customer-said]'), quotedYes && hasPrice && agreedChoice === 'no');
         setBox(form.querySelector('[data-lp-disagree-next]'), quotedYes && hasPrice && agreedChoice === 'no' && hasSaid);
         setBox(save, waiting || skipped || (quotedYes && hasPrice && (agreedChoice === 'yes' || (agreedChoice === 'no' && hasSaid))));
-        if (saveLabel) saveLabel.textContent = (waiting || skipped) ? 'Save' : (agreedChoice === 'no' ? 'Save what the customer said' : 'Save price');
+        if (saveLabel) {
+            var saveText = (waiting || skipped) ? 'Save' : (agreedChoice === 'no' ? 'Save what the customer said' : 'Save price');
+            var saveTextNode = saveLabel.querySelector('[data-lp-btn-text]');
+            if (saveTextNode) saveTextNode.textContent = saveText;
+            else saveLabel.textContent = saveText;
+        }
         if (price) {
             price.disabled = !quotedYes;
             setRequired(price, quotedYes);

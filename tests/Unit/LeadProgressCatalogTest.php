@@ -193,4 +193,14 @@ class LeadProgressCatalogTest extends TestCase
         $docs = C::providerHoldNeeds('waiting_docs', 'Waiting for ID or documents');
         $this->assertTrue($docs['docs_needed']);
     }
+
+    public function test_confirmation_flow_labels_cover_pay_now_and_pay_on_site(): void
+    {
+        $this->assertSame('Ready to pay now', C::ADVANCE['pay_now']);
+        $this->assertSame('Pay on site visit', C::ADVANCE['pay_on_site']);
+        $this->assertSame('QR sent', C::ADVANCE['qr_sent']);
+        $this->assertContains('pay_on_site', C::confirmationSettledStatuses());
+        $this->assertNotContains('pay_now', C::confirmationSettledStatuses());
+        $this->assertNotContains('qr_sent', C::confirmationSettledStatuses());
+    }
 }

@@ -2,6 +2,7 @@
 
 namespace Modules\PaymentModule\Services;
 
+use App\Support\ProviderPhone;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Validation\ValidationException;
 use Modules\PaymentModule\Entities\PaymentLink;
@@ -52,7 +53,7 @@ final class PaymentLinkWhatsAppService
         return $this->templateMap()[$link->purpose] ?? $this->templateMap()[PaymentLink::PURPOSE_BOOKING];
     }
 
-    public function send(PaymentLink $link): void
+    public function send(PaymentLink $link, ?string $phone = null): void
     {
         $link = app(PaymentLinkService::class)->refreshStatus($link);
         if ($link->status !== PaymentLink::STATUS_PENDING) {
@@ -61,9 +62,12 @@ final class PaymentLinkWhatsAppService
 
         $link = app(PaymentLinkRazorpayService::class)->ensureHostedLink($link);
 
-        $phone = trim((string) $link->payer_phone);
+        $phone = trim((string) ($phone !== null && trim($phone) !== '' ? $phone : $link->payer_phone));
         if ($phone === '') {
             throw ValidationException::withMessages(['whatsapp' => translate('Payment_link_whatsapp_phone_missing')]);
+        }
+        if (! ProviderPhone::isAcceptableCustomerPhone($phone)) {
+            throw ValidationException::withMessages(['phone' => 'Enter a valid WhatsApp number.']);
         }
 
         $templateName = $this->templateNameFor($link);
@@ -99,7 +103,7 @@ final class PaymentLinkWhatsAppService
         }
 
         Cache::forget('payment_link_whatsapp_template_statuses');
-        $this->persistConversationMessage($link, $templateName, $body, $waId);
+        $this->persistConversationMessage($link, $templateName, $body, $waId, $phone);
     }
 
     /**
@@ -136,10 +140,10 @@ final class PaymentLinkWhatsAppService
     /**
      * @param  list<string>  $body
      */
-    private function persistConversationMessage(PaymentLink $link, string $templateName, array $body, string $waId): void
+    private function persistConversationMessage(PaymentLink $link, string $templateName, array $body, string $waId, ?string $phone = null): void
     {
         try {
-            $phone = $this->cloud->normalizeRecipientPhone((string) $link->payer_phone);
+            $phone = $this->cloud->normalizeRecipientPhone((string) ($phone ?: $link->payer_phone));
             if (! $phone) {
                 return;
             }

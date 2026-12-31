@@ -160,12 +160,21 @@ class LeadProgressCatalog
 
     public const ADVANCE = [
         'not_asked' => 'Not asked',
-        'requested' => 'Link sent',
+        'pay_now' => 'Ready to pay now',
+        'pay_on_site' => 'Pay on site visit',
+        'qr_sent' => 'QR sent',
+        'requested' => 'Payment link',
         'paid' => 'Payment received',
-        'refused' => 'Refused',
+        'refused' => 'Does not want to pay',
         'waiver_requested' => 'Waiver requested',
         'waived' => 'Waived',
     ];
+
+    /** @return list<string> */
+    public static function confirmationSettledStatuses(): array
+    {
+        return ['paid', 'waived', 'pay_on_site'];
+    }
 
     public const PROOF_CHANNELS = [
         'superfone' => 'Superfone',

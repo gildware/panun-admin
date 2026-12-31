@@ -37,10 +37,10 @@
         @endif
         @if($canEditAttempt)
             <div class="lp-attempt__actions">
-                <button type="button" class="ld-btn ld-btn-outline" data-lp-attempt-change>Change</button>
-                <button type="button" class="ld-btn ld-btn-outline" data-lp-attempt-edit>Edit</button>
+                <button type="button" class="ld-btn ld-btn-ghost" data-lp-attempt-change><span class="material-icons" aria-hidden="true">sync</span>Change</button>
+                <button type="button" class="ld-btn ld-btn-ghost" data-lp-attempt-edit><span class="material-icons" aria-hidden="true">edit</span>Edit</button>
                 @if($showRemove)
-                    <button type="button" class="ld-btn ld-btn-outline" data-lp-post="{{ route('admin.lead.progress.attempts.destroy', [$lead->id, $a->id]) }}" data-method="DELETE">Remove</button>
+                    <button type="button" class="ld-btn ld-btn-danger-outline" data-lp-post="{{ route('admin.lead.progress.attempts.destroy', [$lead->id, $a->id]) }}" data-method="DELETE"><span class="material-icons" aria-hidden="true">delete</span>Remove</button>
                 @endif
             </div>
         @endif
@@ -64,8 +64,8 @@
                 'nextAvailableAt' => $nextAvailableValue,
             ])
             <div class="lp-actions">
-                <button class="ld-btn ld-btn-primary">Save</button>
-                <button type="button" class="ld-btn ld-btn-outline" data-lp-attempt-cancel>Cancel</button>
+                <button class="ld-btn ld-btn-primary"><span class="material-icons" aria-hidden="true">save</span>Save</button>
+                <button type="button" class="ld-btn ld-btn-ghost" data-lp-attempt-cancel><span class="material-icons" aria-hidden="true">close</span>Cancel</button>
             </div>
         </form>
 
@@ -99,7 +99,7 @@
                             'providerName' => $a->provider_name,
                         ])
                     </select>
-                    <button type="button" class="ld-btn ld-btn-outline" data-lp-add-call-log>Add call log</button>
+                    <button type="button" class="ld-btn ld-btn-info" data-lp-add-call-log><span class="material-icons" aria-hidden="true">add_call</span>Add call log</button>
                 </div>
             </div>
             <div class="lp-field {{ $method === 'other' ? '' : 'd-none' }}" data-lp-contact-other>
@@ -135,8 +135,8 @@
                 <textarea name="note" class="form-control" rows="3" maxlength="500" placeholder="Optional">{{ $staffNote }}</textarea>
             </div>
             <div class="lp-actions">
-                <button class="ld-btn ld-btn-primary">Save</button>
-                <button type="button" class="ld-btn ld-btn-outline" data-lp-attempt-cancel>Cancel</button>
+                <button class="ld-btn ld-btn-primary"><span class="material-icons" aria-hidden="true">save</span>Save</button>
+                <button type="button" class="ld-btn ld-btn-ghost" data-lp-attempt-cancel><span class="material-icons" aria-hidden="true">close</span>Cancel</button>
             </div>
         </form>
     @endif

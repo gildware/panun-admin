@@ -270,7 +270,7 @@ class PaymentLinkController extends Controller
         ]);
     }
 
-    public function store(Request $request): RedirectResponse
+    public function store(Request $request): RedirectResponse|JsonResponse
     {
         $this->authorize('payment_link_manage');
 
@@ -286,6 +286,17 @@ class PaymentLinkController extends Controller
         ]);
 
         $link = $this->paymentLinks->create($validated, (string) auth()->id());
+
+        if ($request->expectsJson() || $request->ajax()) {
+            return response()->json([
+                'success' => true,
+                'message' => translate('Payment_link_generated'),
+                'share_url' => $link->shareUrl(),
+                'amount' => round((float) $link->amount, 2),
+                'status' => $link->status,
+                'id' => $link->id,
+            ]);
+        }
 
         $returnLeadId = (int) ($validated['return_lead_id'] ?? 0);
         if ($returnLeadId > 0
@@ -405,14 +416,25 @@ class PaymentLinkController extends Controller
             ->with('success', $message);
     }
 
-    public function sendWhatsApp(string $id): RedirectResponse
+    public function sendWhatsApp(Request $request, string $id): RedirectResponse|JsonResponse
     {
         $this->authorize('payment_link_manage');
+
+        $validated = $request->validate([
+            'phone' => 'nullable|string|max:32',
+        ]);
 
         $link = PaymentLink::query()->findOrFail($id);
         $link = $this->razorpayLinks->ensureHostedLink($this->paymentLinks->refreshStatus($link));
         $this->hydrateContextLabels(collect([$link]));
-        $this->whatsapp->send($link);
+        $this->whatsapp->send($link, $validated['phone'] ?? null);
+
+        if ($request->expectsJson() || $request->ajax()) {
+            return response()->json([
+                'success' => true,
+                'message' => translate('Payment_link_whatsapp_sent'),
+            ]);
+        }
 
         return redirect()
             ->route('admin.payments.index', ['tab' => 'generate'])

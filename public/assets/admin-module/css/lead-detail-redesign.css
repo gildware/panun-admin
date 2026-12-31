@@ -51,7 +51,7 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: .25rem;
+  gap: .3rem;
   font-size: .75rem;
   font-weight: 600;
   line-height: 1.25;
@@ -66,6 +66,14 @@
 .lead-detail-v2 .lead-hero__status-actions .status-pill:focus-visible {
   outline: 2px solid #0d6efd;
   outline-offset: 2px;
+}
+.lead-detail-v2 .lead-hero__status-actions .status-pill .material-icons,
+.lead-detail-v2 .lead-hero__type-actions .ld-btn .material-icons {
+  font-size: 16px;
+  line-height: 1;
+}
+.lead-detail-v2 .lead-hero__type-actions .ld-btn {
+  gap: .3rem;
 }
 .lead-detail-v2 .lead-hero__status-actions .status-pill--primary {
   color: #0d6efd;

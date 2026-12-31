@@ -35,7 +35,7 @@
                 <select name="call_ref" class="form-select js-select" data-lp-call-ref data-dropdown-parent="#lead-progress">
                     @include('leadmanagement::admin.leads.progress._call-log-options', ['callLogs' => $callLogs, 'C' => $C])
                 </select>
-                <button type="button" class="ld-btn ld-btn-outline" data-lp-add-call-log>Add call log</button>
+                <button type="button" class="ld-btn ld-btn-info" data-lp-add-call-log><span class="material-icons" aria-hidden="true">add_call</span>Add call log</button>
             </div>
             <div class="lp-sub mt-1" data-lp-call-empty>No call logs to this provider on this lead yet. Add a call log, then pick it here.</div>
         </div>
@@ -80,8 +80,10 @@
             <label class="form-label">What they said</label>
             <textarea name="note" class="form-control" rows="3" maxlength="500" placeholder="Optional"></textarea>
         </div>
-        <div class="lp-actions">
-            <button class="ld-btn ld-btn-primary">Save</button>
+        <div class="lp-actions lp-actions--bar">
+            <div class="lp-actions__main">
+                <button class="ld-btn ld-btn-primary"><span class="material-icons" aria-hidden="true">person_add</span>Save provider</button>
+            </div>
         </div>
     </div>
 </form>

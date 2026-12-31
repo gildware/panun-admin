@@ -47,7 +47,7 @@ final class PaymentLinkSettlementService
         }
 
         $progress = app(LeadProgressService::class)->ensure($lead);
-        if (! $progress || in_array((string) $progress->advance_status, ['paid', 'waived'], true)) {
+        if (! $progress || in_array((string) $progress->advance_status, ['paid', 'waived', 'pay_on_site', 'requested', 'qr_sent'], true)) {
             return;
         }
 
@@ -58,6 +58,59 @@ final class PaymentLinkSettlementService
         }
         $progress->save();
         $this->logLeadAdvance($lead, $old, 'requested');
+    }
+
+    public function latestLeadConfirmationLink(Lead $lead): ?PaymentLink
+    {
+        if (! Schema::hasTable('payment_links')) {
+            return null;
+        }
+
+        return PaymentLink::query()
+            ->where('purpose', PaymentLink::PURPOSE_LEAD)
+            ->where('context_type', 'lead')
+            ->where('context_id', (string) $lead->id)
+            ->latest('created_at')
+            ->latest('id')
+            ->first();
+    }
+
+    public function syncLeadConfirmation(Lead $lead): ?PaymentLink
+    {
+        $link = $this->latestLeadConfirmationLink($lead);
+        if (! $link) {
+            return null;
+        }
+
+        if (in_array($link->status, [PaymentLink::STATUS_PENDING, PaymentLink::STATUS_EXPIRED], true)) {
+            $link = app(PaymentLinkService::class)->syncFromPaymentRequest(
+                app(PaymentLinkService::class)->refreshStatus($link)
+            );
+        }
+
+        if ($link->status === PaymentLink::STATUS_PAID) {
+            $this->markLeadConfirmationPaid($link);
+        }
+
+        return $link->fresh() ?? $link;
+    }
+
+    /**
+     * @return array{advance_status: string, link_status: string|null, share_url: string|null, amount: float|null, paid: bool}
+     */
+    public function leadConfirmationStatus(Lead $lead): array
+    {
+        $link = $this->syncLeadConfirmation($lead);
+        $progress = app(LeadProgressService::class)->ensure($lead);
+        $advance = (string) ($progress?->advance_status ?: 'not_asked');
+
+        return [
+            'advance_status' => $advance,
+            'link_status' => $link?->status,
+            'share_url' => $link && $link->isPending() ? $link->shareUrl() : ($link?->shareUrl()),
+            'amount' => $link ? round((float) $link->amount, 2) : null,
+            'paid' => $advance === 'paid' || ($link && $link->status === PaymentLink::STATUS_PAID),
+        ];
     }
 
     public function settlePaidLink(PaymentLink $link, string $transactionId): ?string
@@ -190,7 +243,7 @@ final class PaymentLinkSettlementService
         }
 
         $progress = app(LeadProgressService::class)->ensure($lead);
-        if ($progress && in_array((string) $progress->advance_status, ['paid', 'waived'], true)) {
+        if ($progress && in_array((string) $progress->advance_status, ['paid', 'waived', 'pay_on_site'], true)) {
             throw ValidationException::withMessages(['lead_id' => translate('Payment_link_lead_confirmation_already_done')]);
         }
 
@@ -326,7 +379,7 @@ final class PaymentLinkSettlementService
         if (! $progress instanceof LeadProgress) {
             return;
         }
-        if (in_array((string) $progress->advance_status, ['paid', 'waived'], true)) {
+        if (in_array((string) $progress->advance_status, ['paid', 'waived', 'pay_on_site'], true)) {
             return;
         }
 

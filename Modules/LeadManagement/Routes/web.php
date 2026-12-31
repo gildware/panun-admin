@@ -85,6 +85,7 @@ Route::group([
                 Route::post('attempts/{attempt}', [$pc, 'updateAttempt'])->name('attempts.update');
                 Route::delete('attempts/{attempt}', [$pc, 'destroyAttempt'])->name('attempts.destroy');
                 Route::post('advance', [$pc, 'advance'])->name('advance');
+                Route::get('confirmation-link', [$pc, 'confirmationLink'])->middleware('throttle:30,1')->name('confirmation-link');
                 Route::post('proof', [$pc, 'storeProof'])->name('proof.store');
                 Route::post('ai', [$pc, 'refreshAi'])->middleware('throttle:6,1')->name('ai');
             });

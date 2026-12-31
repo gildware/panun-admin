@@ -371,6 +371,71 @@ class LeadBookingQuestionsTest extends TestCase
         $this->assertSame(C::CONFIRM, $service->inferredStep($lead->fresh(), LeadProgress::query()->where('lead_id', $lead->id)->first()));
     }
 
+    public function test_pay_on_site_settles_the_confirmation_amount(): void
+    {
+        $lead = $this->customerLead([
+            'zone_id' => 'zone-1',
+            'area_id' => '11',
+            'service_category' => 'cat-1',
+            'service_subcategory' => 'sub-1',
+            'estimated_service_at' => '2026-12-31 10:00:00',
+            'service_description' => 'Kitchen sink is blocked',
+        ]);
+
+        LeadProgress::query()->where('lead_id', $lead->id)->update([
+            'urgency' => 'today',
+            'discussion_mode' => 'direct_call',
+            'quoted_price' => 1500,
+            'price_agreed' => 1,
+            'no_quote' => 0,
+            'advance_status' => 'pay_on_site',
+        ]);
+        LeadProviderAttempt::query()->create([
+            'lead_id' => $lead->id,
+            'provider_name' => 'Available plumber',
+            'response' => 'available',
+        ]);
+
+        $service = app(LeadProgressService::class);
+        $progress = LeadProgress::query()->where('lead_id', $lead->id)->first();
+        $questions = $service->bookingQuestions($lead->fresh());
+
+        $this->assertTrue($service->confirmationSettled($progress));
+        $this->assertNotContains('confirmation_amount', array_column($questions['missing'], 'key'));
+        $this->assertTrue($questions['ready']);
+    }
+
+    public function test_ready_to_pay_now_still_needs_payment_before_booking(): void
+    {
+        $lead = $this->customerLead([
+            'zone_id' => 'zone-1',
+            'area_id' => '11',
+            'service_category' => 'cat-1',
+            'service_subcategory' => 'sub-1',
+            'estimated_service_at' => '2026-12-31 10:00:00',
+            'service_description' => 'Kitchen sink is blocked',
+        ]);
+
+        LeadProgress::query()->where('lead_id', $lead->id)->update([
+            'urgency' => 'today',
+            'discussion_mode' => 'direct_call',
+            'quoted_price' => 1500,
+            'price_agreed' => 1,
+            'no_quote' => 0,
+            'advance_status' => 'pay_now',
+        ]);
+        LeadProviderAttempt::query()->create([
+            'lead_id' => $lead->id,
+            'provider_name' => 'Available plumber',
+            'response' => 'available',
+        ]);
+
+        $questions = app(LeadProgressService::class)->bookingQuestions($lead->fresh());
+
+        $this->assertFalse($questions['ready']);
+        $this->assertContains('confirmation_amount', array_column($questions['missing'], 'key'));
+    }
+
     /**
      * @param  array<string, mixed>  $data
      */

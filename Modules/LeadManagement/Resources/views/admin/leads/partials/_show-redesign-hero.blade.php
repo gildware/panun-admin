@@ -169,20 +169,20 @@
                     <form method="POST" action="{{ route('admin.lead.non-responsive.reopen', $lead->id) }}" class="m-0">
                         @csrf
                         @if(!empty($inModal))<input type="hidden" name="in_modal" value="1">@endif
-                        <button type="submit" class="ld-btn ld-btn-outline">{{ translate('Reopen_Lead') }}</button>
+                        <button type="submit" class="ld-btn ld-btn-outline text-success border-success"><span class="material-icons" aria-hidden="true">replay</span>{{ translate('Reopen_Lead') }}</button>
                     </form>
                 @else
-                    <button type="button" class="ld-btn ld-btn-outline text-secondary border-secondary btn-lead-type-non-responsive" data-bs-toggle="modal" data-bs-target="#leadNonResponsiveModal">{{ translate('Mark_as_Non_Responsive') }}</button>
+                    <button type="button" class="ld-btn ld-btn-outline text-secondary border-secondary btn-lead-type-non-responsive" data-bs-toggle="modal" data-bs-target="#leadNonResponsiveModal"><span class="material-icons" aria-hidden="true">phone_disabled</span>{{ translate('Mark_as_Non_Responsive') }}</button>
                 @endif
             @endcan
             @can('lead_add')
-                <a class="ld-btn ld-btn-outline" href="{{ route('admin.lead.create-for-phone', $lead->id) }}">{{ translate('New_lead_for_this_phone') }}</a>
+                <a class="ld-btn ld-btn-outline text-primary border-primary" href="{{ route('admin.lead.create-for-phone', $lead->id) }}"><span class="material-icons" aria-hidden="true">person_add</span>{{ translate('New_lead_for_this_phone') }}</a>
             @endcan
-            <button type="button" class="ld-btn ld-btn-outline text-danger border-danger btn-lead-type-invalid" data-bs-toggle="modal" data-bs-target="#leadInvalidModal">{{ translate('Mark_as_Invalid_Lead') }}</button>
-            <button type="button" class="ld-btn ld-btn-outline text-info border-info btn-lead-type-future" data-bs-toggle="modal" data-bs-target="#leadFutureCustomerModal">{{ translate('Mark_as_Future_Customer_Lead') }}</button>
-            <button type="button" class="ld-btn ld-btn-outline text-secondary border-secondary btn-lead-type-future-provider" data-bs-toggle="modal" data-bs-target="#leadFutureProviderModal">{{ translate('Mark_as_Future_Provider_Lead') }}</button>
-            <button type="button" class="ld-btn ld-btn-outline text-success border-success btn-lead-type-customer" data-bs-toggle="modal" data-bs-target="#leadCustomerModal">{{ translate('Mark_as_Customer_Lead') }}</button>
-            <button type="button" class="ld-btn ld-btn-outline text-primary border-primary btn-lead-type-provider" data-bs-toggle="modal" data-bs-target="#leadProviderModal">{{ translate('Mark_as_Provider_Lead') }}</button>
+            <button type="button" class="ld-btn ld-btn-outline text-danger border-danger btn-lead-type-invalid" data-bs-toggle="modal" data-bs-target="#leadInvalidModal"><span class="material-icons" aria-hidden="true">block</span>{{ translate('Mark_as_Invalid_Lead') }}</button>
+            <button type="button" class="ld-btn ld-btn-outline text-info border-info btn-lead-type-future" data-bs-toggle="modal" data-bs-target="#leadFutureCustomerModal"><span class="material-icons" aria-hidden="true">schedule</span>{{ translate('Mark_as_Future_Customer_Lead') }}</button>
+            <button type="button" class="ld-btn ld-btn-outline text-secondary border-secondary btn-lead-type-future-provider" data-bs-toggle="modal" data-bs-target="#leadFutureProviderModal"><span class="material-icons" aria-hidden="true">engineering</span>{{ translate('Mark_as_Future_Provider_Lead') }}</button>
+            <button type="button" class="ld-btn ld-btn-outline text-success border-success btn-lead-type-customer" data-bs-toggle="modal" data-bs-target="#leadCustomerModal"><span class="material-icons" aria-hidden="true">person</span>{{ translate('Mark_as_Customer_Lead') }}</button>
+            <button type="button" class="ld-btn ld-btn-outline text-primary border-primary btn-lead-type-provider" data-bs-toggle="modal" data-bs-target="#leadProviderModal"><span class="material-icons" aria-hidden="true">handyman</span>{{ translate('Mark_as_Provider_Lead') }}</button>
         </div>
     @elseif($lead->lead_type === \Modules\LeadManagement\Entities\Lead::TYPE_CUSTOMER && ($lead->isNonResponsive() || !empty($leadOpenStatus)))
         <div class="d-flex flex-wrap gap-1 mt-2 pt-2 border-top lead-hero__type-actions">
@@ -191,14 +191,14 @@
                     <form method="POST" action="{{ route('admin.lead.non-responsive.reopen', $lead->id) }}" class="m-0">
                         @csrf
                         @if(!empty($inModal))<input type="hidden" name="in_modal" value="1">@endif
-                        <button type="submit" class="ld-btn ld-btn-outline">{{ translate('Reopen_Lead') }}</button>
+                        <button type="submit" class="ld-btn ld-btn-outline text-success border-success"><span class="material-icons" aria-hidden="true">replay</span>{{ translate('Reopen_Lead') }}</button>
                     </form>
                 @else
-                    <button type="button" class="ld-btn ld-btn-outline text-secondary border-secondary btn-lead-type-non-responsive" data-bs-toggle="modal" data-bs-target="#leadNonResponsiveModal">{{ translate('Mark_as_Non_Responsive') }}</button>
+                    <button type="button" class="ld-btn ld-btn-outline text-secondary border-secondary btn-lead-type-non-responsive" data-bs-toggle="modal" data-bs-target="#leadNonResponsiveModal"><span class="material-icons" aria-hidden="true">phone_disabled</span>{{ translate('Mark_as_Non_Responsive') }}</button>
                 @endif
             @endcan
             @can('lead_add')
-                <a class="ld-btn ld-btn-outline" href="{{ route('admin.lead.create-for-phone', $lead->id) }}">{{ translate('New_lead_for_this_phone') }}</a>
+                <a class="ld-btn ld-btn-outline text-primary border-primary" href="{{ route('admin.lead.create-for-phone', $lead->id) }}"><span class="material-icons" aria-hidden="true">person_add</span>{{ translate('New_lead_for_this_phone') }}</a>
             @endcan
             @include('leadmanagement::admin.leads.partials._revert-to-unknown-button', ['lead' => $lead, 'inModal' => $inModal ?? false])
         </div>
@@ -209,21 +209,21 @@
                     <form method="POST" action="{{ route('admin.lead.non-responsive.reopen', $lead->id) }}" class="m-0">
                         @csrf
                         @if(!empty($inModal))<input type="hidden" name="in_modal" value="1">@endif
-                        <button type="submit" class="ld-btn ld-btn-outline">{{ translate('Reopen_Lead') }}</button>
+                        <button type="submit" class="ld-btn ld-btn-outline text-success border-success"><span class="material-icons" aria-hidden="true">replay</span>{{ translate('Reopen_Lead') }}</button>
                     </form>
                 @else
-                    <button type="button" class="ld-btn ld-btn-outline text-secondary border-secondary btn-lead-type-non-responsive" data-bs-toggle="modal" data-bs-target="#leadNonResponsiveModal">{{ translate('Mark_as_Non_Responsive') }}</button>
+                    <button type="button" class="ld-btn ld-btn-outline text-secondary border-secondary btn-lead-type-non-responsive" data-bs-toggle="modal" data-bs-target="#leadNonResponsiveModal"><span class="material-icons" aria-hidden="true">phone_disabled</span>{{ translate('Mark_as_Non_Responsive') }}</button>
                 @endif
             @endcan
             @can('lead_add')
-                <a class="ld-btn ld-btn-outline" href="{{ route('admin.lead.create-for-phone', $lead->id) }}">{{ translate('New_lead_for_this_phone') }}</a>
+                <a class="ld-btn ld-btn-outline text-primary border-primary" href="{{ route('admin.lead.create-for-phone', $lead->id) }}"><span class="material-icons" aria-hidden="true">person_add</span>{{ translate('New_lead_for_this_phone') }}</a>
             @endcan
             @include('leadmanagement::admin.leads.partials._revert-to-unknown-button', ['lead' => $lead, 'inModal' => $inModal ?? false])
         </div>
     @elseif($lead->lead_type !== \Modules\LeadManagement\Entities\Lead::TYPE_UNKNOWN)
         <div class="d-flex flex-wrap gap-1 mt-2 pt-2 border-top lead-hero__type-actions">
             @can('lead_add')
-                <a class="ld-btn ld-btn-outline" href="{{ route('admin.lead.create-for-phone', $lead->id) }}">{{ translate('New_lead_for_this_phone') }}</a>
+                <a class="ld-btn ld-btn-outline text-primary border-primary" href="{{ route('admin.lead.create-for-phone', $lead->id) }}"><span class="material-icons" aria-hidden="true">person_add</span>{{ translate('New_lead_for_this_phone') }}</a>
             @endcan
             @include('leadmanagement::admin.leads.partials._revert-to-unknown-button', ['lead' => $lead, 'inModal' => $inModal ?? false])
         </div>
