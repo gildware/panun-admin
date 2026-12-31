@@ -113,6 +113,13 @@ class AdminNavRegistry
             ];
         }
 
+        if ($request->is('admin/dashboard/score')) {
+            return self::$cachedBreadcrumbs = [
+                ['label' => translate('dashboard'), 'url' => route('admin.dashboard')],
+                ['label' => translate('Score'), 'url' => null],
+            ];
+        }
+
         if ($request->is('admin/dashboard') && ! $request->is('admin/dashboard/*')) {
             return self::$cachedBreadcrumbs = [
                 ['label' => translate('dashboard'), 'url' => route('admin.dashboard')],
@@ -361,12 +368,14 @@ class AdminNavRegistry
         if (is_admin_employee()) {
             return [
                 self::entry('dashboard', translate('dashboard'), null, translate('dashboard'), route('admin.dashboard'), ['admin/dashboard'], ['admin.dashboard']),
+                self::entry('dashboard', translate('dashboard'), translate('Score'), translate('Score'), route('admin.dashboard.score'), ['admin/dashboard/score'], ['admin.dashboard.score']),
             ];
         }
 
         return [
             self::entry('dashboard', translate('dashboard'), translate('Work'), translate('Work'), route('admin.dashboard'), ['admin/dashboard'], ['admin.dashboard']),
             self::entry('dashboard', translate('dashboard'), translate('Operations'), translate('Operations'), route('admin.dashboard.operations'), ['admin/dashboard/operations'], ['admin.dashboard.operations']),
+            self::entry('dashboard', translate('dashboard'), translate('Score'), translate('Score'), route('admin.dashboard.score'), ['admin/dashboard/score'], ['admin.dashboard.score']),
             self::entry('dashboard', translate('dashboard'), translate('Finance'), translate('Finance'), route('admin.dashboard.finance'), ['admin/dashboard/finance'], ['admin.dashboard.finance']),
             self::entry('dashboard', translate('dashboard'), translate('Operating_System'), translate('Operating_System'), route('admin.dashboard.operating-system'), ['admin/dashboard/operating-system*'], ['admin.dashboard.operating-system']),
             self::entry('dashboard', translate('dashboard'), translate('Business_System'), translate('Business_System'), route('admin.dashboard.business-system'), ['admin/dashboard/business-system*'], ['admin.dashboard.business-system']),

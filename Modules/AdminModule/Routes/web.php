@@ -61,6 +61,7 @@ Route::group(['prefix' => 'admin', 'as' => 'admin.', 'namespace' => 'Web\Admin',
     Route::get('dashboard/hr', [WorkspaceDashboardController::class, 'hr'])->name('dashboard.hr');
     Route::get('dashboard/training', [WorkspaceDashboardController::class, 'training'])->name('dashboard.training');
     Route::get('dashboard/operations', [AdminController::class, 'operationsDashboard'])->name('dashboard.operations');
+    Route::get('dashboard/score', [AdminController::class, 'scoreDashboard'])->name('dashboard.score');
     Route::get('dashboard/operating-system', [AdminController::class, 'operatingSystem'])->name('dashboard.operating-system');
     Route::get('dashboard/business-system', [AdminController::class, 'businessSystem'])->name('dashboard.business-system');
     Route::get('dashboard/rank-marks-chart', [AdminController::class, 'rankMarksChart'])->name('dashboard.rank-marks-chart');

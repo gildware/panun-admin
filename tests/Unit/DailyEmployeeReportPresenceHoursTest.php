@@ -98,13 +98,23 @@ class DailyEmployeeReportPresenceHoursTest extends TestCase
     {
         $work = file_get_contents(module_path('AdminModule', 'Resources/views/dashboard-employee.blade.php'));
         $operations = file_get_contents(module_path('AdminModule', 'Resources/views/dashboard-operations.blade.php'));
+        $score = file_get_contents(module_path('AdminModule', 'Resources/views/dashboard-score.blade.php'));
         $progressScripts = file_get_contents(module_path('AdminModule', 'Resources/views/partials/_admin-team-progress-scripts.blade.php'));
+        $adminNav = file_get_contents(module_path('AdminModule', 'Resources/views/layouts/partials/top-nav/group-admin-dashboard.blade.php'));
+        $employeeNav = file_get_contents(module_path('AdminModule', 'Resources/views/layouts/partials/top-nav/group-employee-dashboard.blade.php'));
 
         $this->assertNotFalse($work);
         $this->assertNotFalse($operations);
+        $this->assertNotFalse($score);
         $this->assertNotFalse($progressScripts);
+        $this->assertNotFalse($adminNav);
+        $this->assertNotFalse($employeeNav);
         $this->assertStringNotContainsString('js-progress-scope-wrapper', $work);
-        $this->assertStringContainsString('_admin-team-progress-deferred', $operations);
+        $this->assertStringNotContainsString('_admin-team-progress-deferred', $operations);
+        $this->assertStringContainsString('_admin-team-progress-deferred', $score);
         $this->assertStringContainsString("ensureProgressScope('__all__')", $progressScripts);
+        $this->assertStringContainsString("route('admin.dashboard.score')", $adminNav);
+        $this->assertStringContainsString("route('admin.dashboard.score')", $employeeNav);
+        $this->assertStringContainsString("translate('Score')", $adminNav);
     }
 }

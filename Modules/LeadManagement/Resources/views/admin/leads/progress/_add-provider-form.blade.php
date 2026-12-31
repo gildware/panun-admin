@@ -4,8 +4,13 @@
     $proofs = collect($leadProgress['proofs'] ?? []);
     $howSources = collect($C::PROOF_CHANNELS)->except(['sim_call']);
 @endphp
-<form class="lp-form" action="{{ route('admin.lead.progress.attempts.store', $lead->id) }}" enctype="multipart/form-data" id="lp-add-provider">
-    <div class="lp-kicker mb-2">{{ $kicker }}</div>
+<form class="lp-form lp-form--step" action="{{ route('admin.lead.progress.attempts.store', $lead->id) }}" enctype="multipart/form-data" id="lp-add-provider">
+    <div class="lp-step-intro">
+        <div>
+            <div class="lp-kicker">{{ $kicker }}</div>
+            <div class="lp-sub mb-0">If they can do the job, save when they can provide the service.</div>
+        </div>
+    </div>
     <div class="lp-grid lp-grid--2">
         <div>
             <label class="form-label">Provider</label>
@@ -15,10 +20,10 @@
             </select>
         </div>
         <div class="lp-add-after-provider d-none" data-lp-after-provider>
-            <label class="form-label">How they were contacted</label>
+            <label class="form-label">How was the provider contacted?</label>
             <select name="contact_method" class="form-select js-select" data-lp-contact-method data-dropdown-parent="#lead-progress">
                 <option value="">Select</option>
-                @foreach($C::CONTACT_METHODS as $k => $v)<option value="{{ $k }}">{{ $v }}</option>@endforeach
+                @foreach($C::huntContactMethods() as $k => $v)<option value="{{ $k }}">{{ $v }}</option>@endforeach
             </select>
         </div>
     </div>

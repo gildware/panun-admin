@@ -7,6 +7,7 @@ use Modules\LeadManagement\Entities\Lead;
 use Modules\LeadManagement\Entities\LeadHoldReason;
 use Modules\LeadManagement\Entities\LeadReasonFollowupOption;
 use Modules\LeadManagement\Entities\ProviderHoldReason;
+use Modules\LeadManagement\Entities\LeadProgress;
 use Modules\LeadManagement\Support\LeadProgressCatalog as C;
 
 class LeadHoldService
@@ -68,7 +69,8 @@ class LeadHoldService
         if (! empty($needs['waiting_on']) && C::holdAnswer($answers, 'waiting_on') === '') {
             $errors[] = 'Write what the customer is waiting on.';
         }
-        if (! empty($needs['price'])) {
+        $progress = LeadProgress::query()->where('lead_id', $lead->id)->first();
+        if (! empty($needs['price']) && ! app(LeadProgressService::class)->progressQuoteNotNeeded($progress)) {
             if (C::holdAnswer($answers, 'quoted_price') === '') {
                 $errors[] = 'Enter how much we offered.';
             }

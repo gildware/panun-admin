@@ -9,6 +9,7 @@
     $customerLeadData = $customerLeadData ?? [];
     $reasonLeadData = $reasonLeadData ?? [];
     $followupListMeta = $followupListMeta ?? [];
+    $leadStatusMeta = $leadStatusMeta ?? [];
     $showsTemperature = in_array($tab ?? 'all', ['all', 'customer', 'provider'], true);
     $emptyColspan = match (true) {
         $isProviderTab => 16,
@@ -192,7 +193,13 @@
                         <td>{{ $lead->source?->name ?? '—' }}</td>
                         <td>{{ $lead->date_time_of_lead_received?->format('d M Y, h:i a') ?? '—' }}</td>
                         <td class="lead-followup-col">
-                            @if($lead->next_followup_at)
+                            @php
+                                $leadIsOpen = array_key_exists($lead->id, $leadStatusMeta)
+                                    ? (bool) ($leadStatusMeta[$lead->id]['is_open'] ?? false)
+                                    : true;
+                                $showLeadFollowupDate = $lead->next_followup_at && ($leadIsOpen || $lead->lead_type === \Modules\LeadManagement\Entities\Lead::TYPE_FUTURE_CUSTOMER);
+                            @endphp
+                            @if($showLeadFollowupDate)
                                 <div class="lead-followup-cell">
                                     <span class="lead-followup-cell__date">{{ $lead->next_followup_at->format('d M Y, h:i a') }}</span>
                                     @php $followupBadge = $followupListMeta[$lead->id] ?? null; @endphp

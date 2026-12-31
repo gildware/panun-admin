@@ -2755,7 +2755,6 @@
     </div>
 
     @include('adminmodule::admin.workflow.partials._next-step-fab', ['workflowContext' => $workflowContext ?? []])
-    @include('adminmodule::admin.workflow.partials._confirm-modal')
     @include('adminmodule::admin.workflow.partials._scripts', ['workflowContext' => $workflowContext ?? [], 'wfEntityType' => 'booking', 'wfEntityId' => $booking->id ?? null])
 @endsection
 
@@ -3209,14 +3208,6 @@
         }
 
         function bookingDetailsPromptStatusUpdate(bookingStatus, previousStatus) {
-            var proceed = function () {
-                var route = '{{ route('admin.booking.status_update', [$booking->id]) }}' + '?booking_status=' + bookingStatus + '&workflow_confirmed=1';
-                update_booking_details(route, bookingDetailsStatusUpdateMessage(bookingStatus), 'booking_status', bookingStatus, previousStatus);
-            };
-            if (bookingStatus === 'completed' && window.WorkflowGate) {
-                window.WorkflowGate.check('{{ \Modules\AdminModule\Support\WorkflowStepDefinitions::ACTION_BOOKING_COMPLETED }}', proceed);
-                return;
-            }
             var route = '{{ route('admin.booking.status_update', [$booking->id]) }}' + '?booking_status=' + bookingStatus;
             update_booking_details(route, bookingDetailsStatusUpdateMessage(bookingStatus), 'booking_status', bookingStatus, previousStatus);
         }
@@ -3953,20 +3944,6 @@
                         error: function(xhr) {
                             var res = xhr.responseJSON || {};
                             var msg = res.message ? res.message : '{{ translate('Something went wrong. Please try again.') }}';
-                            if (xhr.status === 422 && res.workflow_gate && window.WorkflowGate && componentId === 'booking_status' && updatedValue === 'completed' && Array.isArray(res.workflow_gate.hard_pending) && res.workflow_gate.hard_pending.length) {
-                                window.WorkflowGate.showConfirmModal(res.workflow_gate, '{{ \Modules\AdminModule\Support\WorkflowStepDefinitions::ACTION_BOOKING_COMPLETED }}', function () {
-                                    var retryRoute = '{{ route('admin.booking.status_update', [$booking->id]) }}' + '?booking_status=completed&workflow_confirmed=1';
-                                    update_booking_details(retryRoute, bookingDetailsStatusUpdateMessage('completed'), 'booking_status', 'completed', revertValue);
-                                });
-                                if (componentId === 'booking_status' && revertValue !== undefined) {
-                                    $("#booking_status").val(revertValue);
-                                    $("#booking_status").data('current', revertValue);
-                                    if ($("#booking_status").next(".select2-container").length) {
-                                        $("#booking_status").next(".select2-container").find(".select2-selection__rendered").text($("#booking_status option:selected").text());
-                                    }
-                                }
-                                return;
-                            }
                             if (xhr.status === 422 && res.errors) {
                                 var errs = xhr.responseJSON.errors;
                                 if (typeof errs === 'object' && !Array.isArray(errs)) {

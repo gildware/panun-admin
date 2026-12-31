@@ -4,7 +4,6 @@
 
 @push('css_or_js')
     <link rel="stylesheet" href="{{ asset('assets/admin-module/css/employee-dashboard.css') }}?v=2026122626">
-    <link rel="stylesheet" href="{{ asset('assets/admin-module/css/employee-progress-premium.css') }}?v=2026101512">
     @include('adminmodule::partials._dashboard-work-widget-styles')
     <style>
         .operations-kpi-sections {
@@ -143,10 +142,6 @@
         <div class="container-fluid">
             <div class="emp-dash-topbar">
                 @include('adminmodule::partials._admin-dashboard-switcher', ['active' => 'operations'])
-                @include('adminmodule::partials._admin-dashboard-employee-filter', [
-                    'dashboardEmployees' => $dashboardEmployees ?? [],
-                    'defaultDashboardScope' => $defaultDashboardScope ?? '__all__',
-                ])
             </div>
 
             @include('adminmodule::partials._quick-phone-lookup')
@@ -566,7 +561,6 @@
                     </div>
                 </div>
 
-                @include('adminmodule::partials._admin-team-progress-deferred')
             @else
                 <div class="row">
                     <div class="col-12">
@@ -580,7 +574,6 @@
             @endif
         </div>
     </div>
-    @include('adminmodule::partials._employee-progress-info-assets')
     @else
         <div class="main-content">
             <div class="container-fluid">
@@ -599,8 +592,3 @@
     @endcan
 @endsection
 
-@can('dashboard')
-@push('script')
-    @include('adminmodule::partials._admin-team-progress-scripts')
-@endpush
-@endcan

@@ -28,14 +28,14 @@ class WorkflowLeadBookingGateTest extends TestCase
         $this->workflow = app(WorkflowNextStepService::class);
     }
 
-    public function test_booked_status_is_blocked_when_lead_has_no_booking(): void
+    public function test_booked_status_is_not_blocked_by_workflow_checklist(): void
     {
         $lead = $this->makePendingCustomerLead();
 
         $gate = $this->gate->checkLeadAction($lead, WorkflowStepDefinitions::ACTION_LEAD_STATUS_BOOKED);
 
-        $this->assertFalse($gate['allowed']);
-        $this->assertContains('lead.customer.create_booking', array_column($gate['hard_pending'], 'key'));
+        $this->assertTrue($gate['allowed']);
+        $this->assertSame([], $gate['hard_pending']);
         $this->assertNull($this->workflow->resolveLeadBooking($lead));
     }
 
@@ -84,8 +84,8 @@ class WorkflowLeadBookingGateTest extends TestCase
 
         $gate = $this->gate->checkLeadAction($lead->fresh(['followups']), WorkflowStepDefinitions::ACTION_LEAD_STATUS_BOOKED);
 
-        $this->assertFalse($gate['allowed']);
-        $this->assertContains('lead.customer.create_booking', array_column($gate['hard_pending'], 'key'));
+        $this->assertTrue($gate['allowed']);
+        $this->assertSame([], $gate['hard_pending']);
         $this->assertNull($this->workflow->resolveLeadBooking($lead));
     }
 

@@ -135,6 +135,7 @@ class AdminWorkspace
         if ($request->is(
             'admin/dashboard',
             'admin/dashboard/operations',
+            'admin/dashboard/score',
             'admin/dashboard/rank-marks-chart',
             'admin/dashboard/progress-scope',
             'admin/my-progress*',

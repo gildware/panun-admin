@@ -97,12 +97,11 @@ class AdminController extends Controller
     {
         $actor = auth()->user();
         $employeeData = app(EmployeeDashboardService::class)->build($actor);
-        $showEmployeeProgress = is_admin_employee();
         $pendingTimesheet = $actor instanceof User
             ? app(PeopleWorkspace::class)->pendingTimesheetReminder($actor)
             : null;
 
-        return view('adminmodule::dashboard-employee', compact('employeeData', 'showEmployeeProgress', 'pendingTimesheet'));
+        return view('adminmodule::dashboard-employee', compact('employeeData', 'pendingTimesheet'));
     }
 
     public function rankMarksChart(Request $request): JsonResponse
@@ -226,10 +225,36 @@ class AdminController extends Controller
         }
 
         $data = app(OperationsDashboardService::class)->build();
+
+        return view('adminmodule::dashboard-operations', compact('data'));
+    }
+
+    /**
+     * Team or personal ranking score, moved off the Work and Operations dashboards.
+     *
+     * @throws AuthorizationException
+     */
+    public function scoreDashboard(Request $request): View|Factory|Application
+    {
+        $actor = auth()->user();
+
+        if (is_admin_employee()) {
+            $employeeData = app(EmployeeDashboardService::class)->build($actor);
+
+            return view('adminmodule::dashboard-score', [
+                'isEmployeeScore' => true,
+                'employeeData' => $employeeData,
+            ]);
+        }
+
         $dashboardEmployees = app(EmployeeDashboardService::class)->dashboardEmployeeOptions();
         $defaultDashboardScope = '__all__';
 
-        return view('adminmodule::dashboard-operations', compact('data', 'dashboardEmployees', 'defaultDashboardScope'));
+        return view('adminmodule::dashboard-score', [
+            'isEmployeeScore' => false,
+            'dashboardEmployees' => $dashboardEmployees,
+            'defaultDashboardScope' => $defaultDashboardScope,
+        ]);
     }
 
     /**

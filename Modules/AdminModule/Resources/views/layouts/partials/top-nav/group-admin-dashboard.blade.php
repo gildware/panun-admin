@@ -1,9 +1,10 @@
 @php
     $workActive = request()->is('admin/dashboard') && ! request()->is('admin/dashboard/*');
     $operationsActive = request()->is('admin/dashboard/operations');
+    $scoreActive = request()->is('admin/dashboard/score');
     $shiftRosterActive = request()->is('admin/staff-activity/shifts*');
     $shiftBoardActive = request()->is('admin/staff-activity*') && ! $shiftRosterActive;
-    $groupActive = $workActive || $operationsActive || $shiftBoardActive || $shiftRosterActive;
+    $groupActive = $workActive || $operationsActive || $scoreActive || $shiftBoardActive || $shiftRosterActive;
 @endphp
 <div class="top-nav-item">
     <button type="button" class="top-nav-trigger {{ $groupActive ? 'is-active' : '' }}">
@@ -23,6 +24,11 @@
             'href' => route('admin.dashboard.operations'),
             'label' => translate('Operations'),
             'active' => $operationsActive,
+        ])
+        @include('adminmodule::layouts.partials.top-nav._link', [
+            'href' => route('admin.dashboard.score'),
+            'label' => translate('Score'),
+            'active' => $scoreActive,
         ])
         @include('adminmodule::layouts.partials.top-nav._link', [
             'href' => route('admin.staff-activity.index'),

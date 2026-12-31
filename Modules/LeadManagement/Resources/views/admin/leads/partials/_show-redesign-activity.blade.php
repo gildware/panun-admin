@@ -9,6 +9,7 @@
             ? $leadProgress['proofs']
             : \Modules\LeadManagement\Entities\LeadContactProof::query()->where('lead_id', $lead->id)->orderByDesc('id')->get();
         $proofCount = $proofs->count();
+        $leadAllowsPendingFollowup = $leadAllowsPendingFollowup ?? !empty($leadOpenStatus);
         $progressClosed = ! empty($leadProgress['progress']) && $leadProgress['progress']->step === $C::CLOSED;
         $canEditProof = ! $lead->trashed() && ! $progressClosed && auth()->user()?->can('lead_update');
         $howSources = collect($C::PROOF_CHANNELS)->except(['sim_call']);
@@ -174,7 +175,7 @@
         <div class="activity-table-section activity-table-section--followups" @if(in_array($activityTab, ['change', 'call'], true)) style="display:none;" @endif>
         <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 px-3 pt-3 pb-0">
             <p class="table-section-label mb-0">{{ translate('Follow_up_History') }}</p>
-            @if(empty($hasPendingFollowup) && empty($hasScheduledFollowup))
+            @if(!empty($leadAllowsPendingFollowup) && empty($hasPendingFollowup) && empty($hasScheduledFollowup))
                 <button type="button"
                         class="ld-btn ld-btn-primary"
                         data-bs-toggle="modal"

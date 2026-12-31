@@ -64,10 +64,15 @@ class LeadProgressCatalogTest extends TestCase
         $this->assertTrue($waitFaster['timing']);
         $this->assertTrue($waitFaster['who']);
 
-        $price = C::cancelNeeds('price', 'The total job price was too high');
+        $price = C::cancelNeeds('price', 'The total job price was too high', 1, C::NEGOTIATION);
         $this->assertTrue($price['discussion']);
         $this->assertTrue($price['second_provider']);
         $this->assertTrue($price['price']);
+
+        $priceEarly = C::cancelNeeds('price', 'The total job price was too high', 0, C::NEW);
+        $this->assertFalse($priceEarly['discussion']);
+        $this->assertFalse($priceEarly['second_provider']);
+        $this->assertFalse($priceEarly['price']);
 
         $unavailable = C::cancelNeeds('provider_unavailable', 'Every provider we tried was busy');
         $this->assertFalse($unavailable['discussion']);
@@ -136,7 +141,7 @@ class LeadProgressCatalogTest extends TestCase
         $this->assertTrue(C::providerNextAvailableRequired('no_answer'));
         $this->assertSame('When should we try again?', C::providerNextAvailable('no_answer')['label']);
         $this->assertTrue(C::providerNextAvailableRequired('available'));
-        $this->assertSame('When can they come for this job?', C::providerNextAvailable('available')['label']);
+        $this->assertSame('When can they provide the service?', C::providerNextAvailable('available')['label']);
         $this->assertTrue(C::providerNextAvailableRequired('call_later'));
         $this->assertFalse(C::providerAsksNextAvailable('refused'));
         $this->assertFalse(C::providerAsksNextAvailable('dropped_out'));

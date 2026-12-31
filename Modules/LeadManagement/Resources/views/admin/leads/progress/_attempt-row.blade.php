@@ -25,12 +25,12 @@
         @if($methodLabel !== '')
             <span class="chip chip--info">{{ $methodLabel }}</span>
         @endif
-        @if($method !== 'other' && $callStatusLabel !== '')
+        @if($method === 'call' && $callStatusLabel !== '')
             <span class="chip {{ $callChipClass }}">{{ $callStatusLabel }}</span>
         @endif
         <span class="chip {{ $chipClass }}">{{ $a->response ? $C::providerResponseLabel($a->response) : 'Response needed' }}</span>
         @if($a->next_available_at)
-            <span class="lp-sub">Next available {{ $a->next_available_at->format('d M, h:i A') }}</span>
+            <span class="lp-sub">{{ $a->response === 'available' ? 'Can provide service' : 'Next available' }} {{ $a->next_available_at->format('d M, h:i A') }}</span>
         @endif
         @if($staffNote !== '')
             <span class="lp-sub">{{ $staffNote }}</span>
@@ -73,10 +73,10 @@
             <input type="hidden" name="contacted_who" data-lp-other-who value="{{ $a->provider_name }}">
             <div class="lp-grid lp-grid--2">
                 <div>
-                    <label class="form-label">How they were contacted</label>
+                    <label class="form-label">How was the provider contacted?</label>
                     <select name="contact_method" class="form-select js-select" required data-lp-contact-method data-dropdown-parent="#lead-progress">
                         <option value="">Select</option>
-                        @foreach($C::CONTACT_METHODS as $k => $v)<option value="{{ $k }}" @selected($method === $k)>{{ $v }}</option>@endforeach
+                        @foreach($C::huntContactMethods() as $k => $v)<option value="{{ $k }}" @selected($method === $k)>{{ $v }}</option>@endforeach
                     </select>
                 </div>
                 <div>

@@ -13,6 +13,26 @@
         : ['items' => [], 'missing' => [], 'values' => []];
     $bookedValues = $bookingQuestions['values'] ?? [];
     $progressCatalog = \Modules\LeadManagement\Support\LeadProgressCatalog::class;
+    $cancelProgress = $leadProgress['progress'] ?? null;
+    $cancelProgressService = app(\Modules\LeadManagement\Services\LeadProgressService::class);
+    $cancelQuoteWaiting = $cancelProgress && $cancelProgressService->progressQuoteWaiting($cancelProgress);
+    $cancelQuoteNotNeeded = $cancelProgress && $cancelProgressService->progressQuoteNotNeeded($cancelProgress);
+    $cancelSkipQuote = $cancelQuoteWaiting || $cancelQuoteNotNeeded;
+    $cancelPriceNote = $cancelProgress && ! $cancelSkipQuote
+        ? $cancelProgressService->progressCustomerPriceNote($cancelProgress)
+        : '';
+    $priceDisagreeCancel = $cancelProgress
+        && ! $cancelSkipQuote
+        && ! empty($cancelProgress->quoted_price)
+        && ! $cancelProgress->price_agreed
+        && $cancelPriceNote !== '';
+    $priceCancelReasonId = optional(($cancellationReasons ?? collect())->firstWhere('code', 'price'))->id;
+    $priceCancelQuotedBy = $cancelSkipQuote
+        ? ''
+        : ($cancelProgress?->quoted_by
+            ?: ($cancelProgress
+                ? $cancelProgressService->inferredQuotedBy($cancelProgress->discussion_mode, false)
+                : ''));
 @endphp
 
 @if(in_array($lead->lead_type, [\Modules\LeadManagement\Entities\Lead::TYPE_CUSTOMER, \Modules\LeadManagement\Entities\Lead::TYPE_PROVIDER], true))
@@ -87,7 +107,18 @@
                             {{ $statusCurrentName }}
                         </div>
                     </div>
-                    <div class="lead-status-modal__fields" id="lead-booked-fields">
+                    <div class="lead-booking-gate" id="lead-booking-gate">
+                        <div class="lead-booking-gate__hero">
+                            <div>
+                                <div class="lead-booking-gate__kicker">Before booking</div>
+                                <p class="lead-status-modal__copy mb-0" id="lead-booking-gate-copy">Finish the current lead step, then create the booking.</p>
+                            </div>
+                            <span class="lead-booking-gate__count" id="lead-booking-gate-count"></span>
+                        </div>
+                        <div class="lead-booking-gate__saved d-none" id="lead-booking-gate-saved"></div>
+                        <div class="lead-booking-gate__list" id="lead-booking-gate-list"></div>
+                    </div>
+                    <div class="lead-status-modal__fields d-none" id="lead-booked-fields">
                         <div class="row g-2">
                             <div class="col-md-6 d-none" data-booked-field="zone">
                                 <label class="form-label" for="lead-booked-zone">{{ translate('Zone') }} <span class="text-danger">*</span></label>
@@ -138,9 +169,9 @@
                                 <textarea id="lead-booked-job" class="form-control" rows="3" maxlength="1000" placeholder="What does the customer need?">{{ $bookedValues['service_description'] ?? '' }}</textarea>
                             </div>
                             <div class="col-12 d-none" data-booked-field="discussion_mode">
-                                <label class="form-label" for="lead-booked-discussion">How the customer and provider discussed the job <span class="text-danger">*</span></label>
+                                <label class="form-label" for="lead-booked-discussion">Did the customer and provider talk about the job? <span class="text-danger">*</span></label>
                                 <select id="lead-booked-discussion" class="form-control js-select" data-dropdown-parent="#leadCreateBookingModal">
-                                    <option value="">Choose how they discussed</option>
+                                    <option value="">Choose an answer</option>
                                     @foreach($progressCatalog::DISCUSSION_MODES as $value => $label)
                                         <option value="{{ $value }}" @selected(($bookedValues['discussion_mode'] ?? '') === $value)>{{ $label }}</option>
                                     @endforeach
@@ -155,7 +186,7 @@
                                     </label>
                                     <label class="lead-status-modal__reason">
                                         <input type="radio" name="lead_booked_price_quoted" id="lead-booked-price-quoted-no" value="0" @checked(($bookedValues['price_quoted'] ?? '1') === '0')>
-                                        <span>No</span>
+                                        <span>Not yet</span>
                                     </label>
                                 </div>
                             </div>
@@ -163,19 +194,23 @@
                                 <label class="form-label" for="lead-booked-quote">Quoted price (₹) <span class="text-danger">*</span></label>
                                 <input type="number" min="0" step="0.01" id="lead-booked-quote" class="form-control" value="{{ $bookedValues['quoted_price'] ?? '' }}" placeholder="Enter the quoted price">
                             </div>
-                            <div class="col-md-6 d-none" data-booked-field="customer_budget">
-                                <label class="form-label" for="lead-booked-budget">Customer budget (₹) <span class="text-danger">*</span></label>
-                                <input type="number" min="0" step="0.01" id="lead-booked-budget" class="form-control" value="{{ $bookedValues['customer_budget'] ?? '' }}" placeholder="What the customer can spend">
-                                <label class="lead-status-modal__checkline">
-                                    <input type="checkbox" class="form-check-input" id="lead-booked-budget-unknown" @checked(!empty($bookedValues['budget_unknown']))>
-                                    <span>Customer did not share a budget</span>
-                                </label>
-                            </div>
                             <div class="col-12 d-none" data-booked-field="price_agreed">
-                                <label class="lead-status-modal__reason">
-                                    <input type="checkbox" id="lead-booked-price-agreed" @checked(!empty($bookedValues['price_agreed']))>
-                                    <span>Customer agreed to the quoted price <span class="text-danger">*</span></span>
-                                </label>
+                                <label class="form-label">Did the customer agree to this price? <span class="text-danger">*</span></label>
+                                <div class="lead-status-modal__choice">
+                                    <label class="lead-status-modal__reason">
+                                        <input type="radio" name="lead_booked_price_agreed" id="lead-booked-price-agreed-yes" value="1" @checked(!empty($bookedValues['price_agreed']))>
+                                        <span>Yes</span>
+                                    </label>
+                                    <label class="lead-status-modal__reason">
+                                        <input type="radio" name="lead_booked_price_agreed" id="lead-booked-price-agreed-no" value="0" @checked(empty($bookedValues['price_agreed']) && !empty($bookedValues['customer_price_note']))>
+                                        <span>No</span>
+                                    </label>
+                                </div>
+                            </div>
+                            <div class="col-12 d-none" data-booked-field="customer_price_note">
+                                <label class="form-label" for="lead-booked-customer-said">What did the customer say? <span class="text-danger">*</span></label>
+                                <textarea id="lead-booked-customer-said" class="form-control" rows="3" maxlength="500" placeholder="Write what the customer said about the price">{{ $bookedValues['customer_price_note'] ?? '' }}</textarea>
+                                <div class="lead-status-modal__help">A booking needs the customer to agree. If they did not agree, keep negotiating or cancel the lead.</div>
                             </div>
                             <div class="col-12 d-none" data-booked-field="available_provider">
                                 <label class="form-label" for="lead-booked-provider">Available provider <span class="text-danger">*</span></label>
@@ -186,13 +221,14 @@
                                     </select>
                                     <div class="lead-booked-provider-extra d-none" id="lead-booked-provider-extra">
                                         <div class="mt-2">
-                                            <label class="form-label" for="lead-booked-contact-method">How they were contacted <span class="text-danger">*</span></label>
+                                            <label class="form-label" for="lead-booked-contact-method">How was the provider contacted? <span class="text-danger">*</span></label>
                                             <select id="lead-booked-contact-method" class="form-control js-select" data-dropdown-parent="#leadCreateBookingModal">
                                                 <option value="">Select</option>
                                                 @foreach($progressCatalog::CONTACT_METHODS as $value => $label)
                                                     <option value="{{ $value }}">{{ $label }}</option>
                                                 @endforeach
                                             </select>
+                                            <div class="lead-status-modal__help">Choose Did not contact if you booked this service without calling or messaging the provider.</div>
                                         </div>
                                         <div class="mt-2 d-none" id="lead-booked-contact-call">
                                             <label class="form-label" for="lead-booked-call-ref">Call log <span class="text-danger">*</span></label>
@@ -202,7 +238,7 @@
                                                     'C' => $progressCatalog,
                                                 ])
                                             </select>
-                                            <div class="lead-status-modal__help" id="lead-booked-call-empty">No call logs to this provider on this lead yet. Choose Other and add proof, or add a call log on the lead first.</div>
+                                            <div class="lead-status-modal__help" id="lead-booked-call-empty">No call logs to this provider on this lead yet. Choose Did not contact if you booked without calling, or add a call log first.</div>
                                         </div>
                                         <div class="mt-2 d-none" id="lead-booked-contact-other">
                                             @php $bookingProofs = collect($leadProgress['proofs'] ?? []); @endphp
@@ -234,7 +270,7 @@
                                             </div>
                                         </div>
                                         <div class="mt-2">
-                                            <label class="form-label" for="lead-booked-next-available">When can they come for this job? <span class="text-danger">*</span></label>
+                                            <label class="form-label" for="lead-booked-next-available">When can they provide the service? <span class="text-danger">*</span></label>
                                             <input type="datetime-local" id="lead-booked-next-available" class="form-control">
                                         </div>
                                         <div class="mt-2">
@@ -250,8 +286,8 @@
                     <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-dismiss="modal">
                         {{ translate('Cancel') }}
                     </button>
-                    <button type="button" class="btn btn-sm btn--primary" id="lead-create-booking-continue-btn" disabled>
-                        Continue to create booking
+                    <button type="button" class="btn btn-sm btn--primary" id="lead-create-booking-continue-btn">
+                        Go to the current step
                     </button>
                 </div>
             </div>
@@ -311,7 +347,17 @@
         </div>
     </div>
 
-    <div class="modal fade lead-status-modal" id="customerCancelModal" tabindex="-1" aria-labelledby="customerCancelModalLabel" aria-hidden="true">
+    <div class="modal fade lead-status-modal" id="customerCancelModal" tabindex="-1" aria-labelledby="customerCancelModalLabel" aria-hidden="true"
+         data-price-disagree="{{ $priceDisagreeCancel ? '1' : '0' }}"
+         data-price-reason-id="{{ $priceCancelReasonId ?: '' }}"
+         data-quoted-price="{{ ! $cancelSkipQuote && $cancelProgress && $cancelProgress->quoted_price ? (float) $cancelProgress->quoted_price : '' }}"
+         data-customer-note="{{ $cancelPriceNote }}"
+         data-quoted-by="{{ $cancelSkipQuote ? '' : ($cancelProgress?->quoted_by ?: $priceCancelQuotedBy) }}"
+         data-quote-not-needed="{{ $cancelQuoteNotNeeded ? '1' : '0' }}"
+         data-discussion-mode="{{ $cancelProgress->discussion_mode ?? '' }}"
+         data-providers-tried="{{ (int) (($leadProgress['facts']['providers_tried'] ?? 0)) }}"
+         data-second-provider="{{ $cancelProgress?->second_provider_checked === true ? '1' : ($cancelProgress?->second_provider_checked === false ? '0' : '') }}"
+         data-budget-unknown="{{ ! empty($cancelProgress?->budget_unknown) || empty($cancelProgress?->customer_budget) ? '1' : '0' }}">
         <div class="modal-dialog modal-dialog-centered modal-lg modal-dialog-scrollable">
             <div class="modal-content lead-status-modal__card">
                 <div class="modal-header lead-status-modal__head lead-status-modal__head--danger">
@@ -321,7 +367,7 @@
                         </span>
                         <div>
                             <h5 class="modal-title" id="customerCancelModalLabel">Cancel Lead</h5>
-                            <p class="lead-status-modal__sub">First choose why this lead is being cancelled</p>
+                            <p class="lead-status-modal__sub" id="customerCancelModalSub">First choose why this lead is being cancelled</p>
                         </div>
                     </div>
                     <button type="button" class="lead-status-modal__close" data-bs-dismiss="modal" aria-label="{{ translate('Close') }}">
@@ -338,7 +384,7 @@
                             {{ $statusCurrentName }} → Cancelled
                         </div>
                     </div>
-                    <div class="lead-status-modal__warning">
+                    <div class="lead-status-modal__warning" id="customerCancelModalWarning">
                         This closes the lead. Start with the reason, then add only the details that apply.
                     </div>
                     @include('leadmanagement::admin.leads.partials._future-customer-reason-fields', [

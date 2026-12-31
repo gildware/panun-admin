@@ -5,8 +5,9 @@
         && empty($linkedWhatsAppBooking);
     $showOutboundEnquiryAction = $lead->lead_type === \Modules\LeadManagement\Entities\Lead::TYPE_FUTURE_CUSTOMER
         && auth()->user()?->can('lead_outbound_enquiry_add');
-    $showTakeFollowupAction = !empty($hasScheduledFollowup);
-    $showAddFollowupAction = empty($hasScheduledFollowup) && empty($hasPendingFollowup);
+    $leadAllowsPendingFollowup = $leadAllowsPendingFollowup ?? !empty($leadOpenStatus);
+    $showTakeFollowupAction = !empty($leadAllowsPendingFollowup) && !empty($hasScheduledFollowup);
+    $showAddFollowupAction = !empty($leadAllowsPendingFollowup) && empty($hasScheduledFollowup) && empty($hasPendingFollowup);
     $hasQuickActions = $showAiChatAction || $showCreateBookingAction || $showOutboundEnquiryAction || $showTakeFollowupAction || $showAddFollowupAction;
 @endphp
 @if($hasQuickActions)

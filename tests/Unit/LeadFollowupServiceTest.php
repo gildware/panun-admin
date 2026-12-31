@@ -122,6 +122,47 @@ class LeadFollowupServiceTest extends TestCase
         $this->assertTrue($lead->next_followup_at->equalTo($due));
     }
 
+    public function test_closed_customer_lead_cannot_keep_a_pending_followup(): void
+    {
+        $lead = new Lead([
+            'lead_type' => Lead::TYPE_CUSTOMER,
+        ]);
+
+        $this->assertFalse($this->service->leadAllowsPendingFollowup($lead, false));
+        $this->assertTrue($this->service->leadAllowsPendingFollowup($lead, true));
+    }
+
+    public function test_future_customer_keeps_followup_when_closed(): void
+    {
+        $due = Carbon::parse('2026-10-20 16:00:00');
+        $lead = new Lead([
+            'lead_type' => Lead::TYPE_FUTURE_CUSTOMER,
+            'next_followup_at' => $due->copy(),
+        ]);
+
+        $this->assertTrue($this->service->leadAllowsPendingFollowup($lead, false));
+
+        $cleared = $this->service->clearPendingFollowupIfClosed($lead, false);
+
+        $this->assertFalse($cleared);
+        $this->assertTrue($lead->next_followup_at->equalTo($due));
+    }
+
+    public function test_closed_customer_clear_also_removes_followup_reason(): void
+    {
+        $lead = new Lead([
+            'lead_type' => Lead::TYPE_CUSTOMER,
+            'next_followup_at' => Carbon::parse('2027-01-01 11:24:00'),
+            'next_followup_reason' => 'Call tomorrow',
+        ]);
+
+        $cleared = $this->service->clearPendingFollowupIfClosed($lead, false);
+
+        $this->assertTrue($cleared);
+        $this->assertNull($lead->next_followup_at);
+        $this->assertNull($lead->next_followup_reason);
+    }
+
     public function test_superfone_due_on_closed_lead_uses_call_time_not_stale_next(): void
     {
         $takenAt = Carbon::parse('2026-10-21 15:34:33');

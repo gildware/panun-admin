@@ -53,5 +53,10 @@
            {!! $turboAttrs !!}>
             {{ translate('Operations') }}
         </a>
+        <a href="{{ route('admin.dashboard.score') }}"
+           class="admin-dashboard-switcher-pill {{ $active === 'score' ? 'is-active' : '' }}"
+           {!! $turboAttrs !!}>
+            {{ translate('Score') }}
+        </a>
     </nav>
 </div>

@@ -10,6 +10,7 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controller;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
@@ -120,6 +121,7 @@ class LeadProgressController extends Controller
         $data = $request->validate([
             'urgency' => ['nullable', Rule::in(array_keys(C::URGENCY))],
             'discussion_mode' => ['nullable', Rule::in(array_keys(C::DISCUSSION_MODES))],
+            'discussion_choice' => ['nullable', Rule::in(array_keys(C::DISCUSSION_CHOICES))],
             'discussion_attempt_id' => ['nullable', 'integer'],
             'quoted_price' => ['nullable', 'numeric', 'min:0', 'max:99999999'],
             'customer_budget' => ['nullable', 'numeric', 'min:0', 'max:99999999'],
@@ -127,6 +129,11 @@ class LeadProgressController extends Controller
             'price_component' => ['nullable', Rule::in(array_keys(C::PRICE_COMPONENTS))],
             'price_agreed' => ['nullable', 'boolean'],
             'quoted_by' => ['nullable', Rule::in(array_keys(C::QUOTED_BY))],
+            'quote_after_visit' => ['nullable', 'boolean'],
+            'price_quoted_choice' => ['nullable', Rule::in(['yes', 'visit', 'wait', 'none'])],
+            'budget_shared_choice' => ['nullable', Rule::in(['yes', 'no'])],
+            'price_agreed_choice' => ['nullable', Rule::in(['yes', 'no'])],
+            'customer_price_note' => ['nullable', 'string', 'max:500'],
             'second_provider_checked' => ['nullable', 'boolean'],
             'zone_id' => [$request->exists('zone_id') ? 'required' : 'nullable', 'uuid', 'exists:zones,id'],
             'service_category' => [$request->exists('service_category') ? 'required' : 'nullable', 'uuid', 'exists:categories,id'],
@@ -141,15 +148,79 @@ class LeadProgressController extends Controller
             ? (! $unknown && ! empty($data['customer_budget']) ? round((float) $data['customer_budget'], 2) : null)
             : ($p->customer_budget ? (float) $p->customer_budget : null);
         $agreed = $request->exists('price_agreed') ? $request->boolean('price_agreed') : (bool) $p->price_agreed;
-        $discussionMode = $request->exists('discussion_mode') ? ($data['discussion_mode'] ?? null) : $p->discussion_mode;
+        $discussionChoice = $data['discussion_choice'] ?? null;
+        if ($discussionChoice === 'not_yet') {
+            $data['discussion_mode'] = null;
+        } elseif ($discussionChoice === 'book_direct') {
+            $data['discussion_mode'] = 'not_needed';
+        } elseif ($discussionChoice === 'yes') {
+            $talkedMode = $data['discussion_mode'] ?? null;
+            if (! in_array($talkedMode, array_keys(C::DISCUSSION_TALKED_MODES), true)) {
+                return response()->json(['message' => 'Choose how they talked about the job.'], 422);
+            }
+            if (empty($data['discussion_attempt_id'])) {
+                return response()->json(['message' => 'Choose the provider they talked with.'], 422);
+            }
+        }
+        $discussionMode = ($request->exists('discussion_mode') || $request->exists('discussion_choice'))
+            ? ($data['discussion_mode'] ?? null)
+            : $p->discussion_mode;
+        $priceForm = $request->exists('price_quoted_choice') || $request->exists('quote_after_visit');
+        $quotedChoice = $data['price_quoted_choice'] ?? null;
+        $afterVisit = $request->exists('quote_after_visit')
+            ? $request->boolean('quote_after_visit')
+            : $this->progress->progressQuotesAfterVisit($p);
+        $waitingQuote = in_array($quotedChoice, ['visit', 'wait'], true);
+        $quoteNotNeeded = $quotedChoice === 'none';
+        if ($waitingQuote) {
+            $afterVisit = $discussionMode === 'site_visit' || $quotedChoice === 'visit';
+            if ($discussionMode !== 'site_visit') {
+                $afterVisit = false;
+            }
+        } elseif ($quotedChoice === 'yes' || $quoteNotNeeded) {
+            $afterVisit = false;
+        }
+        if ($waitingQuote || $afterVisit || $quoteNotNeeded) {
+            $quote = null;
+            $agreed = false;
+            $budget = null;
+            $unknown = false;
+        } elseif ($quote) {
+            $afterVisit = false;
+        } elseif (! $quote && $discussionMode === 'site_visit' && ! $request->exists('quote_after_visit')) {
+            $afterVisit = true;
+        }
+        if ($priceForm && ! $waitingQuote && ! $afterVisit && ! $quoteNotNeeded && $quotedChoice !== 'yes' && ! $quote) {
+            return response()->json(['message' => 'Choose whether the price has been quoted.'], 422);
+        }
+        if ($priceForm && $quotedChoice === 'yes' && ! $quote) {
+            return response()->json(['message' => 'Enter the quoted price.'], 422);
+        }
         if ($agreed && ! $quote) {
             return response()->json(['message' => 'Enter the quoted price before marking it agreed.'], 422);
         }
-        if ($agreed && ! $budget && ! $unknown) {
-            return response()->json(['message' => 'Enter the customer budget, or mark that the customer did not share it.'], 422);
+        $customerSaid = trim((string) ($data['customer_price_note'] ?? $this->progress->progressCustomerPriceNote($p)));
+        if ($priceForm && $quote) {
+            $agreedChoice = $data['price_agreed_choice'] ?? null;
+            if ($agreedChoice !== 'yes' && $agreedChoice !== 'no') {
+                return response()->json(['message' => 'Choose whether the customer agreed to the price.'], 422);
+            }
+            $agreed = $agreedChoice === 'yes';
+            if (! $agreed && $customerSaid === '') {
+                return response()->json(['message' => 'Write what the customer said.'], 422);
+            }
+            if ($agreed) {
+                $customerSaid = '';
+            }
         }
-        if ($quote && empty($discussionMode) && C::stepIndex($p->step) >= C::stepIndex(C::DISCUSSION)) {
+        if ($afterVisit || $waitingQuote || $quoteNotNeeded) {
+            $customerSaid = '';
+        }
+        if (($quote || $afterVisit) && empty($discussionMode) && C::stepIndex($p->step) >= C::stepIndex(C::DISCUSSION)) {
             return response()->json(['message' => 'Choose how the provider spoke with the customer.'], 422);
+        }
+        if ($request->exists('price_agreed') && ! $quote && ! $afterVisit && ! $waitingQuote && ! $quoteNotNeeded) {
+            return response()->json(['message' => 'Choose whether the price has been quoted.'], 422);
         }
 
         $attempt = ! empty($data['discussion_attempt_id'])
@@ -161,24 +232,58 @@ class LeadProgressController extends Controller
         if ($request->exists('urgency')) {
             $fill['urgency'] = $data['urgency'] ?: null;
         }
-        if ($request->exists('discussion_mode')) {
-            $fill['discussion_mode'] = $data['discussion_mode'] ?: null;
+        if ($request->exists('discussion_mode') || $request->exists('discussion_choice')) {
+            $fill['discussion_mode'] = $discussionMode ?: null;
         }
-        if ($request->exists('quoted_price')) {
+        if ($request->exists('quoted_price') || $afterVisit || $waitingQuote || $quoteNotNeeded) {
             $fill['quoted_price'] = $quote;
             $fill['price_component'] = $data['price_component'] ?? ($quote ? ($p->price_component ?: 'total') : null);
         } elseif ($request->exists('price_component')) {
             $fill['price_component'] = $data['price_component'];
         }
-        if ($request->exists('customer_budget') || $request->exists('budget_unknown')) {
+        if ($priceForm && ! $agreed && ! $afterVisit) {
+            $fill['budget_unknown'] = empty($p->customer_budget);
+            if ($fill['budget_unknown']) {
+                $fill['customer_budget'] = null;
+            }
+        } elseif ($request->exists('customer_budget') || $request->exists('budget_unknown')) {
             $fill['customer_budget'] = $budget;
             $fill['budget_unknown'] = $unknown;
         }
-        if ($request->exists('price_agreed')) {
+        if ($request->exists('price_agreed') || $priceForm || ($afterVisit && ! $quote)) {
             $fill['price_agreed'] = $agreed;
+        }
+        if (Schema::hasColumn('lead_progress', 'customer_price_note') && ($priceForm || $request->exists('customer_price_note'))) {
+            $fill['customer_price_note'] = $customerSaid !== '' ? $customerSaid : null;
         }
         if ($request->exists('quoted_by')) {
             $fill['quoted_by'] = $data['quoted_by'] ?: null;
+        } elseif ($quote) {
+            $fill['quoted_by'] = $this->progress->inferredQuotedBy($discussionMode, false);
+        } elseif (($waitingQuote || $quoteNotNeeded) && ! $afterVisit) {
+            $fill['quoted_by'] = null;
+        }
+        if (Schema::hasColumn('lead_progress', 'quote_after_visit')
+            && ($request->exists('quote_after_visit') || $request->exists('quoted_price') || $request->exists('discussion_mode') || $priceForm)) {
+            $fill['quote_after_visit'] = $afterVisit && ! $quote;
+            if ($fill['quote_after_visit']) {
+                $fill['quoted_by'] = 'provider_visit';
+                $fill['quoted_price'] = null;
+                $fill['price_agreed'] = false;
+                if (Schema::hasColumn('lead_progress', 'customer_price_note')) {
+                    $fill['customer_price_note'] = null;
+                }
+            }
+        }
+        if (Schema::hasColumn('lead_progress', 'no_quote')) {
+            if ($quote || $quoteNotNeeded) {
+                $fill['no_quote'] = false;
+            } elseif ($waitingQuote) {
+                $fill['no_quote'] = true;
+            }
+        }
+        if (Schema::hasColumn('lead_progress', 'quote_not_needed') && $priceForm) {
+            $fill['quote_not_needed'] = $quoteNotNeeded;
         }
         if ($request->exists('second_provider_checked')) {
             $fill['second_provider_checked'] = $request->boolean('second_provider_checked');
@@ -525,6 +630,9 @@ class LeadProgressController extends Controller
     private function resolveAttemptContact(Request $request, Lead $lead, array $data, string $providerName, ?string $providerId = null): array|JsonResponse
     {
         $method = (string) ($data['contact_method'] ?? '');
+        if ($method === 'not_contacted') {
+            return response()->json(['message' => 'Record how the provider was contacted.'], 422);
+        }
         if ($method === 'call') {
             $ref = trim((string) ($data['call_ref'] ?? ''));
             if ($ref !== 'initial' && ! preg_match('/^(followup|superfone|initial):(\d+)$/', $ref, $m)) {

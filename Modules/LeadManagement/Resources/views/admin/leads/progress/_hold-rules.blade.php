@@ -36,9 +36,31 @@
         'family' => $C::HOLD_OPTION_FAMILY,
         'quotes' => $C::HOLD_OPTION_QUOTES,
         'paymentTypes' => $C::HOLD_PAYMENT_TYPES,
+        'quotedPrice' => $isCustomerHold ? (optional($leadProgress['progress'] ?? null)->quoted_price ? (float) $leadProgress['progress']->quoted_price : '') : '',
+        'quoteNotNeeded' => $isCustomerHold && ! empty($leadProgress['progress'])
+            && app(\Modules\LeadManagement\Services\LeadProgressService::class)->progressQuoteNotNeeded($leadProgress['progress']),
+        'customerNote' => $isCustomerHold && ! empty($leadProgress['progress'])
+            ? app(\Modules\LeadManagement\Services\LeadProgressService::class)->progressCustomerPriceNote($leadProgress['progress'])
+            : '',
     ];
 @endphp
 <div id="{{ $prefix }}-followups" class="d-none">
+    @if($isCustomerHold && (!empty($ruleData['quotedPrice']) || !empty($ruleData['customerNote'])))
+        <div class="lp-saved-recap">
+            @if(!empty($ruleData['quotedPrice']))
+                <div class="lp-saved-recap__item">
+                    <span>Quoted price</span>
+                    <strong>₹{{ $ruleData['quotedPrice'] }}</strong>
+                </div>
+            @endif
+            @if(!empty($ruleData['customerNote']))
+                <div class="lp-saved-recap__item">
+                    <span>Customer said</span>
+                    <strong>{{ $ruleData['customerNote'] }}</strong>
+                </div>
+            @endif
+        </div>
+    @endif
     <div id="{{ $prefix }}-said-wrap" class="mb-3 d-none">
         <label class="form-label" for="{{ $prefix }}-said" id="{{ $prefix }}-said-label">What did they say?</label>
         <input id="{{ $prefix }}-said" class="form-control" maxlength="255" data-hold-answer="said" placeholder="Write what was said">
@@ -202,9 +224,9 @@
         if (needs.said && !filled(p + '-said')) return false;
         if (needs.waiting_on && !filled(p + '-waiting-on')) return false;
         if (needs.who_deciding && !filled(p + '-who')) return false;
-        if (needs.price) {
+        if (needs.price && !d.quoteNotNeeded) {
             if (!filled(p + '-quote')) return false;
-            if (!$('#' + p + '-budget-unknown').is(':checked') && !filled(p + '-budget')) return false;
+            if (!$('#' + p + '-budget-unknown').is(':checked') && !filled(p + '-budget') && !(d.customerNote || '').toString().trim()) return false;
         }
         if (needs.provider && !filled(p + '-provider')) return false;
         if (needs.provider_said && !filled(p + '-provider-said')) return false;
@@ -302,7 +324,14 @@
         $('#' + p + '-waiting-wrap').toggleClass('d-none', !needs.waiting_on);
         $('#' + p + '-who-wrap').toggleClass('d-none', !needs.who_deciding);
         $('#' + p + '-who-label').text(whoLabel(option));
-        $('#' + p + '-price').toggleClass('d-none', !needs.price);
+        $('#' + p + '-price').toggleClass('d-none', !needs.price || !!d.quoteNotNeeded);
+        if (needs.price && d.quotedPrice && !filled(p + '-quote')) $('#' + p + '-quote').val(d.quotedPrice);
+        if (needs.price && (d.customerNote || '').toString().trim() && !filled(p + '-budget')) $('#' + p + '-budget-unknown').prop('checked', true);
+        if (needs.price && d.quotedPrice) $('#' + p + '-quote').closest('.col-6').addClass('d-none');
+        if (needs.price && (d.customerNote || '').toString().trim()) {
+            $('#' + p + '-budget').closest('.col-6').addClass('d-none');
+            $('#' + p + '-budget-unknown').closest('.col-12').addClass('d-none');
+        }
         $('#' + p + '-provider-wrap').toggleClass('d-none', !needs.provider);
         $('#' + p + '-provider-said-wrap').toggleClass('d-none', !needs.provider_said);
         $('#' + p + '-provider-reply-wrap').toggleClass('d-none', !needs.provider_reply_at);

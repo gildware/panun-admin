@@ -4,7 +4,6 @@
 
 @push('css_or_js')
 <link rel="stylesheet" href="{{ asset('assets/admin-module/css/employee-dashboard.css') }}?v=2026122626">
-<link rel="stylesheet" href="{{ asset('assets/admin-module/css/employee-progress-premium.css') }}?v=2026101512">
 <style>
     .staff-presence-panel {
         background: #fff;
@@ -271,8 +270,6 @@
 
 @section('content')
 @php
-    $monthly = $employeeData['monthly'] ?? [];
-    $todayDone = $employeeData['today_done'] ?? [];
     $workQueue = $employeeData['work_queue'] ?? [];
     $dashboardEmployees = $employeeData['dashboard_employees'] ?? [];
     $defaultEmployeeId = $employeeData['default_employee_id'] ?? '';
@@ -315,24 +312,6 @@
             </div>
         </div>
 
-        @if($showEmployeeProgress ?? is_admin_employee())
-            <div id="section-progress">
-                @include('adminmodule::partials._employee-progress', [
-                    'todayDone' => $todayDone,
-                    'monthly' => $monthly,
-                    'qualityStatsDaily' => $employeeData['quality_stats_daily'] ?? [],
-                    'qualityStatsMonthly' => $employeeData['quality_stats_monthly'] ?? ($monthly['quality_stats'] ?? []),
-                    'leaderboard' => $employeeData['leaderboard'] ?? [],
-                    'teamRankRowsDaily' => $employeeData['team_rank_rows_daily'] ?? ($employeeData['team_rank_rows'] ?? []),
-                    'teamRankRowsMonthly' => $employeeData['team_rank_rows_monthly'] ?? ($employeeData['team_rank_rows'] ?? []),
-                    'rankMarksChart' => $employeeData['rank_marks_chart'] ?? [],
-                    'progressScopeId' => 'self',
-                    'highlightEmployeeId' => $employeeData['highlight_employee_id'] ?? (string) ($employeeData['user']->id ?? ''),
-                    'progressLayout' => 'employee',
-                ])
-            </div>
-        @endif
-
         @if(app(\Modules\AdminModule\Services\StaffPresenceService::class)->canManageAllStaffActivity(auth()->user()))
             <div class="mb-3 mt-2" id="section-employee-status">
                 @include('adminmodule::admin.partials._staff-presence-widget')
@@ -341,7 +320,6 @@
 
     </div>
 </div>
-@include('adminmodule::partials._employee-progress-info-assets')
 @endsection
 
 @push('script')

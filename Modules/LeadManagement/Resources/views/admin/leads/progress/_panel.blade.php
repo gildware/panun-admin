@@ -23,9 +23,22 @@
         default => 0,
     };
     $customer = is_array($customerTypeEditData ?? null) ? $customerTypeEditData : [];
-    $qualified = ! empty($customer['zone_id']) && ! empty($customer['service_category']);
+    $progressService = app(\Modules\LeadManagement\Services\LeadProgressService::class);
+    $qualifyFacts = $progressService->qualifyFacts($lead, $p);
+    $qualified = collect($qualifyFacts)->every(fn ($fact) => ! empty($fact['ok']));
+    $qualifySaved = collect($qualifyFacts)->filter(fn ($fact) => ! empty($fact['ok']))->count();
+    $qualifyTotal = count($qualifyFacts);
+    $quoteWaiting = $progressService->progressQuoteWaiting($p);
+    $quoteNotNeeded = $progressService->progressQuoteNotNeeded($p);
+    $quoteWaitCopy = $C::quoteWaitCopy($p->discussion_mode);
+    $discussionChoice = $p->discussion_mode === 'not_needed' ? 'book_direct' : ($p->discussion_mode ? 'yes' : '');
+    $confirmationSettled = $progressService->confirmationSettled($p);
     $aiQuote = ! $p->quoted_price && ! empty($ai['quoted_price']) ? $ai['quoted_price'] : null;
     $aiBudget = ! $p->customer_budget && ! $p->budget_unknown && ! empty($ai['customer_budget']) ? $ai['customer_budget'] : null;
+    $quoteAfterVisit = $progressService->progressQuotesAfterVisit($p);
+    $priceQuotedYes = ! $quoteWaiting && ! $quoteNotNeeded && ! empty($p->quoted_price);
+    $customerSaid = $progressService->progressCustomerPriceNote($p);
+    $priceAgreedNo = $priceQuotedYes && ! $p->price_agreed && $customerSaid !== '';
     $confirmAmount = $C::confirmationMoney();
     $confirmAmountValue = old('return_lead_id') == ($lead->id ?? null) && old('amount') !== null
         ? old('amount')
@@ -54,10 +67,16 @@
         || ((int) old('return_lead_id') === (int) $lead->id && ($errors->any() || old('purpose') === 'lead_confirmation'));
     $stepHelp = [
         $C::NEW => 'Call or WhatsApp the customer. Recorded calls and the official WhatsApp count as proof.',
-        $C::QUALIFY => 'Urgency, zone and category are filled in Customer Lead Information.',
+        $C::QUALIFY => 'Save the full job before finding a provider: urgency, zone, area, category, subcategory, when they need it, and job details.',
         $C::FIND_PROVIDER => 'Add each provider you tried. One available provider moves the lead on.',
-        $C::DISCUSSION => 'Save how the provider spoke with the customer, then the quote.',
-        $C::NEGOTIATION => 'Save the quote and budget. Mark agreed only after the customer accepts.',
+        $C::DISCUSSION => 'Ask whether the customer and provider talked about the job.',
+        $C::NEGOTIATION => $quoteNotNeeded
+            ? 'No quote is needed. Continue to confirm the booking.'
+            : ($quoteWaiting
+                ? $quoteWaitCopy['save']
+                : ($priceAgreedNo
+                    ? 'The customer did not agree. Keep negotiating, or cancel the lead.'
+                    : 'Enter the quote, then ask whether the customer agreed.')),
         $C::CONFIRM => match ($p->advance_status) {
             'requested' => 'The '.$confirmAmount.' booking confirmation link is sent. Mark payment received when the customer pays.',
             'paid' => 'Booking confirmation amount received. Create the booking.',
@@ -146,35 +165,61 @@
             <div class="lp-fixing d-none" id="lp-fixing"></div>
             <div class="lp-work" id="lp-work">
                 <div class="lp-step-panel {{ $p->step === $C::NEW ? '' : 'd-none' }}" data-lp-step-panel="{{ $C::NEW }}">
-                    <div class="lp-form">
-                        <div class="lp-sub">Call or WhatsApp the customer. Recorded calls and the official WhatsApp count as proof.</div>
+                    <div class="lp-form lp-form--step">
+                        <div class="lp-step-intro">
+                            <div>
+                                <div class="lp-kicker">First contact</div>
+                                <div class="lp-q__label mb-1">Reach the customer, then save proof</div>
+                                <div class="lp-sub mb-0">A recorded call or the official WhatsApp counts. If you spoke another way, add that contact here.</div>
+                            </div>
+                            <span class="lp-step-badge">Step 1</span>
+                        </div>
                         <div class="lp-actions">
-                            <a href="{{ request()->fullUrlWithQuery(['activity' => 'proof']) }}#lead-activity" class="ld-btn ld-btn-outline">Add other contact</a>
+                            <a href="{{ request()->fullUrlWithQuery(['activity' => 'proof']) }}#lead-activity" class="ld-btn ld-btn-primary">Add other contact</a>
                         </div>
                     </div>
                 </div>
 
                 <div class="lp-step-panel {{ $p->step === $C::QUALIFY ? '' : 'd-none' }}" data-lp-step-panel="{{ $C::QUALIFY }}">
-                    <div class="lp-form">
-                        @if(! $p->urgency || ! $qualified)
-                            <div class="lp-sub">Urgency, zone and category are filled in Customer Lead Information.</div>
-                            <div class="lp-actions">
+                    <div class="lp-form lp-form--step">
+                        <div class="lp-step-intro">
+                            <div>
+                                <div class="lp-kicker">Qualify the job</div>
+                                <div class="lp-q__label mb-1">Save the full job before finding a provider</div>
+                                <div class="lp-sub mb-0">{{ $qualifySaved }} of {{ $qualifyTotal }} facts saved</div>
+                            </div>
+                            <span class="lp-step-badge {{ $qualified ? 'is-ready' : '' }}">{{ $qualified ? 'Ready' : $qualifySaved.'/'.$qualifyTotal }}</span>
+                        </div>
+                        <div class="lp-qualify-meter" aria-hidden="true"><span style="width: {{ $qualifyTotal ? round(($qualifySaved / $qualifyTotal) * 100) : 0 }}%"></span></div>
+                        <div class="lp-facts lp-facts--qualify">
+                            @foreach($qualifyFacts as $fact)
+                                <div class="{{ ! empty($fact['ok']) ? 'is-saved' : 'is-missing' }}">
+                                    <span>{{ $fact['label'] }}</span>
+                                    <strong>{{ ! empty($fact['ok']) ? ($fact['value'] !== '' ? $fact['value'] : 'Saved') : 'Missing' }}</strong>
+                                </div>
+                            @endforeach
+                        </div>
+                        <div class="lp-actions">
+                            @if(! $qualified)
                                 <button type="button" class="ld-btn ld-btn-primary" data-bs-toggle="modal" data-bs-target="#leadCustomerModal">Fill missing details</button>
-                            </div>
-                        @else
-                            <div class="lp-sub">Urgency, zone and category are already saved on this lead.</div>
-                            <div class="lp-actions">
-                                <button type="button" class="ld-btn ld-btn-outline" data-lp-step="{{ $C::FIND_PROVIDER }}">Find provider</button>
-                            </div>
-                        @endif
+                            @else
+                                <div class="lp-ready mb-0">The job is ready. Find a provider next.</div>
+                                <button type="button" class="ld-btn ld-btn-primary" data-lp-step="{{ $C::FIND_PROVIDER }}">Find provider</button>
+                            @endif
+                        </div>
                     </div>
                 </div>
 
                 <div class="lp-step-panel {{ $p->step === $C::FIND_PROVIDER ? '' : 'd-none' }}" data-lp-step-panel="{{ $C::FIND_PROVIDER }}">
-                    @if(! $p->urgency || ! $qualified)
-                        <div class="lp-form">
-                            <div class="lp-kicker mb-2">Finish qualify first</div>
-                            <div class="lp-sub">Fill urgency, zone and category in Customer Lead Information, then add the providers you tried.</div>
+                    @if(! $qualified)
+                        <div class="lp-form lp-form--step">
+                            <div class="lp-step-intro">
+                                <div>
+                                    <div class="lp-kicker">Find provider</div>
+                                    <div class="lp-q__label mb-1">Finish qualify first</div>
+                                    <div class="lp-sub mb-0">Save the full job, then add the providers you tried.</div>
+                                </div>
+                            </div>
                             <div class="lp-actions">
                                 <button type="button" class="ld-btn ld-btn-primary" data-bs-toggle="modal" data-bs-target="#leadCustomerModal">Fill missing details</button>
                             </div>
@@ -202,28 +247,58 @@
                 </div>
 
                 <div class="lp-step-panel {{ $p->step === $C::DISCUSSION ? '' : 'd-none' }}" data-lp-step-panel="{{ $C::DISCUSSION }}">
-                    <form class="lp-form" action="{{ route('admin.lead.progress.details', $lead->id) }}" id="lp-discussion">
-                        <div class="lp-grid lp-grid--2">
+                    <form class="lp-form lp-form--step" action="{{ route('admin.lead.progress.details', $lead->id) }}" id="lp-discussion">
+                        <div class="lp-step-intro">
+                            <div>
+                                <div class="lp-kicker">Provider discussion</div>
+                                <div class="lp-q__label mb-0">Did the customer and provider talk about the job?</div>
+                            </div>
+                            <span class="lp-step-badge">Step 4</span>
+                        </div>
+                        <div class="lp-q">
+                            <div class="lp-q__label d-none">Did the customer and provider talk about the job?</div>
+                            <div class="lp-choice-grid lp-choice-grid--3">
+                                <label class="lp-choice">
+                                    <input type="radio" name="discussion_choice" value="yes" data-lp-discussion-choice @checked($discussionChoice === 'yes')>
+                                    <span>
+                                        <strong>Yes, they talked</strong>
+                                        <small>Save how they spoke and which provider</small>
+                                    </span>
+                                </label>
+                                <label class="lp-choice">
+                                    <input type="radio" name="discussion_choice" value="not_yet" data-lp-discussion-choice @checked($discussionChoice === '')>
+                                    <span>
+                                        <strong>Not yet</strong>
+                                        <small>Stay here and arrange the talk</small>
+                                    </span>
+                                </label>
+                                <label class="lp-choice">
+                                    <input type="radio" name="discussion_choice" value="book_direct" data-lp-discussion-choice @checked($discussionChoice === 'book_direct')>
+                                    <span>
+                                        <strong>Book without talking</strong>
+                                        <small>Skip the provider talk</small>
+                                    </span>
+                                </label>
+                            </div>
+                        </div>
+                        <div class="lp-grid lp-grid--2 {{ $discussionChoice === 'yes' ? '' : 'd-none' }}" data-lp-discussion-talked>
                             <div>
                                 <label class="form-label">How they spoke</label>
-                                <select name="discussion_mode" class="form-select js-select" required data-dropdown-parent="#lead-progress">
+                                <select name="discussion_mode" class="form-select js-select" data-dropdown-parent="#lead-progress" data-lp-discussion-mode>
                                     <option value="">Select</option>
-                                    @foreach($C::DISCUSSION_MODES as $k => $v)<option value="{{ $k }}" @selected($p->discussion_mode === $k)>{{ $v }}</option>@endforeach
+                                    @foreach($C::DISCUSSION_TALKED_MODES as $k => $v)<option value="{{ $k }}" @selected($p->discussion_mode === $k)>{{ $v }}</option>@endforeach
                                 </select>
                             </div>
                             <div>
                                 <label class="form-label">Provider</label>
-                                <select name="discussion_attempt_id" class="form-select js-select" data-dropdown-parent="#lead-progress">
+                                <select name="discussion_attempt_id" class="form-select js-select" data-dropdown-parent="#lead-progress" data-lp-discussion-provider>
                                     <option value="">{{ $lp['attempts']->isEmpty() ? 'Add a provider first' : 'Select' }}</option>
                                     @foreach($lp['attempts'] as $a)<option value="{{ $a->id }}" @selected($discussionAttempt?->id === $a->id)>{{ $a->provider_name }}</option>@endforeach
                                 </select>
                             </div>
-                            <div>
-                                <label class="form-label">Quoted price (₹)</label>
-                                <input type="number" min="0" step="1" name="quoted_price" class="form-control" value="{{ $p->quoted_price ? (float) $p->quoted_price : ($aiQuote ?: '') }}">
-                            </div>
                         </div>
-                        @if($aiQuote && ! $p->quoted_price)<div class="lp-sub mt-1">AI heard a quote of {{ $money($aiQuote) }}. Check it, then save.</div>@endif
+                        <div class="lp-sub {{ $discussionChoice === 'book_direct' ? '' : 'd-none' }}" data-lp-discussion-direct>The customer will book without talking to the provider. Next, quote a price only if they need one.</div>
+                        <div class="lp-sub {{ $discussionChoice === '' ? '' : 'd-none' }}" data-lp-discussion-wait>They have not talked yet. Save this, then arrange the discussion.</div>
                         <div class="lp-actions">
                             <button type="button" class="ld-btn ld-btn-outline" data-lp-step="{{ $C::FIND_PROVIDER }}">Change provider</button>
                             <button class="ld-btn ld-btn-primary">Save</button>
@@ -232,46 +307,95 @@
                 </div>
 
                 <div class="lp-step-panel {{ $p->step === $C::NEGOTIATION ? '' : 'd-none' }}" data-lp-step-panel="{{ $C::NEGOTIATION }}">
-                    <form class="lp-form" action="{{ route('admin.lead.progress.details', $lead->id) }}" id="lp-price">
-                        <div class="lp-grid lp-grid--2">
+                    <form class="lp-form lp-form--step" action="{{ route('admin.lead.progress.details', $lead->id) }}" id="lp-price" data-lp-site-visit="{{ $p->discussion_mode === 'site_visit' ? '1' : '0' }}">
+                        <div class="lp-step-intro">
                             <div>
-                                <label class="form-label">Quoted price (₹)</label>
-                                <input type="number" min="0" step="1" name="quoted_price" class="form-control" value="{{ $p->quoted_price ? (float) $p->quoted_price : ($aiQuote ?: '') }}" required>
+                                <div class="lp-kicker">Price negotiation</div>
+                                <div class="lp-q__label mb-0">{{ $quoteNotNeeded ? 'No quote is needed. Continue to confirm the booking.' : ($quoteWaiting ? $quoteWaitCopy['save'] : 'Enter the quote, then ask whether the customer agreed.') }}</div>
                             </div>
-                            <div>
-                                <label class="form-label">Customer budget (₹)</label>
-                                <input type="number" min="0" step="1" name="customer_budget" class="form-control" value="{{ $p->customer_budget ? (float) $p->customer_budget : ($aiBudget ?: '') }}" @disabled($p->budget_unknown)>
+                            <span class="lp-step-badge">Step 5</span>
+                        </div>
+                        <input type="hidden" name="quote_after_visit" value="{{ $quoteAfterVisit ? '1' : '0' }}" data-lp-quote-after-visit>
+                        <input type="hidden" name="price_agreed" value="{{ $p->price_agreed ? '1' : '0' }}" data-lp-price-agreed>
+                        <div class="lp-q">
+                            <div class="lp-q__label">Has the price been quoted?</div>
+                            <div class="lp-choice-grid lp-choice-grid--3">
+                                <label class="lp-choice">
+                                    <input type="radio" name="price_quoted_choice" value="yes" data-lp-price-quoted @checked($priceQuotedYes)>
+                                    <span>
+                                        <strong>Yes</strong>
+                                        <small>Enter the quoted price</small>
+                                    </span>
+                                </label>
+                                <label class="lp-choice">
+                                    <input type="radio" name="price_quoted_choice" value="wait" data-lp-price-quoted @checked($quoteWaiting)>
+                                    <span>
+                                        <strong>{{ $quoteWaitCopy['choice'] }}</strong>
+                                        <small>{{ $quoteWaitCopy['help'] }}</small>
+                                    </span>
+                                </label>
+                                <label class="lp-choice">
+                                    <input type="radio" name="price_quoted_choice" value="none" data-lp-price-quoted @checked($quoteNotNeeded)>
+                                    <span>
+                                        <strong>No quote needed</strong>
+                                        <small>Customer does not need a price</small>
+                                    </span>
+                                </label>
                             </div>
                         </div>
-                        <div class="lp-pills mt-2">
-                            <input type="hidden" name="budget_unknown" value="0">
-                            <label class="lp-pill"><input type="checkbox" name="budget_unknown" value="1" @checked($p->budget_unknown)> <span>Customer did not share budget</span></label>
-                            <input type="hidden" name="price_agreed" value="0">
-                            <label class="lp-pill"><input type="checkbox" name="price_agreed" value="1" @checked($p->price_agreed)> <span>Customer agreed to the price</span></label>
-                        </div>
-                        <div class="lp-grid lp-grid--2 mt-2">
-                            <div>
-                                <label class="form-label">Who quoted</label>
-                                <select name="quoted_by" class="form-select js-select" data-dropdown-parent="#lead-progress">
-                                    <option value="">Select</option>
-                                    @foreach($C::QUOTED_BY as $k => $v)<option value="{{ $k }}" @selected($p->quoted_by === $k)>{{ $v }}</option>@endforeach
-                                </select>
+                        <div class="lp-sub mb-2 {{ $quoteWaiting ? '' : 'd-none' }}" data-lp-quote-after-visit-help>{{ $quoteWaitCopy['save'] }}</div>
+                        <div class="lp-sub mb-2 {{ $quoteNotNeeded ? '' : 'd-none' }}" data-lp-quote-not-needed-help>No price will be saved. Continue to confirm the booking.</div>
+                        <div data-lp-quote-fields class="{{ $priceQuotedYes ? '' : 'd-none' }}">
+                            <div class="lp-q lp-q--sub">
+                                <div class="lp-q__label">Quoted price (₹)</div>
+                                <input type="number" min="0" step="1" name="quoted_price" class="form-control" value="{{ $p->quoted_price ? (float) $p->quoted_price : ($aiQuote ?: '') }}" data-lp-quoted-price>
                             </div>
-                            <div>
-                                <label class="form-label">Second provider checked</label>
-                                <select name="second_provider_checked" class="form-select js-select" data-dropdown-parent="#lead-progress">
-                                    <option value="">Select</option>
-                                    <option value="1" @selected($p->second_provider_checked === true)>Yes</option>
-                                    <option value="0" @selected($p->second_provider_checked === false)>No</option>
-                                </select>
+                            @if($aiQuote && ! $p->quoted_price)<div class="lp-sub mt-1">AI heard a quote of {{ $money($aiQuote) }}. Check it, then save.</div>@endif
+                            <div class="lp-q {{ ($priceQuotedYes && ($p->quoted_price || $aiQuote)) ? '' : 'd-none' }}" data-lp-agreed-question>
+                                <div class="lp-q__label">Did the customer agree to this price?</div>
+                                <div class="lp-choice-grid">
+                                    <label class="lp-choice">
+                                        <input type="radio" name="price_agreed_choice" value="yes" data-lp-price-agreed-choice @checked($p->price_agreed)>
+                                        <span>
+                                            <strong>Yes</strong>
+                                            <small>They accepted the quote</small>
+                                        </span>
+                                    </label>
+                                    <label class="lp-choice">
+                                        <input type="radio" name="price_agreed_choice" value="no" data-lp-price-agreed-choice @checked($priceAgreedNo)>
+                                        <span>
+                                            <strong>No</strong>
+                                            <small>Write what they said</small>
+                                        </span>
+                                    </label>
+                                </div>
+                            </div>
+                            <div class="lp-q lp-q--sub {{ $priceAgreedNo ? '' : 'd-none' }}" data-lp-customer-said>
+                                <div class="lp-q__label">What did the customer say?</div>
+                                <textarea name="customer_price_note" class="form-control" rows="3" maxlength="500" placeholder="Write what the customer said about the price" data-lp-customer-price-note>{{ $customerSaid }}</textarea>
                             </div>
                         </div>
-                        <div class="lp-actions"><button class="ld-btn ld-btn-primary">Save price</button></div>
+                        <div class="lp-disagree {{ $priceAgreedNo ? '' : 'd-none' }}" data-lp-disagree-next>
+                            <div class="lp-sub">The customer did not agree. Change the quote to keep negotiating, or cancel the lead.</div>
+                            <div class="lp-actions">
+                                <button type="button" class="ld-btn ld-btn-outline" data-lp-cancel-lead>Cancel lead</button>
+                            </div>
+                        </div>
+                        <div class="lp-actions {{ ($quoteWaiting || $quoteNotNeeded || $p->price_agreed || $priceAgreedNo) ? '' : 'd-none' }}" data-lp-price-save>
+                            <button class="ld-btn ld-btn-primary" data-lp-price-save-label>{{ ($quoteWaiting || $quoteNotNeeded) ? 'Save' : 'Save price' }}</button>
+                        </div>
                     </form>
                 </div>
 
                 <div class="lp-step-panel {{ $p->step === $C::CONFIRM ? '' : 'd-none' }}" data-lp-step-panel="{{ $C::CONFIRM }}">
-                    <form class="lp-form" action="{{ route('admin.lead.progress.advance', $lead->id) }}" id="lp-advance">
+                    <form class="lp-form lp-form--step" action="{{ route('admin.lead.progress.advance', $lead->id) }}" id="lp-advance">
+                        <div class="lp-step-intro">
+                            <div>
+                                <div class="lp-kicker">Confirm booking</div>
+                                <div class="lp-q__label mb-0">Collect the {{ $confirmAmount }} booking confirmation amount</div>
+                            </div>
+                            <span class="lp-step-badge {{ $advanceDone ? 'is-ready' : '' }}">{{ $advanceDone ? 'Ready' : 'Step 6' }}</span>
+                        </div>
                         <input type="hidden" name="advance_status" value="{{ $advanceStatus }}">
                         <ol class="lp-advance">
                             @foreach($advanceTrail as $i => $item)
@@ -491,6 +615,17 @@
     .lp-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: .45rem; margin-top: .55rem; }
     .lp-facts > div { background: #f8fafc; border: 1px solid var(--ld-border, #e2e5eb); border-radius: 8px; padding: .4rem .55rem; }
     .lp-facts > div > span:first-child { display: block; font-size: .68rem; color: var(--ld-muted, #5e6472); }
+    .lp-facts--qualify { margin-top: .7rem; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: .55rem; }
+    .lp-facts--qualify > div { min-height: 74px; padding: .6rem .7rem; border-radius: 12px; }
+    .lp-facts--qualify > div.is-saved { background: #f0fdf4; border-color: #bbf7d0; }
+    .lp-facts--qualify > div.is-missing { background: #fff7ed; border-color: #fed7aa; }
+    .lp-facts--qualify strong { display: block; margin-top: .2rem; font-size: .82rem; overflow-wrap: anywhere; }
+    .lp-form--step { padding: .85rem .9rem; border-radius: 14px; background: linear-gradient(180deg, #fff 0%, #fbfcfe 100%); }
+    .lp-step-intro { display: flex; align-items: flex-start; justify-content: space-between; gap: .75rem; margin-bottom: .75rem; }
+    .lp-step-badge { flex: 0 0 auto; padding: .22rem .55rem; border-radius: 999px; background: #f4f5fb; color: #25274D; font-size: .7rem; font-weight: 700; }
+    .lp-step-badge.is-ready { background: #dcfce7; color: #166534; }
+    .lp-qualify-meter { height: 6px; border-radius: 999px; background: #eef1f6; overflow: hidden; }
+    .lp-qualify-meter span { display: block; height: 100%; background: #25274D; border-radius: inherit; }
     .lp-ai { margin-top: .45rem; padding: .4rem .6rem; border: 1px solid #e9d5ff; border-left: 3px solid #8b5cf6; background: #faf5ff; border-radius: 8px; }
     .lp-ai__row { display: flex; gap: .6rem; align-items: flex-start; }
     .lp-ai__text { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
@@ -525,6 +660,28 @@
     .lp-date .material-icons, .lp-file .material-icons { font-size: 18px; color: #5e6472; }
     .lp-date:focus-within, .lp-file:focus-within { background: #fff; border-color: var(--ld-primary, #25274D); box-shadow: 0 0 0 3px rgba(37, 39, 77, .12); }
     .lp-presets { display: flex; flex-wrap: wrap; gap: .35rem; margin-top: .5rem; }
+    .lp-q { margin: 0 0 .7rem; }
+    .lp-q__label { font-size: .82rem; font-weight: 700; color: var(--ld-text, #18181a); margin-bottom: .35rem; }
+    .lp-q--sub { margin-left: .15rem; padding-left: .7rem; border-left: 2px solid #e2e5eb; }
+    .lp-choice-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; }
+    .lp-choice-grid--3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .lp-choice { margin: 0; position: relative; }
+    .lp-choice input { position: absolute; opacity: 0; pointer-events: none; }
+    .lp-choice span {
+        display: block; min-height: 64px; padding: .65rem .75rem; border: 1px solid var(--ld-border, #e2e5eb);
+        border-radius: 10px; background: #fff; cursor: pointer;
+    }
+    .lp-choice strong, .lp-choice small { display: block; text-transform: none; }
+    .lp-choice strong { font-size: .86rem; color: var(--ld-text, #18181a); }
+    .lp-choice small { margin-top: .15rem; font-size: .74rem; font-weight: 500; color: var(--ld-muted, #5e6472); }
+    .lp-choice input:checked + span, .lp-choice input:focus-visible + span {
+        border-color: var(--ld-primary, #25274D); background: #f4f5fb; box-shadow: 0 0 0 3px rgba(37, 39, 77, .08);
+    }
+    .lp-disagree { margin: .2rem 0 .55rem; padding: .55rem .65rem; border-radius: 8px; background: #fff7ed; }
+    @media (max-width: 700px) { .lp-choice-grid, .lp-choice-grid--3 { grid-template-columns: 1fr; } }
+    .lp-checks { display: flex; flex-direction: column; align-items: flex-start; gap: .4rem; }
+    .lp-check { display: inline-flex; align-items: center; gap: .45rem; margin: 0; font-size: .82rem; font-weight: 600; color: var(--ld-text, #18181a); cursor: pointer; }
+    .lp-check .form-check-input { margin: 0; width: 1rem; height: 1rem; flex: 0 0 auto; cursor: pointer; }
     .lp-pills { display: flex; flex-wrap: wrap; gap: .4rem; }
     .lp-pill { margin: 0; position: relative; }
     .lp-pill input { position: absolute; opacity: 0; pointer-events: none; }
@@ -532,6 +689,7 @@
         display: inline-flex; align-items: center; gap: .25rem; padding: .38rem .7rem;
         border: 1px solid var(--ld-border, #e2e5eb); border-radius: 999px; background: #fff;
         color: var(--ld-text, #18181a); font-size: .75rem; font-weight: 600; cursor: pointer; line-height: 1.2;
+        text-transform: none;
     }
     .lp-pill .material-icons { font-size: 15px; }
     .lp-pill input:checked + span, .lp-pill input:focus-visible + span, button.lp-pill:hover, button.lp-pill.is-active {
@@ -1118,19 +1276,154 @@
     initSelects(root);
     if (root.querySelector('[data-lp-step-panel]')) showStep(viewedStep);
 
-    var details = document.getElementById('lp-price') || document.getElementById('lp-discussion');
-    if (details && details.budget_unknown) {
-        var unknown = details.querySelector('input[type=checkbox][name=budget_unknown]');
-        if (unknown) unknown.addEventListener('change', function () {
-            details.customer_budget.disabled = this.checked;
-            if (this.checked) details.customer_budget.value = '';
-        });
+    var details = document.getElementById('lp-price');
+    function selectedValue(form, name) {
+        var el = form.querySelector('[name="' + name + '"]:checked');
+        return el ? el.value : '';
     }
+    function setBox(el, show) {
+        if (el) el.classList.toggle('d-none', !show);
+    }
+    function clearRadios(form, name) {
+        form.querySelectorAll('[name="' + name + '"]').forEach(function (el) { el.checked = false; });
+    }
+    function syncDiscussionFlow(form) {
+        if (!form) return;
+        var choice = selectedValue(form, 'discussion_choice');
+        var talked = form.querySelector('[data-lp-discussion-talked]');
+        var mode = form.querySelector('[data-lp-discussion-mode]');
+        var provider = form.querySelector('[data-lp-discussion-provider]');
+        setBox(talked, choice === 'yes');
+        setBox(form.querySelector('[data-lp-discussion-direct]'), choice === 'book_direct');
+        setBox(form.querySelector('[data-lp-discussion-wait]'), choice === 'not_yet');
+        if (mode) {
+            mode.disabled = choice !== 'yes';
+            setRequired(mode, choice === 'yes');
+            if (choice !== 'yes') mode.value = '';
+        }
+        if (provider) {
+            provider.disabled = choice !== 'yes';
+            setRequired(provider, choice === 'yes');
+        }
+    }
+    root.querySelectorAll('#lp-discussion').forEach(function (form) {
+        form.addEventListener('change', function () { syncDiscussionFlow(form); });
+        form.addEventListener('submit', function (e) {
+            var choice = selectedValue(form, 'discussion_choice');
+            var error = '';
+            if (!choice) error = 'Choose whether they talked about the job.';
+            else if (choice === 'yes' && !form.querySelector('[data-lp-discussion-mode]')?.value) error = 'Choose how they talked about the job.';
+            else if (choice === 'yes' && !form.querySelector('[data-lp-discussion-provider]')?.value) error = 'Choose the provider they talked with.';
+            if (!error) return;
+            e.preventDefault();
+            e.stopImmediatePropagation();
+            notify('error', error);
+        }, true);
+        syncDiscussionFlow(form);
+    });
+    function syncPriceFlow(form) {
+        if (!form || form.dataset.lpPriceSyncing === '1') return;
+        form.dataset.lpPriceSyncing = '1';
+        try {
+        syncPriceFlowNow(form);
+        } finally {
+            form.dataset.lpPriceSyncing = '0';
+        }
+    }
+    function syncPriceFlowNow(form) {
+        if (!form) return;
+        var quotedChoice = selectedValue(form, 'price_quoted_choice');
+        var agreedChoice = selectedValue(form, 'price_agreed_choice');
+        var price = form.querySelector('[data-lp-quoted-price]');
+        var said = form.querySelector('[data-lp-customer-price-note]');
+        var after = form.querySelector('[data-lp-quote-after-visit]');
+        var agreed = form.querySelector('[data-lp-price-agreed]');
+        var help = form.querySelector('[data-lp-quote-after-visit-help]');
+        var save = form.querySelector('[data-lp-price-save]');
+        var saveLabel = form.querySelector('[data-lp-price-save-label]');
+        var waiting = quotedChoice === 'visit' || quotedChoice === 'wait';
+        var skipped = quotedChoice === 'none';
+        var quotedYes = quotedChoice === 'yes';
+        var hasPrice = !!(price && String(price.value || '').trim() !== '');
+        var hasSaid = !!(said && String(said.value || '').trim() !== '');
+        if (waiting || skipped) {
+            if (price) price.value = '';
+            if (said) said.value = '';
+            clearRadios(form, 'price_agreed_choice');
+            agreedChoice = '';
+            hasPrice = false;
+            hasSaid = false;
+        }
+        if (!quotedYes || !hasPrice) {
+            clearRadios(form, 'price_agreed_choice');
+            agreedChoice = '';
+        }
+        if (agreedChoice !== 'no' && said) said.value = '';
+        hasSaid = !!(said && String(said.value || '').trim() !== '');
+        if (after) after.value = (waiting && form.getAttribute('data-lp-site-visit') === '1') ? '1' : '0';
+        if (agreed) agreed.value = (!waiting && !skipped && agreedChoice === 'yes') ? '1' : '0';
+        setBox(help, waiting);
+        setBox(form.querySelector('[data-lp-quote-not-needed-help]'), skipped);
+        form.querySelectorAll('[data-lp-quote-fields]').forEach(function (box) {
+            box.classList.toggle('d-none', !quotedYes);
+        });
+        setBox(form.querySelector('[data-lp-agreed-question]'), quotedYes && hasPrice);
+        setBox(form.querySelector('[data-lp-customer-said]'), quotedYes && hasPrice && agreedChoice === 'no');
+        setBox(form.querySelector('[data-lp-disagree-next]'), quotedYes && hasPrice && agreedChoice === 'no' && hasSaid);
+        setBox(save, waiting || skipped || (quotedYes && hasPrice && (agreedChoice === 'yes' || (agreedChoice === 'no' && hasSaid))));
+        if (saveLabel) saveLabel.textContent = (waiting || skipped) ? 'Save' : (agreedChoice === 'no' ? 'Save what the customer said' : 'Save price');
+        if (price) {
+            price.disabled = !quotedYes;
+            setRequired(price, quotedYes);
+        }
+        if (said) {
+            said.disabled = !(quotedYes && hasPrice && agreedChoice === 'no');
+            setRequired(said, quotedYes && hasPrice && agreedChoice === 'no');
+        }
+    }
+    function priceFlowError(form) {
+        var quotedChoice = selectedValue(form, 'price_quoted_choice');
+        if (!quotedChoice) return 'Choose whether the price has been quoted.';
+        if (quotedChoice === 'visit' || quotedChoice === 'wait' || quotedChoice === 'none') return '';
+        var price = form.querySelector('[data-lp-quoted-price]');
+        var said = form.querySelector('[data-lp-customer-price-note]');
+        var agreedChoice = selectedValue(form, 'price_agreed_choice');
+        if (!price || String(price.value || '').trim() === '') return 'Enter the quoted price.';
+        if (agreedChoice !== 'yes' && agreedChoice !== 'no') return 'Choose whether the customer agreed to the price.';
+        if (agreedChoice === 'no' && (!said || String(said.value || '').trim() === '')) return 'Write what the customer said.';
+        return '';
+    }
+    root.querySelectorAll('#lp-price').forEach(function (form) {
+        form.addEventListener('change', function () { syncPriceFlow(form); });
+        var price = form.querySelector('[data-lp-quoted-price]');
+        var said = form.querySelector('[data-lp-customer-price-note]');
+        if (price) price.addEventListener('input', function () { syncPriceFlow(form); });
+        if (said) said.addEventListener('input', function () { syncPriceFlow(form); });
+        form.addEventListener('submit', function (e) {
+            syncPriceFlow(form);
+            var error = priceFlowError(form);
+            if (!error) return;
+            e.preventDefault();
+            e.stopImmediatePropagation();
+            notify('error', error);
+        }, true);
+        syncPriceFlow(form);
+    });
+    root.querySelectorAll('[data-lp-cancel-lead]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+            var pill = document.querySelector('#lead-status-actions .lead-status-pill[data-base-type="cancel"]');
+            if (pill) {
+                pill.click();
+                return;
+            }
+            if (typeof window.openCustomerCancelModal === 'function') window.openCustomerCancelModal();
+        });
+    });
     var apply = document.querySelector('[data-lp-apply-ai]');
     if (apply) apply.addEventListener('click', function () {
         var ai = @json($ai);
         var customerModal = document.getElementById('leadCustomerModal');
-        var needsCustomer = @json(! $p->urgency || ! $qualified);
+        var needsCustomer = @json(! $qualified);
         if (needsCustomer && customerModal) {
             var urgency = customerModal.querySelector('[name="urgency"]');
             if (ai.urgency && urgency && !urgency.value) urgency.value = ai.urgency;
@@ -1139,9 +1432,10 @@
             return;
         }
         if (details) {
-            ['quoted_price', 'customer_budget'].forEach(function (k) {
+            ['quoted_price'].forEach(function (k) {
                 if (ai[k] && details[k] && !details[k].value && !details[k].disabled) details[k].value = ai[k];
             });
+            syncPriceFlow(details);
             details.scrollIntoView({ block: 'center' });
         }
     });

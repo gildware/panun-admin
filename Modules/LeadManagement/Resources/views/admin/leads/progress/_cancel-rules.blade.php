@@ -45,6 +45,8 @@
         'nextAvailable' => $C::PROVIDER_NEXT_AVAILABLE,
         'providerSearch' => route('admin.lead.search-providers'),
         'stepLabel' => $C::stepLabel($cancelStep),
+        'discussionLabels' => $C::DISCUSSION_MODES,
+        'quotedByLabels' => $C::QUOTED_BY,
     ];
     $neededAt = $cp->customer_needed_at ? $cp->customer_needed_at->format('Y-m-d\TH:i') : '';
     $slotAt = $cp->slot_offered_at ? $cp->slot_offered_at->format('Y-m-d\TH:i') : '';
@@ -63,6 +65,7 @@
     #customerCancelModal .lp-date:focus-within { background: #fff; border-color: #25274D; box-shadow: 0 0 0 3px rgba(37, 39, 77, .12); }
 </style>
 <div id="lp-cancel-followups" class="d-none">
+    <div id="lp-cancel-saved-recap" class="lp-saved-recap d-none"></div>
     <div id="lp-cancel-done-wrap" class="mb-3 d-none">
         <label class="form-label" for="lp-cancel-done-by">Who completed the job?</label>
         <select id="lp-cancel-done-by" class="form-control js-select" data-dropdown-parent="#customerCancelModal" data-cancel-answer="done_by">
@@ -325,9 +328,10 @@
         if (needs.service && !filled('lp-cancel-service')) return false;
         if (needs.discussion && !filled('lp-cancel-discussion')) return false;
         if (needs.second_provider && $('#lp-cancel-second-provider').val() === '') return false;
-        if (needs.price) {
+        if (needs.price && document.getElementById('customerCancelModal')?.getAttribute('data-quote-not-needed') !== '1') {
             if (!filled('lp-cancel-quote') || !filled('lp-cancel-quoted-by')) return false;
-            if (!$('#lp-cancel-budget-unknown').is(':checked') && !filled('lp-cancel-budget')) return false;
+            var savedNote = (document.getElementById('customerCancelModal')?.getAttribute('data-customer-note') || '').toString().trim();
+            if (!$('#lp-cancel-budget-unknown').is(':checked') && !filled('lp-cancel-budget') && !savedNote) return false;
         }
         if (needs.fee && (!filled('lp-cancel-fee-type') || !filled('lp-cancel-fee-amount'))) return false;
         if (needs.correct_fee && !filled('lp-cancel-correct-fee')) return false;
@@ -702,6 +706,75 @@
             rendering = false;
         }
     }
+    function prefillSavedCancelFacts() {
+        var modalEl = document.getElementById('customerCancelModal');
+        if (!modalEl) return;
+        var quote = (modalEl.getAttribute('data-quoted-price') || '').toString();
+        var quotedBy = (modalEl.getAttribute('data-quoted-by') || '').toString();
+        var discussion = (modalEl.getAttribute('data-discussion-mode') || '').toString();
+        var second = (modalEl.getAttribute('data-second-provider') || '').toString();
+        var tried = parseInt(modalEl.getAttribute('data-providers-tried') || '0', 10) || 0;
+        if (quote && !filled('lp-cancel-quote')) $('#lp-cancel-quote').val(quote);
+        if (quotedBy && !$('#lp-cancel-quoted-by').val()) {
+            $('#lp-cancel-quoted-by').val(quotedBy);
+            if ($('#lp-cancel-quoted-by').data('select2')) $('#lp-cancel-quoted-by').trigger('change.select2');
+        }
+        if (discussion && !$('#lp-cancel-discussion').val()) {
+            $('#lp-cancel-discussion').val(discussion);
+            if ($('#lp-cancel-discussion').data('select2')) $('#lp-cancel-discussion').trigger('change.select2');
+        }
+        if ($('#lp-cancel-second-provider').val() === '') {
+            if (second === '1' || second === '0') $('#lp-cancel-second-provider').val(second);
+            else if (tried >= 2) $('#lp-cancel-second-provider').val('1');
+            if ($('#lp-cancel-second-provider').data('select2')) $('#lp-cancel-second-provider').trigger('change.select2');
+        }
+        if ((modalEl.getAttribute('data-customer-note') || '').toString().trim() && !$('#lp-cancel-budget').val()) {
+            $('#lp-cancel-budget-unknown').prop('checked', true);
+        }
+    }
+    function renderSavedCancelRecap() {
+        var modalEl = document.getElementById('customerCancelModal');
+        if (!modalEl) return;
+        var $recap = $('#lp-cancel-saved-recap').empty();
+        var chips = [];
+        var quote = (modalEl.getAttribute('data-quoted-price') || '').toString();
+        var note = (modalEl.getAttribute('data-customer-note') || '').toString().trim();
+        var discussion = (modalEl.getAttribute('data-discussion-mode') || '').toString();
+        var quotedBy = (modalEl.getAttribute('data-quoted-by') || '').toString();
+        if (quote) chips.push(['Quoted price', '₹' + quote]);
+        if (note) chips.push(['Customer said', note]);
+        if (discussion) chips.push(['Discussion', (d.discussionLabels || {})[discussion] || discussion.replace(/_/g, ' ')]);
+        if (quote && quotedBy) chips.push(['Who quoted', (d.quotedByLabels || {})[quotedBy] || quotedBy.replace(/_/g, ' ')]);
+        chips.forEach(function (chip) {
+            var $item = $('<div class="lp-saved-recap__item"></div>');
+            $item.append($('<span></span>').text(chip[0]));
+            $item.append($('<strong></strong>').text(chip[1]));
+            $recap.append($item);
+        });
+        $recap.toggleClass('d-none', !chips.length);
+        if (quote && filled('lp-cancel-quote')) {
+            $('#lp-cancel-quote').closest('.col-6').addClass('d-none');
+        }
+        if (quotedBy && filled('lp-cancel-quoted-by')) {
+            $('#lp-cancel-quoted-by').closest('.col-6').addClass('d-none');
+        }
+        if (note) {
+            $('#lp-cancel-budget').closest('.col-6').addClass('d-none');
+            $('#lp-cancel-budget-unknown').closest('.col-12').addClass('d-none');
+        }
+        if (discussion && filled('lp-cancel-discussion')) {
+            $('#lp-cancel-discussion').closest('.col-6').addClass('d-none');
+        }
+        var discussionVisible = !$('#lp-cancel-discussion').closest('.col-6').hasClass('d-none');
+        var secondVisible = !$('#lp-cancel-second-provider-wrap').hasClass('d-none');
+        $('#lp-cancel-provider').toggleClass('d-none', !discussionVisible && !secondVisible);
+        var priceVisible = $('#lp-cancel-price .col-6, #lp-cancel-price .col-12').filter(function () {
+            return !this.classList.contains('d-none');
+        }).length > 0;
+        if ($('#lp-cancel-price').hasClass('d-none') === false && !priceVisible) {
+            $('#lp-cancel-price').addClass('d-none');
+        }
+    }
     function renderCancelForm() {
         var reason = d.reasons[$r.val()] || {};
         var option = optionName();
@@ -720,6 +793,7 @@
             return;
         }
         ensureProviderRows(needs);
+        prefillSavedCancelFacts();
         $('#lp-cancel-done-wrap').toggleClass('d-none', !needs.done_by);
         $('#lp-cancel-buying-wrap').toggleClass('d-none', !needs.buying);
         $('#lp-cancel-solved-wrap').toggleClass('d-none', !needs.solved);
@@ -736,7 +810,13 @@
         $('#lp-cancel-provider').toggleClass('d-none', !needs.discussion && !needs.second_provider);
         $('#lp-cancel-discussion').closest('.col-6').toggleClass('d-none', !needs.discussion);
         $('#lp-cancel-second-provider-wrap').toggleClass('d-none', !needs.second_provider);
-        $('#lp-cancel-price').toggleClass('d-none', !needs.price);
+        var quoteNotNeeded = document.getElementById('customerCancelModal')?.getAttribute('data-quote-not-needed') === '1';
+        $('#lp-cancel-price').toggleClass('d-none', !needs.price || quoteNotNeeded);
+        $('#lp-cancel-quote').closest('.col-6').removeClass('d-none');
+        $('#lp-cancel-quoted-by').closest('.col-6').removeClass('d-none');
+        $('#lp-cancel-budget').closest('.col-6').removeClass('d-none');
+        $('#lp-cancel-budget-unknown').closest('.col-12').removeClass('d-none');
+        renderSavedCancelRecap();
         $('#lp-cancel-fee').toggleClass('d-none', !needs.fee);
         $('#lp-cancel-correct-fee-wrap').toggleClass('d-none', !needs.correct_fee);
         $('#lp-cancel-last-customer-wrap').toggleClass('d-none', !needs.last_customer);
@@ -744,6 +824,8 @@
         $('#lp-cancel-competitor-wrap').toggleClass('d-none', !showWho);
         $('#lp-cancel-who-label').text(whoLabel(option));
         clearHiddenFollowups();
+        prefillSavedCancelFacts();
+        renderSavedCancelRecap();
         showWho = needs.who || needs.competitor || extraWhoNeeded();
         $('#lp-cancel-competitor-wrap').toggleClass('d-none', !showWho);
         $('#lp-cancel-who-label').text(whoLabel(option));

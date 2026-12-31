@@ -70,22 +70,22 @@ class WorkflowGateTestCommand extends Command
 
         $scenarios = [
             'unknown_scenario_resolves' => fn () => $this->testUnknownScenarioResolves(),
-            'unknown_type_change_blocked_without_call' => fn () => $this->testUnknownTypeChangeBlockedWithoutCall(),
+            'unknown_type_change_blocked_without_call' => fn () => $this->testUnknownTypeChangeAllowedWithoutCall(),
             'unknown_type_change_allowed_after_call_step' => fn () => $this->testUnknownTypeChangeAllowedAfterCallStep(),
             'unknown_type_change_auto_via_followup' => fn () => $this->testUnknownTypeChangeAutoViaFollowup(),
             'unknown_type_change_auto_via_remarks' => fn () => $this->testUnknownTypeChangeAutoViaRemarks(),
             'unknown_type_change_bypass_with_confirmed' => fn () => $this->testUnknownTypeChangeBypassWithConfirmed(),
             'unknown_panel_updated_does_not_prompt' => fn () => $this->testUnknownPanelUpdatedDoesNotPrompt(),
             'customer_path_a_scenario_resolves' => fn () => $this->testCustomerPathAScenarioResolves(),
-            'customer_create_booking_blocked_without_hard_steps' => fn () => $this->testCustomerCreateBookingBlockedWithoutHardSteps(),
+            'customer_create_booking_blocked_without_hard_steps' => fn () => $this->testCustomerCreateBookingAllowedWithoutHardSteps(),
             'customer_create_booking_allowed_after_hard_steps' => fn () => $this->testCustomerCreateBookingAllowedAfterHardSteps(),
             'customer_path_b_includes_discussion_step' => fn () => $this->testCustomerPathBIncludesDiscussionStep(),
-            'customer_status_booked_blocked_without_booking' => fn () => $this->testCustomerStatusBookedBlockedWithoutBooking(),
+            'customer_status_booked_blocked_without_booking' => fn () => $this->testCustomerStatusBookedAllowedWithoutBooking(),
             'customer_status_booked_allowed_with_booking' => fn () => $this->testCustomerStatusBookedAllowedWithBooking(),
             'customer_status_booked_allowed_with_lead_id_booking' => fn () => $this->testCustomerStatusBookedAllowedWithLeadIdBooking(),
             'provider_onboarding_scenario_resolves' => fn () => $this->testProviderOnboardingScenarioResolves(),
             'customer_booked_scenario_resolves' => fn () => $this->testCustomerBookedScenarioResolves(),
-            'booking_completed_blocked_without_due_zero' => fn () => $this->testBookingCompletedBlockedWithoutDueZero(),
+            'booking_completed_blocked_without_due_zero' => fn () => $this->testBookingCompletedAllowedWithoutDueZero(),
             'booking_completed_allowed_when_due_zero' => fn () => $this->testBookingCompletedAllowedWhenDueZero(),
         ];
 
@@ -234,13 +234,12 @@ class WorkflowGateTestCommand extends Command
         return "lead #{$lead->id}, steps=".count($ctx['steps']);
     }
 
-    private function testUnknownTypeChangeBlockedWithoutCall(): string
+    private function testUnknownTypeChangeAllowedWithoutCall(): string
     {
         $lead = $this->createUnknownLead();
         $gate = $this->gate->checkLeadAction($lead, WorkflowStepDefinitions::ACTION_LEAD_TYPE_CHANGE);
 
-        $this->assertBlocked($gate, 'unknown type change without call');
-        $this->assertHasHardPending($gate, 'lead.unknown.call');
+        $this->assertAllowed($gate, 'unknown type change without call');
 
         return "lead #{$lead->id}";
     }
@@ -292,25 +291,22 @@ class WorkflowGateTestCommand extends Command
     {
         $lead = $this->createUnknownLead();
 
-        // Gate service confirmed=true does NOT bypass hard requirements (by design).
         $gate = $this->gate->checkLeadAction($lead, WorkflowStepDefinitions::ACTION_LEAD_TYPE_CHANGE, [], true);
-        $this->assertBlocked($gate, 'confirmed=true must not bypass hard outbound-call step');
+        $this->assertAllowed($gate, 'unknown type change is not blocked by workflow checklist');
 
-        // Controller workflow_confirmed skips the pre-check entirely (UI sets this after soft confirm).
         app(LeadController::class)->updateType(
             Request::create('/', 'POST', [
                 'lead_type' => Lead::TYPE_CUSTOMER,
-                'workflow_confirmed' => '1',
             ]),
             $lead->id,
         );
 
         $lead->refresh();
         if ($lead->lead_type !== Lead::TYPE_CUSTOMER) {
-            throw new \RuntimeException('Controller did not convert lead with workflow_confirmed.');
+            throw new \RuntimeException('Controller did not convert lead without workflow checklist.');
         }
 
-        return "lead #{$lead->id} converted via controller bypass";
+        return "lead #{$lead->id} converted without workflow block";
     }
 
     private function testUnknownPanelUpdatedDoesNotPrompt(): string
@@ -339,24 +335,16 @@ class WorkflowGateTestCommand extends Command
         return "lead #{$lead->id}, progress={$ctx['progress_percent']}%";
     }
 
-    private function testCustomerCreateBookingBlockedWithoutHardSteps(): string
+    private function testCustomerCreateBookingAllowedWithoutHardSteps(): string
     {
         $lead = $this->createCustomerLead([
             'remarks' => 'Customer needs plumbing help',
         ]);
         $gate = $this->gate->checkLeadAction($lead, WorkflowStepDefinitions::ACTION_LEAD_CREATE_BOOKING);
 
-        $this->assertBlocked($gate, 'create booking without hard steps');
+        $this->assertAllowed($gate, 'create booking without checklist steps');
 
-        $hardKeys = array_column($gate['hard_pending'] ?? [], 'key');
-        if (! in_array('lead.customer.call', $hardKeys, true)) {
-            throw new \RuntimeException('Expected hard pending lead.customer.call, got: '.implode(', ', $hardKeys));
-        }
-        if (in_array('lead.customer.path_decided', $hardKeys, true)) {
-            throw new \RuntimeException('path_decided should not be a hard gate anymore.');
-        }
-
-        return "lead #{$lead->id}, hard=".implode(',', $hardKeys);
+        return "lead #{$lead->id}, allowed without checklist";
     }
 
     private function testCustomerCreateBookingAllowedAfterHardSteps(): string
@@ -420,13 +408,12 @@ class WorkflowGateTestCommand extends Command
         return "lead #{$lead->id}, path_b stays on Next Step only";
     }
 
-    private function testCustomerStatusBookedBlockedWithoutBooking(): string
+    private function testCustomerStatusBookedAllowedWithoutBooking(): string
     {
         $lead = $this->createCustomerLead();
         $gate = $this->gate->checkLeadAction($lead, WorkflowStepDefinitions::ACTION_LEAD_STATUS_BOOKED);
 
-        $this->assertBlocked($gate, 'status booked without booking');
-        $this->assertHasHardPending($gate, 'lead.customer.create_booking');
+        $this->assertAllowed($gate, 'status booked without workflow checklist');
 
         return "lead #{$lead->id}";
     }
@@ -499,7 +486,10 @@ class WorkflowGateTestCommand extends Command
 
         $phoneOnly = $this->createCustomerLead(['phone_number' => $lead->phone_number]);
         $phoneGate = $this->gate->checkLeadAction($phoneOnly, WorkflowStepDefinitions::ACTION_LEAD_STATUS_BOOKED);
-        $this->assertHasHardPending($phoneGate, 'lead.customer.create_booking');
+        $this->assertAllowed($phoneGate, 'phone-only match is not a workflow checklist block');
+        if ($this->workflow->resolveLeadBooking($phoneOnly) !== null) {
+            throw new \RuntimeException('Phone match on another lead must not resolve a booking.');
+        }
 
         return "lead #{$lead->id}, booking {$booking->readable_id} via lead_id";
     }
@@ -545,12 +535,12 @@ class WorkflowGateTestCommand extends Command
         return "lead #{$lead->id}";
     }
 
-    private function testBookingCompletedBlockedWithoutDueZero(): string
+    private function testBookingCompletedAllowedWithoutDueZero(): string
     {
         $booking = $this->findOrSkipBooking();
         $gate = $this->gate->checkBookingAction($booking, WorkflowStepDefinitions::ACTION_BOOKING_COMPLETED);
 
-        $this->assertBlocked($gate, 'booking completed without due zero');
+        $this->assertAllowed($gate, 'booking completed without workflow checklist');
 
         return "booking {$booking->readable_id}";
     }

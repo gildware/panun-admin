@@ -2110,3 +2110,118 @@ body.lead-status-modal-scroll-lock {
 .lead-status-modal__submit--danger:disabled {
   opacity: .65;
 }
+.lead-booking-gate__hero {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: .75rem;
+  margin-bottom: .75rem;
+}
+.lead-booking-gate__kicker {
+  margin-bottom: .2rem;
+  color: #5e6472;
+  font-size: .68rem;
+  font-weight: 700;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+}
+.lead-booking-gate__count {
+  flex: 0 0 auto;
+  padding: .22rem .55rem;
+  border-radius: 999px;
+  background: #fff7ed;
+  color: #9a3412;
+  font-size: .7rem;
+  font-weight: 700;
+}
+.lead-booking-gate__saved {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: .45rem;
+  margin-bottom: .7rem;
+}
+.lead-booking-gate__saved-item {
+  padding: .5rem .6rem;
+  border: 1px solid #bbf7d0;
+  border-radius: 10px;
+  background: #f0fdf4;
+}
+.lead-booking-gate__saved-item span,
+.lead-booking-gate__saved-item strong {
+  display: block;
+}
+.lead-booking-gate__saved-item span {
+  color: #5e6472;
+  font-size: .68rem;
+}
+.lead-booking-gate__saved-item strong {
+  margin-top: .12rem;
+  font-size: .8rem;
+}
+.lead-booking-gate__list {
+  display: grid;
+  gap: .7rem;
+}
+.lead-booking-gate__group {
+  display: grid;
+  gap: .4rem;
+}
+.lead-booking-gate__group-title {
+  color: #25274D;
+  font-size: .72rem;
+  font-weight: 700;
+  letter-spacing: .03em;
+  text-transform: uppercase;
+}
+.lead-booking-gate__item {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: .75rem;
+  padding: .7rem .8rem;
+  border: 1px solid #fed7aa;
+  border-radius: 12px;
+  background: #fff7ed;
+}
+.lead-booking-gate__item strong,
+.lead-booking-gate__item span {
+  display: block;
+}
+.lead-booking-gate__item span {
+  margin-top: .12rem;
+  color: #5e6472;
+  font-size: .74rem;
+}
+.lead-booking-gate__step {
+  flex: 0 0 auto;
+  padding: .2rem .5rem;
+  border-radius: 999px;
+  background: #fff;
+  color: #25274D;
+  font-size: .7rem;
+  font-weight: 700;
+}
+.lp-saved-recap {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: .45rem;
+  margin: 0 0 .75rem;
+}
+.lp-saved-recap__item {
+  padding: .5rem .6rem;
+  border: 1px solid #dbe4ff;
+  border-radius: 10px;
+  background: #f8faff;
+}
+.lp-saved-recap__item span,
+.lp-saved-recap__item strong {
+  display: block;
+}
+.lp-saved-recap__item span {
+  color: #5e6472;
+  font-size: .68rem;
+}
+.lp-saved-recap__item strong {
+  margin-top: .12rem;
+  font-size: .8rem;
+}

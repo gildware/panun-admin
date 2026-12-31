@@ -30,6 +30,7 @@ class LeadProgressCatalog
         'arrange_discussion' => 'Arrange provider discussion',
         'share_quote' => 'Share quote with customer',
         'follow_up_quote' => 'Follow up on quote',
+        'site_visit_quote' => 'Quote after the site visit',
         'second_quote' => 'Get a second quote',
         'collect_advance' => 'Collect booking confirmation amount',
         'create_booking' => 'Create the booking',
@@ -74,7 +75,7 @@ class LeadProgressCatalog
     ];
 
     public const PROVIDER_NEXT_AVAILABLE = [
-        'available' => ['required' => true, 'label' => 'When can they come for this job?'],
+        'available' => ['required' => true, 'label' => 'When can they provide the service?'],
         'busy' => ['required' => true, 'label' => 'When will they be free?'],
         'no_answer' => ['required' => true, 'label' => 'When should we try again?'],
         'line_busy' => ['required' => true, 'label' => 'When should we try again?'],
@@ -95,14 +96,58 @@ class LeadProgressCatalog
     public const CONTACT_METHODS = [
         'call' => 'Call',
         'other' => 'Other',
+        'not_contacted' => 'Did not contact',
     ];
+
+    /** @return array<string, string> */
+    public static function huntContactMethods(): array
+    {
+        return [
+            'call' => 'Call',
+            'other' => 'Other',
+        ];
+    }
+
+    public static function quoteWaitCopy(?string $discussionMode): array
+    {
+        return match ($discussionMode) {
+            'site_visit' => [
+                'choice' => 'Not yet',
+                'help' => 'Quote after the site visit',
+                'save' => 'No price yet. Save this, then enter the amount after the provider checks the site.',
+            ],
+            'not_needed' => [
+                'choice' => 'Not yet',
+                'help' => 'Quote later if they need a price',
+                'save' => 'No price yet. Save this if a quote is still coming.',
+            ],
+            default => [
+                'choice' => 'Not yet',
+                'help' => 'Provider has not quoted yet',
+                'save' => 'No price yet. Save this, then enter the amount when the provider quotes.',
+            ],
+        };
+    }
 
     public const DISCUSSION_MODES = [
         'relayed' => 'Relayed by staff',
         'conference' => 'Conference call',
         'direct_call' => 'Direct call',
         'site_visit' => 'Site visit',
-        'not_needed' => 'Not needed (fixed price)',
+        'not_needed' => 'Customer will book without talking',
+    ];
+
+    public const DISCUSSION_TALKED_MODES = [
+        'relayed' => 'Relayed by staff',
+        'conference' => 'Conference call',
+        'direct_call' => 'Direct call',
+        'site_visit' => 'Site visit',
+    ];
+
+    public const DISCUSSION_CHOICES = [
+        'yes' => 'Yes, they talked',
+        'not_yet' => 'Not yet',
+        'book_direct' => 'Customer will book without talking',
     ];
 
     public const PRICE_COMPONENTS = [
@@ -137,7 +182,7 @@ class LeadProgressCatalog
     public const QUOTED_BY = [
         'staff' => 'PK staff (standard rate)',
         'provider_call' => 'Provider on call',
-        'provider_visit' => 'Provider after site visit',
+        'provider_visit' => 'Provider after site visit or on site',
     ];
 
     public const FEE_TYPES = [
@@ -562,13 +607,20 @@ class LeadProgressCatalog
     public static function cancelNeeds(?string $code, ?string $option = null, int $providersTried = 0, ?string $step = null): array
     {
         $reachedProvider = $providersTried > 0 || self::stepIndex($step) >= self::stepIndex(self::DISCUSSION);
+        $reachedTalk = $step === null
+            ? true
+            : (self::stepIndex($step) >= self::stepIndex(self::DISCUSSION) || $providersTried > 0);
+        $reachedPrice = $step === null
+            ? true
+            : self::stepIndex($step) >= self::stepIndex(self::NEGOTIATION);
         $cheaperLocal = self::optionIs($option, self::OPTION_CHEAPER_LOCAL);
         $afterQuote = self::optionIs($option, self::OPTION_AFTER_QUOTE);
         $afterDiscussion = self::optionIs($option, self::OPTION_AFTER_DISCUSSION);
         $afterFeeLink = self::optionIs($option, self::OPTION_AFTER_FEE_LINK);
 
         $discussion = match ($code) {
-            'price', 'advance', 'provider_failed' => true,
+            'price', 'advance' => $reachedTalk,
+            'provider_failed' => true,
             'went_local' => $cheaperLocal || $reachedProvider,
             'went_silent' => $afterQuote || $afterDiscussion || $afterFeeLink,
             'could_not_wait' => $reachedProvider,
@@ -576,7 +628,8 @@ class LeadProgressCatalog
         };
 
         $secondProvider = match ($code) {
-            'price', 'advance', 'provider_failed' => true,
+            'price', 'advance' => $reachedTalk,
+            'provider_failed' => true,
             'went_local' => $cheaperLocal || $reachedProvider,
             'went_silent' => $afterQuote || $afterDiscussion,
             'could_not_wait' => $reachedProvider,
@@ -591,7 +644,7 @@ class LeadProgressCatalog
             'discussion' => $discussion,
             'provider' => $discussion || $code === 'provider_failed',
             'second_provider' => $secondProvider,
-            'price' => self::needsPrice($code, $option),
+            'price' => self::needsPrice($code, $option) && ($reachedPrice || $code !== 'price' || $step === null),
             'fee' => $code === 'advance' || $afterFeeLink,
             'competitor' => self::optionIs($option, self::OPTION_COMPETITOR),
             'who' => $who,

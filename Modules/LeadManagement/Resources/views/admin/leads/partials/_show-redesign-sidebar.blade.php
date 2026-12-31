@@ -1,3 +1,4 @@
+@php $leadAllowsPendingFollowup = $leadAllowsPendingFollowup ?? !empty($leadOpenStatus); @endphp
 <aside class="lead-sidebar">
 
     <div class="action-card" id="lead-other-phone-card">
@@ -372,7 +373,7 @@
                 <div class="schedule-mini__item {{ !empty($followupNeedsAttention) ? 'schedule-mini__item--alert' : '' }}">
                     <span class="schedule-mini__label">{{ translate('Next_Follow_up_Date') }}</span>
                     <span class="schedule-mini__value {{ !empty($followupNeedsAttention) ? (!empty($pendingFollowupIsOverdue) ? 'text-danger' : 'text-warning') : '' }}">
-                        {{ $lead->next_followup_at?->format('d M Y, h:i A') ?? '—' }}
+                        {{ (!empty($leadAllowsPendingFollowup) ? $lead->next_followup_at?->format('d M Y, h:i A') : null) ?? '—' }}
                         @if(!empty($followupNeedsAttention))
                             <span class="chip chip--{{ !empty($pendingFollowupIsOverdue) ? 'danger' : 'warning' }} ms-1">{{ !empty($pendingFollowupIsOverdue) ? translate('Missed_Follow_up') : translate('Follow_up_due') }}</span>
                         @endif
@@ -398,6 +399,7 @@
                         <label class="form-label small mb-1">{{ translate('Recieved_On') }}</label>
                         <input type="datetime-local" name="date_time_of_lead_received" class="form-control form-control-sm" value="{{ old('date_time_of_lead_received', $lead->date_time_of_lead_received?->format('Y-m-d\TH:i')) }}">
                     </div>
+                    @if(!empty($leadAllowsPendingFollowup))
                     <div class="mb-2">
                         <label class="form-label small mb-1">{{ translate('Followup_On') }}</label>
                         <input type="datetime-local"
@@ -406,8 +408,9 @@
                                class="form-control form-control-sm js-followup-future-only"
                                min="{{ $followupScheduleMinAt ?? now()->format('Y-m-d\TH:i') }}"
                                value="{{ old('next_followup_at', $lead->next_followup_at?->format('Y-m-d\TH:i')) }}"
-                               @if(!empty($leadOpenStatus)) required @endif>
+                               @if(!empty($leadOpenStatus) || $lead->lead_type === \Modules\LeadManagement\Entities\Lead::TYPE_FUTURE_CUSTOMER) required @endif>
                     </div>
+                    @endif
                     <div class="d-flex justify-content-end gap-2">
                         <button type="button" class="btn btn--secondary btn-sm lead-card-cancel">{{ translate('Cancel') }}</button>
                         <button type="submit" class="btn btn--primary btn-sm">{{ translate('Update') }}</button>

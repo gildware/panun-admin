@@ -671,18 +671,6 @@ class BookingController extends Controller
             return redirect()->route('admin.lead.show', $leadModel->id);
         }
 
-        if (! $request->boolean('workflow_confirmed')) {
-            $gate = app(\Modules\AdminModule\Services\WorkflowGate::class)
-                ->checkLeadAction($leadModel, \Modules\AdminModule\Support\WorkflowStepDefinitions::ACTION_LEAD_CREATE_BOOKING);
-            if (! $gate['allowed']) {
-                Toastr::warning($gate['message']);
-                return redirect()
-                    ->route('admin.lead.show', $leadModel->id)
-                    ->with('workflow_gate', $gate)
-                    ->with('workflow_gate_action', \Modules\AdminModule\Support\WorkflowStepDefinitions::ACTION_LEAD_CREATE_BOOKING);
-            }
-        }
-
         if ($redirect = $this->redirectIfLeadBookingQuestionsMissing((int) $leadModel->id, $request)) {
             return $redirect;
         }
@@ -6665,17 +6653,6 @@ class BookingController extends Controller
                         'response_code' => 'default_400',
                         'message' => translate('Booking cannot be completed until full payment is received.'),
                     ]), 422);
-                }
-                if ($to === 'completed' && ! $request->boolean('workflow_confirmed')) {
-                    $gate = app(\Modules\AdminModule\Services\WorkflowGate::class)
-                        ->checkBookingAction($booking, \Modules\AdminModule\Support\WorkflowStepDefinitions::ACTION_BOOKING_COMPLETED);
-                    if (! $gate['allowed']) {
-                        return response()->json(response_formatter([
-                            'response_code' => 'default_400',
-                            'message' => $gate['message'],
-                            'workflow_gate' => $gate,
-                        ]), 422);
-                    }
                 }
                 if ($to === 'completed'
                     && (string) ($booking->settlement_outcome ?? '') === BookingFinancialSettlementService::OUTCOME_VISIT_RETAINED_CANCEL) {

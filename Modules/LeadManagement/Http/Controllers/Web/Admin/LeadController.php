@@ -1743,6 +1743,11 @@ class LeadController extends Controller
             }
         }
 
+        $followupService = app(LeadFollowupService::class);
+        if (! $followupService->leadAllowsPendingFollowup($lead)) {
+            unset($validated['next_followup_at'], $validated['next_followup_reason']);
+        }
+
         $keys = array_keys($validated);
         $oldValues = $lead->only($keys);
 
@@ -1759,6 +1764,7 @@ class LeadController extends Controller
 
         $changes = $this->buildLeadChangeDiff($oldValues, $validated);
         app(LeadChangeLogService::class)->record($lead->id, $changes);
+        $followupService->clearPendingFollowupIfClosed($lead->fresh() ?? $lead);
 
         if (array_key_exists('handled_by', $validated)) {
             $oldHandler = $oldValues['handled_by'] ?? null;
@@ -2015,16 +2021,6 @@ class LeadController extends Controller
             }
             // Fall through: clear current type so the lead can be reclassified.
             // Prior LeadTypeHistory rows are kept for audit.
-        } elseif ($lead->lead_type === Lead::TYPE_UNKNOWN && ! $request->boolean('workflow_confirmed')) {
-            $gate = app(\Modules\AdminModule\Services\WorkflowGate::class)
-                ->checkLeadAction($lead, \Modules\AdminModule\Support\WorkflowStepDefinitions::ACTION_LEAD_TYPE_CHANGE);
-            if (! $gate['allowed']) {
-                return back()
-                    ->withInput()
-                    ->with('workflow_gate', $gate)
-                    ->with('workflow_gate_action', \Modules\AdminModule\Support\WorkflowStepDefinitions::ACTION_LEAD_TYPE_CHANGE)
-                    ->with('error', $gate['message']);
-            }
         }
 
         if ($leadType === 'unknown') {
@@ -2584,6 +2580,7 @@ class LeadController extends Controller
         $changeLogService->record($lead->id, $changes);
 
         app(LeadWhatsAppAssignmentSyncService::class)->onLeadSaved($lead->fresh());
+        app(LeadFollowupService::class)->clearPendingFollowupIfClosed($lead->fresh() ?? $lead);
         if (\Modules\LeadManagement\Services\LeadProgressService::ready()) {
             app(\Modules\LeadManagement\Services\LeadProgressService::class)->syncLifecycle($lead->fresh());
         }
@@ -2613,20 +2610,6 @@ class LeadController extends Controller
             $typeHistory = LeadTypeHistory::currentFor((int) $lead->id, (string) $lead->lead_type);
             if (! $this->isLeadOpenByTypeHistory($lead, $typeHistory)) {
                 abort(400, 'Only open customer and provider leads can be marked non-responsive');
-            }
-        }
-
-        if ($lead->lead_type === Lead::TYPE_UNKNOWN && ! $request->boolean('workflow_confirmed')) {
-            $gate = app(\Modules\AdminModule\Services\WorkflowGate::class)
-                ->checkLeadAction($lead, \Modules\AdminModule\Support\WorkflowStepDefinitions::ACTION_LEAD_TYPE_CHANGE);
-            if (! $gate['allowed']) {
-                $request->merge(['mark_non_responsive' => '1']);
-
-                return back()
-                    ->withInput()
-                    ->with('workflow_gate', $gate)
-                    ->with('workflow_gate_action', \Modules\AdminModule\Support\WorkflowStepDefinitions::ACTION_LEAD_TYPE_CHANGE)
-                    ->with('error', $gate['message']);
             }
         }
 
@@ -2985,6 +2968,7 @@ class LeadController extends Controller
         }
 
         $followupService = app(LeadFollowupService::class);
+        $leadAllowsPendingFollowup = $followupService->leadAllowsPendingFollowup($lead, (bool) $leadOpenStatus);
         $hasPendingFollowup = $followupService->leadHasPendingFollowup($lead, (bool) $leadOpenStatus);
         $hasScheduledFollowup = $followupService->leadHasScheduledFollowup($lead, (bool) $leadOpenStatus);
         $pendingFollowupIsOverdue = $hasPendingFollowup
@@ -3106,6 +3090,7 @@ class LeadController extends Controller
             'futureCustomerTypeEditData',
             'futureProviderTypeEditData',
             'leadOpenStatus',
+            'leadAllowsPendingFollowup',
             'inModal',
             'leadBooking',
             'linkedWhatsAppBooking',
@@ -3598,6 +3583,7 @@ class LeadController extends Controller
             'progress_customer_budget' => 'nullable|numeric|min:0|max:99999999',
             'progress_budget_unknown' => 'nullable|boolean',
             'progress_price_agreed' => 'nullable|boolean',
+            'progress_customer_price_note' => 'nullable|string|max:500',
             'progress_price_quoted' => 'nullable|boolean',
             'progress_no_quote' => 'nullable|boolean',
             'allow_incomplete' => 'nullable|boolean',
@@ -4100,9 +4086,23 @@ class LeadController extends Controller
         return $this->isLeadOpenByTypeHistory($lead, $typeHistory);
     }
 
+    protected function redirectIfLeadCannotTakeFollowup(Request $request, Lead $lead): ?RedirectResponse
+    {
+        if (app(LeadFollowupService::class)->leadAllowsPendingFollowup($lead)) {
+            return null;
+        }
+
+        toastr()->error(translate('Closed_leads_do_not_need_a_follow_up'));
+
+        return $this->redirectAfterFollowup($request, $lead);
+    }
+
     public function storeFollowup(Request $request, int $leadId): RedirectResponse
     {
         $lead = Lead::findOrFail($leadId);
+        if ($redirect = $this->redirectIfLeadCannotTakeFollowup($request, $lead)) {
+            return $redirect;
+        }
         $requiresNext = $this->leadRequiresMandatoryFollowup($lead);
         $followupMode = $request->input('followup_mode', 'add');
         $followupAction = $followupMode === 'take'
@@ -4205,13 +4205,12 @@ class LeadController extends Controller
             $validated['remarks'] ?? null
         );
 
-        $followupService = app(LeadFollowupService::class);
-        $nextAt = $validated['next_followup_at'] ?? null;
-        if ($nextAt !== null) {
-            $followupService->setPendingFollowup($lead, $nextAt, $nextReason);
-        } elseif ($requiresNext) {
-            $followupService->setPendingFollowup($lead, $followupService->defaultNextFollowupAt(), $nextReason);
-        }
+        app(LeadFollowupService::class)->syncPendingFollowupAfterAction(
+            $lead,
+            $validated['next_followup_at'] ?? null,
+            $nextReason,
+            $requiresNext
+        );
 
         toastr()->success(translate('Follow_up_added_successfully'));
 
@@ -4271,9 +4270,7 @@ class LeadController extends Controller
             $changeLogs->recordFollowupRescheduled((int) $lead->id, $dueAt, $nextAt, $nextReason);
         }
 
-        if ($nextAt !== null) {
-            $followupService->setPendingFollowup($lead, $nextAt, $nextReason);
-        }
+        $followupService->syncPendingFollowupAfterAction($lead, $nextAt, $nextReason, $requiresNext);
 
         toastr()->success(translate('Follow_up_rescheduled_successfully'));
 
@@ -4283,6 +4280,9 @@ class LeadController extends Controller
     public function editFollowup(Request $request, int $leadId, int $followupId): RedirectResponse
     {
         $lead = Lead::findOrFail($leadId);
+        if ($redirect = $this->redirectIfLeadCannotTakeFollowup($request, $lead)) {
+            return $redirect;
+        }
         $followup = $lead->followups()->findOrFail($followupId);
 
         $validated = $request->validate([
@@ -4371,13 +4371,12 @@ class LeadController extends Controller
             );
         }
 
-        if (! empty($payload['next_followup_at'])) {
-            app(LeadFollowupService::class)->setPendingFollowup(
-                $lead,
-                $payload['next_followup_at'],
-                $payload['next_followup_reason'] ?? null
-            );
-        }
+        app(LeadFollowupService::class)->syncPendingFollowupAfterAction(
+            $lead,
+            $payload['next_followup_at'] ?? null,
+            $payload['next_followup_reason'] ?? null,
+            false
+        );
 
         toastr()->success(translate('Follow_up_updated_successfully'));
 
@@ -4727,9 +4726,12 @@ class LeadController extends Controller
 
         $followup = LeadFollowup::create($followupAttrs);
 
-        if ($nextFollowupAt !== null) {
-            app(LeadFollowupService::class)->setPendingFollowup($lead, $nextFollowupAt, $nextFollowupReason);
-        }
+        app(LeadFollowupService::class)->syncPendingFollowupAfterAction(
+            $lead,
+            $nextFollowupAt,
+            $nextFollowupReason,
+            false
+        );
 
         $changeLogs = app(LeadChangeLogService::class);
         $changeLogs->recordFollowupMissedIfPast((int) $lead->id, $dueAt, $validated['called_at']);

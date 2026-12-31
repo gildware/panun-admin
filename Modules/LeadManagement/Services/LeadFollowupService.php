@@ -91,17 +91,33 @@ class LeadFollowupService
     }
 
     /**
-     * Closed leads (Booked / cancel / non-responsive / invalid / future) must not keep a pending lead follow-up.
+     * Open leads and future-customer leads may keep a pending follow-up date.
+     * Booked, cancelled, invalid, and non-responsive leads may not.
+     *
+     * @param  bool|null  $isOpen  Pass when already known to avoid a status lookup; null resolves via {@see LeadOpenStatusService}.
+     */
+    public function leadAllowsPendingFollowup(Lead $lead, ?bool $isOpen = null): bool
+    {
+        if ($lead->lead_type === Lead::TYPE_FUTURE_CUSTOMER) {
+            return true;
+        }
+
+        if ($isOpen === null) {
+            $isOpen = app(LeadOpenStatusService::class)->isLeadOpen($lead);
+        }
+
+        return (bool) $isOpen;
+    }
+
+    /**
+     * Closed leads (Booked / cancel / non-responsive / invalid) must not keep a pending lead follow-up.
+     * Future-customer leads keep their later follow-up date.
      *
      * @param  bool|null  $isOpen  Pass when already known to avoid a status lookup; null resolves via {@see LeadOpenStatusService}.
      */
     public function clearPendingFollowupIfClosed(Lead $lead, ?bool $isOpen = null): bool
     {
-        if ($isOpen === null) {
-            $isOpen = app(LeadOpenStatusService::class)->isLeadOpen($lead);
-        }
-
-        if ($isOpen || $lead->next_followup_at === null) {
+        if ($this->leadAllowsPendingFollowup($lead, $isOpen) || $lead->next_followup_at === null) {
             return false;
         }
 
@@ -119,6 +135,11 @@ class LeadFollowupService
      */
     public function setPendingFollowup(Lead $lead, Carbon|string|null $nextAt, ?string $reason = null): void
     {
+        if ($nextAt !== null && $lead->exists && ! $this->leadAllowsPendingFollowup($lead)) {
+            $nextAt = null;
+            $reason = null;
+        }
+
         if ($nextAt === null) {
             $lead->next_followup_at = null;
             $lead->next_followup_reason = null;
@@ -130,6 +151,32 @@ class LeadFollowupService
 
         if ($lead->exists) {
             $lead->save();
+        }
+    }
+
+    /**
+     * After a follow-up is taken or logged, keep the next date only when this lead may still have one.
+     */
+    public function syncPendingFollowupAfterAction(
+        Lead $lead,
+        Carbon|string|null $nextAt,
+        ?string $reason,
+        bool $requiresNext
+    ): void {
+        if (! $this->leadAllowsPendingFollowup($lead)) {
+            $this->clearPendingFollowupIfClosed($lead);
+
+            return;
+        }
+
+        if ($nextAt !== null) {
+            $this->setPendingFollowup($lead, $nextAt, $reason);
+
+            return;
+        }
+
+        if ($requiresNext) {
+            $this->setPendingFollowup($lead, $this->defaultNextFollowupAt(), $reason);
         }
     }
 

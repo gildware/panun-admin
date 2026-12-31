@@ -288,8 +288,7 @@ class WorkflowStepDefinitions
     }
 
     /**
-     * Required step keys before an action (hard = must be done).
-     * Soft checkbox confirmations are not used; Next Step remains optional guidance.
+     * Next Step remains optional guidance. Actions are not blocked by checklist steps.
      *
      * @return array<string, array{hard: array<int, string>, soft: array<int, string>}>
      */
@@ -297,7 +296,7 @@ class WorkflowStepDefinitions
     {
         return [
             self::ACTION_LEAD_TYPE_CHANGE => [
-                'hard' => ['lead.unknown.call'],
+                'hard' => [],
                 'soft' => [],
             ],
             self::ACTION_LEAD_PANEL_UPDATED => [
@@ -305,15 +304,15 @@ class WorkflowStepDefinitions
                 'soft' => [],
             ],
             self::ACTION_LEAD_CREATE_BOOKING => [
-                'hard' => ['lead.customer.call'],
+                'hard' => [],
                 'soft' => [],
             ],
             self::ACTION_LEAD_STATUS_BOOKED => [
-                'hard' => ['lead.customer.create_booking'],
+                'hard' => [],
                 'soft' => [],
             ],
             self::ACTION_BOOKING_COMPLETED => [
-                'hard' => ['booking.close.due_zero'],
+                'hard' => [],
                 'soft' => [],
             ],
         ];

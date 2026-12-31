@@ -173,10 +173,10 @@ class LeadProgressService
     {
         $attempts = LeadProviderAttempt::query()->where('lead_id', $lead->id)->get();
         $hasAvailable = $attempts->contains('response', 'available');
-        if ($hasAvailable && $p->price_agreed && $p->quoted_price) {
+        if ($hasAvailable && ($this->progressQuoteNotNeeded($p) || ($p->price_agreed && $p->quoted_price))) {
             return C::CONFIRM;
         }
-        if ($hasAvailable && $p->quoted_price && $p->discussion_mode) {
+        if ($hasAvailable && $p->discussion_mode) {
             return C::NEGOTIATION;
         }
         if ($hasAvailable) {
@@ -195,9 +195,90 @@ class LeadProgressService
 
     private function qualified(Lead $lead): bool
     {
-        $d = $this->customerData($lead);
+        return $this->missingQualifyFacts($lead) === [];
+    }
 
-        return ! empty($d['zone_id']) && ! empty($d['service_category']);
+    /**
+     * @return list<string>
+     */
+    public function missingQualifyFacts(Lead $lead, ?LeadProgress $progress = null): array
+    {
+        $d = $this->customerData($lead);
+        $hunt = app(LeadHuntingBoardService::class)->huntReadyFlags($d);
+        $progress ??= LeadProgress::query()->where('lead_id', $lead->id)->first();
+        $missing = [];
+        if (! $progress?->urgency) {
+            $missing[] = 'urgency';
+        }
+        if (empty($d['zone_id'])) {
+            $missing[] = 'zone';
+        }
+        if (empty($d['area_id']) && empty($hunt['area'])) {
+            $missing[] = 'area';
+        }
+        if (empty($d['service_category'])) {
+            $missing[] = 'category';
+        }
+        if (empty($hunt['subcategory'])) {
+            $missing[] = 'subcategory';
+        }
+        if (empty($hunt['datetime'])) {
+            $missing[] = 'when they need the job';
+        }
+        if (empty($hunt['job_text'])) {
+            $missing[] = 'job details';
+        }
+
+        return $missing;
+    }
+
+    /**
+     * @return list<array{key: string, label: string, value: string, ok: bool}>
+     */
+    public function qualifyFacts(Lead $lead, ?LeadProgress $progress = null): array
+    {
+        $d = $this->customerData($lead);
+        $progress ??= LeadProgress::query()->where('lead_id', $lead->id)->first();
+        $missing = $this->missingQualifyFacts($lead, $progress);
+        $named = [];
+        try {
+            $named = app(LeadHuntingBoardService::class)->publicJobFields($d);
+        } catch (\Throwable) {
+            $named = [];
+        }
+        $when = '';
+        if (! empty($named['estimated_at'])) {
+            $when = $named['estimated_at']->format('d M Y, h:i A');
+        } elseif (! empty($d['estimated_service_at'])) {
+            try {
+                $when = Carbon::parse($d['estimated_service_at'])->format('d M Y, h:i A');
+            } catch (\Throwable) {
+                $when = (string) $d['estimated_service_at'];
+            }
+        }
+        $nameOrSaved = static function (mixed $name, bool $ok): string {
+            $text = trim((string) $name);
+            if ($text !== '' && $text !== '—') {
+                return $text;
+            }
+
+            return $ok ? 'Saved' : '';
+        };
+
+        return [
+            ['key' => 'urgency', 'label' => 'Urgency', 'value' => C::label(C::URGENCY, $progress?->urgency) ?: '', 'ok' => ! in_array('urgency', $missing, true)],
+            ['key' => 'zone', 'label' => 'Zone', 'value' => $nameOrSaved($named['zone_name'] ?? '', ! in_array('zone', $missing, true)), 'ok' => ! in_array('zone', $missing, true)],
+            ['key' => 'area', 'label' => 'Area', 'value' => $nameOrSaved($named['area_name'] ?? ($d['area_name'] ?? ''), ! in_array('area', $missing, true)), 'ok' => ! in_array('area', $missing, true)],
+            ['key' => 'category', 'label' => 'Category', 'value' => $nameOrSaved($named['category_name'] ?? '', ! in_array('category', $missing, true)), 'ok' => ! in_array('category', $missing, true)],
+            ['key' => 'subcategory', 'label' => 'Subcategory', 'value' => $nameOrSaved($named['subcategory_name'] ?? '', ! in_array('subcategory', $missing, true)), 'ok' => ! in_array('subcategory', $missing, true)],
+            ['key' => 'datetime', 'label' => 'When they need it', 'value' => $when, 'ok' => ! in_array('when they need the job', $missing, true)],
+            ['key' => 'job', 'label' => 'Job details', 'value' => $nameOrSaved($named['job_text'] ?? ($d['service_description'] ?? ''), ! in_array('job details', $missing, true)), 'ok' => ! in_array('job details', $missing, true)],
+        ];
+    }
+
+    public function confirmationSettled(?LeadProgress $progress): bool
+    {
+        return in_array((string) ($progress?->advance_status ?: 'not_asked'), ['paid', 'waived'], true);
     }
 
     public function autoAdvance(Lead $lead, LeadProgress $p): void
@@ -222,8 +303,12 @@ class LeadProgressService
             $missing[] = 'urgency';
         }
         $qualifyLead = $p->lead ?? Lead::query()->find($p->lead_id);
-        if ($to >= C::stepIndex(C::FIND_PROVIDER) && $qualifyLead && ! $this->qualified($qualifyLead)) {
-            $missing[] = 'zone and category';
+        if ($to >= C::stepIndex(C::FIND_PROVIDER) && $qualifyLead) {
+            foreach ($this->missingQualifyFacts($qualifyLead, $p) as $fact) {
+                if ($fact !== 'urgency') {
+                    $missing[] = $fact;
+                }
+            }
         }
         if ($to >= C::stepIndex(C::DISCUSSION)
             && ! LeadProviderAttempt::query()->where('lead_id', $p->lead_id)->where('response', 'available')->exists()) {
@@ -232,12 +317,13 @@ class LeadProgressService
         if ($to >= C::stepIndex(C::NEGOTIATION) && ! $p->discussion_mode) {
             $missing[] = 'how the provider spoke with the customer';
         }
-        if ($to >= C::stepIndex(C::CONFIRM)) {
-            if (! $p->quoted_price) {
-                $missing[] = 'quoted price';
-            }
-            if (! $p->customer_budget && ! $p->budget_unknown) {
-                $missing[] = 'customer budget';
+        if ($to >= C::stepIndex(C::CONFIRM) && ! $this->progressQuoteNotNeeded($p)) {
+            if ($this->progressQuoteWaiting($p) || ! $p->quoted_price) {
+                $missing[] = $this->progressQuotesAfterVisit($p)
+                    ? 'quoted price after the site visit'
+                    : 'quoted price';
+            } elseif (! $p->price_agreed) {
+                $missing[] = 'customer agreement on the price';
             }
         }
 
@@ -827,6 +913,12 @@ class LeadProgressService
         if (array_key_exists('progress_second_provider_checked', $input) && $input['progress_second_provider_checked'] !== null && $input['progress_second_provider_checked'] !== '') {
             $fill['second_provider_checked'] = (bool) $input['progress_second_provider_checked'];
         }
+        if (empty($fill['quoted_by'] ?? $p->quoted_by) && (! empty($fill['quoted_price'] ?? $p->quoted_price))) {
+            $inferred = $this->inferredQuotedBy($fill['discussion_mode'] ?? $p->discussion_mode, (bool) ($p->quote_after_visit ?? false));
+            if ($inferred !== '') {
+                $fill['quoted_by'] = $inferred;
+            }
+        }
         foreach (['progress_customer_needed_at' => 'customer_needed_at', 'progress_slot_offered_at' => 'slot_offered_at'] as $from => $to) {
             if (! array_key_exists($from, $input) || $input[$from] === null || $input[$from] === '') {
                 continue;
@@ -1068,15 +1160,18 @@ class LeadProgressService
         if ($code === 'provider_failed' && $facts['providers_tried'] < 1) {
             $errors[] = 'Record the provider involved before using this reason.';
         }
-        if ($needs['price']) {
+        if ($needs['price'] && ! $this->progressQuoteNotNeeded($p)) {
             if (! $p?->quoted_price) {
                 $errors[] = 'Enter how much we offered.';
             }
-            if (! $p?->customer_budget && ! $p?->budget_unknown) {
+            if (! $p?->customer_budget && ! $p?->budget_unknown && $this->progressCustomerPriceNote($p) === '') {
                 $errors[] = 'Enter how much the customer said they can pay, or mark that they only said it was out of budget.';
             }
             if (! $p?->quoted_by) {
-                $errors[] = 'Record who gave this price.';
+                $inferred = $this->inferredQuotedBy($p?->discussion_mode, (bool) $p?->quote_after_visit);
+                if ($inferred === '') {
+                    $errors[] = 'Record who gave this price.';
+                }
             }
         }
         if ($needs['fee']) {
@@ -1175,6 +1270,11 @@ class LeadProgressService
         }
 
         $action = $p->next_action && $p->next_action !== 'other' ? $p->next_action : (C::DEFAULT_ACTION[$p->step] ?? null);
+        if ($p->step === C::NEGOTIATION && $this->progressQuotesAfterVisit($p) && ! $p->quoted_price) {
+            $action = 'site_visit_quote';
+        } elseif ($p->step === C::NEGOTIATION && $p->quoted_price && ! $p->price_agreed) {
+            $action = 'follow_up_quote';
+        }
 
         return C::label(C::NEXT_ACTIONS, $action);
     }
@@ -1244,9 +1344,6 @@ class LeadProgressService
         $missing = $upcoming && $upcoming !== C::CLOSED ? $this->missingFor($p, $upcoming) : [];
         if ($upcoming === C::FIND_PROVIDER && ! $this->qualified($lead)) {
             $missing[] = 'zone and category';
-        }
-        if ($upcoming === C::NEGOTIATION && ! $p->quoted_price) {
-            $missing[] = 'quoted price';
         }
         if ($upcoming === C::CONFIRM && ! $p->price_agreed) {
             $missing[] = 'price agreed';
@@ -1355,35 +1452,47 @@ class LeadProgressService
         $hunt = app(LeadHuntingBoardService::class)->huntReadyFlags($data);
         $items = [];
 
-        $items[] = $this->bookedItem('zone', 'Zone', ! empty($data['zone_id']));
-        $items[] = $this->bookedItem('area', 'Area', ! empty($data['area_id']) || ! empty($hunt['area']));
-        $items[] = $this->bookedItem('category', 'Category', ! empty($data['service_category']));
-        $items[] = $this->bookedItem('subcategory', 'Sub Category', ! empty($hunt['subcategory']));
-        $items[] = $this->bookedItem('datetime', 'Estimated Date Time of Service', ! empty($hunt['datetime']));
-        $items[] = $this->bookedItem('job_text', 'Job details', ! empty($hunt['job_text']));
+        $items[] = $this->bookedItem('zone', 'Zone', ! empty($data['zone_id']), true, C::QUALIFY);
+        $items[] = $this->bookedItem('area', 'Area', ! empty($data['area_id']) || ! empty($hunt['area']), true, C::QUALIFY);
+        $items[] = $this->bookedItem('category', 'Category', ! empty($data['service_category']), true, C::QUALIFY);
+        $items[] = $this->bookedItem('subcategory', 'Sub Category', ! empty($hunt['subcategory']), true, C::QUALIFY);
+        $items[] = $this->bookedItem('datetime', 'Estimated Date Time of Service', ! empty($hunt['datetime']), true, C::QUALIFY);
+        $items[] = $this->bookedItem('job_text', 'Job details', ! empty($hunt['job_text']), true, C::QUALIFY);
 
         if ($progress) {
-            $items[] = $this->bookedItem('urgency', 'Urgency', ! empty($progress->urgency));
+            $items[] = $this->bookedItem('urgency', 'Urgency', ! empty($progress->urgency), true, C::QUALIFY);
             $hasAvailable = LeadProviderAttempt::query()
                 ->where('lead_id', $lead->id)
                 ->where('response', 'available')
                 ->exists();
-            $items[] = $this->bookedItem('available_provider', 'Available provider', $hasAvailable, false);
-            $items[] = $this->bookedItem('discussion_mode', 'How the customer and provider discussed the job', ! empty($progress->discussion_mode));
-            $noQuote = $this->progressHasNoQuote($progress);
-            $hasQuote = ! $noQuote && ! empty($progress->quoted_price);
-            $items[] = $this->bookedItem('price_quoted', 'Has the price been quoted?', $noQuote || ! empty($progress->quoted_price));
-            if (! $noQuote) {
-                $items[] = $this->bookedItem('quoted_price', 'Quoted price', ! empty($progress->quoted_price));
+            $items[] = $this->bookedItem('available_provider', 'Available provider', $hasAvailable, false, C::FIND_PROVIDER);
+            $items[] = $this->bookedItem('discussion_mode', 'Did the customer and provider talk about the job?', ! empty($progress->discussion_mode), true, C::DISCUSSION);
+            $quoteNotNeeded = $this->progressQuoteNotNeeded($progress);
+            $hasQuote = ! empty($progress->quoted_price) && ! $this->progressQuoteWaiting($progress);
+            $priceSettled = $quoteNotNeeded || $hasQuote;
+            $items[] = $this->bookedItem('price_quoted', 'Has the price been quoted?', $priceSettled, true, C::NEGOTIATION);
+            if (! $quoteNotNeeded) {
+                $items[] = $this->bookedItem('quoted_price', 'Quoted price', $hasQuote, true, C::NEGOTIATION);
             }
             if ($hasQuote) {
-                $items[] = $this->bookedItem(
-                    'customer_budget',
-                    'Customer budget',
-                    ! empty($progress->customer_budget) || (bool) $progress->budget_unknown
-                );
-                $items[] = $this->bookedItem('price_agreed', 'Customer agreed to the quoted price', (bool) $progress->price_agreed);
+                $items[] = $this->bookedItem('price_agreed', 'Did the customer agree to this price?', (bool) $progress->price_agreed, true, C::NEGOTIATION);
+                if (! $progress->price_agreed) {
+                    $items[] = $this->bookedItem(
+                        'customer_price_note',
+                        'What did the customer say?',
+                        $this->progressCustomerPriceNote($progress) !== '',
+                        true,
+                        C::NEGOTIATION
+                    );
+                }
             }
+            $items[] = $this->bookedItem(
+                'confirmation_amount',
+                'Booking confirmation amount',
+                $this->confirmationSettled($progress),
+                false,
+                C::CONFIRM
+            );
         }
 
         return $this->bookingQuestionPayload($items, $data, $progress);
@@ -1414,7 +1523,25 @@ class LeadProgressService
             return '';
         }
 
-        return 'Answer the booking questions first: '.implode(', ', $labels).'.';
+        foreach ($questions['items'] ?? [] as $item) {
+            if (($item['key'] ?? '') === 'price_agreed' && empty($item['ok'])) {
+                $noteItem = collect($questions['items'] ?? [])->firstWhere('key', 'customer_price_note');
+                if ($noteItem && ! empty($noteItem['ok'])) {
+                    return 'The customer did not agree to the price. Keep negotiating, or cancel the lead.';
+                }
+            }
+        }
+
+        $missingKeys = array_column($questions['missing'] ?? [], 'key');
+        $priceOnlyMissing = $missingKeys !== [] && array_diff($missingKeys, ['price_quoted', 'quoted_price', 'price_agreed', 'customer_price_note', 'confirmation_amount']) === [];
+        if ($priceOnlyMissing && (in_array('price_quoted', $missingKeys, true) || in_array('quoted_price', $missingKeys, true))) {
+            return 'The price is not quoted yet. Enter the quote, then ask whether the customer agreed.';
+        }
+        if ($missingKeys === ['confirmation_amount']) {
+            return 'Collect the booking confirmation amount, then create the booking.';
+        }
+
+        return 'Finish the current lead step first: '.implode(', ', $labels).'.';
     }
 
     /**
@@ -1442,7 +1569,7 @@ class LeadProgressService
             'missing' => $missing,
             'fillable_missing' => $fillableMissing,
             'progress_ready' => (bool) $progress,
-            'quote_optional' => $this->progressHasNoQuote($progress) || empty($progress?->quoted_price),
+            'quote_optional' => false,
             'values' => [
                 'zone_id' => (string) ($data['zone_id'] ?? ''),
                 'area_id' => (string) ($data['area_id'] ?? ''),
@@ -1452,12 +1579,15 @@ class LeadProgressService
                 'service_description' => (string) ($data['service_description'] ?? ''),
                 'urgency' => (string) ($progress?->urgency ?? ''),
                 'discussion_mode' => (string) ($progress?->discussion_mode ?? ''),
-                'quoted_price' => $progress && $progress->quoted_price ? (string) (float) $progress->quoted_price : '',
+                'quoted_price' => $progress && $progress->quoted_price && ! $this->progressQuoteWaiting($progress) ? (string) (float) $progress->quoted_price : '',
                 'customer_budget' => $progress && $progress->customer_budget ? (string) (float) $progress->customer_budget : '',
                 'budget_unknown' => (bool) ($progress?->budget_unknown),
                 'price_agreed' => (bool) ($progress?->price_agreed),
-                'no_quote' => $this->progressHasNoQuote($progress),
-                'price_quoted' => $this->progressHasNoQuote($progress) ? '0' : '1',
+                'customer_price_note' => $this->progressCustomerPriceNote($progress),
+                'no_quote' => false,
+                'price_quoted' => $this->progressQuoteNotNeeded($progress) || ! empty($progress?->quoted_price)
+                    ? '1'
+                    : (($this->progressQuotesAfterVisit($progress) || $this->progressHasNoQuote($progress)) ? '0' : '1'),
             ],
         ];
     }
@@ -1533,7 +1663,17 @@ class LeadProgressService
             $priceQuoted = ! filter_var($input['progress_no_quote'], FILTER_VALIDATE_BOOLEAN);
         }
         if ($priceQuoted !== null && Schema::hasColumn('lead_progress', 'no_quote')) {
-            $fill['no_quote'] = ! $priceQuoted;
+            $fill['no_quote'] = false;
+        }
+        if ($priceQuoted === false) {
+            $fill['quoted_price'] = null;
+            $fill['price_agreed'] = false;
+            if (Schema::hasColumn('lead_progress', 'customer_price_note')) {
+                $fill['customer_price_note'] = null;
+            }
+            if (Schema::hasColumn('lead_progress', 'quote_after_visit')) {
+                $fill['quote_after_visit'] = true;
+            }
         }
         if ($priceQuoted !== false && array_key_exists('progress_quoted_price', $input) && $input['progress_quoted_price'] !== null && $input['progress_quoted_price'] !== '') {
             $fill['quoted_price'] = round((float) $input['progress_quoted_price'], 2);
@@ -1543,6 +1683,12 @@ class LeadProgressService
             if (Schema::hasColumn('lead_progress', 'no_quote')) {
                 $fill['no_quote'] = false;
             }
+            if (Schema::hasColumn('lead_progress', 'quote_after_visit')) {
+                $fill['quote_after_visit'] = false;
+            }
+            if (Schema::hasColumn('lead_progress', 'quote_not_needed')) {
+                $fill['quote_not_needed'] = false;
+            }
         }
         if (! empty($input['progress_budget_unknown'])) {
             $fill['customer_budget'] = null;
@@ -1551,8 +1697,19 @@ class LeadProgressService
             $fill['customer_budget'] = round((float) $input['progress_customer_budget'], 2);
             $fill['budget_unknown'] = false;
         }
-        if ($priceQuoted !== false && ! empty($input['progress_price_agreed'])) {
-            $fill['price_agreed'] = true;
+        if ($priceQuoted !== false && array_key_exists('progress_price_agreed', $input) && $input['progress_price_agreed'] !== null && $input['progress_price_agreed'] !== '') {
+            $agreed = filter_var($input['progress_price_agreed'], FILTER_VALIDATE_BOOLEAN);
+            $fill['price_agreed'] = $agreed;
+            if ($agreed && Schema::hasColumn('lead_progress', 'customer_price_note')) {
+                $fill['customer_price_note'] = null;
+            }
+        }
+        if ($priceQuoted !== false && array_key_exists('progress_customer_price_note', $input) && Schema::hasColumn('lead_progress', 'customer_price_note')) {
+            $note = trim((string) ($input['progress_customer_price_note'] ?? ''));
+            $fill['customer_price_note'] = $note !== '' ? $note : null;
+        }
+        if (! empty($fill['quoted_price']) && empty($progress->quoted_by)) {
+            $fill['quoted_by'] = $this->inferredQuotedBy($fill['discussion_mode'] ?? $progress->discussion_mode, false);
         }
         if ($fill !== []) {
             $progress->fill($fill)->save();
@@ -1569,16 +1726,71 @@ class LeadProgressService
         return (bool) $progress->no_quote;
     }
 
+    public function progressQuotesAfterVisit(mixed $progress): bool
+    {
+        if (! $progress || ! Schema::hasColumn('lead_progress', 'quote_after_visit')) {
+            return false;
+        }
+
+        return (bool) $progress->quote_after_visit && empty($progress->quoted_price);
+    }
+
+    public function progressQuoteNotNeeded(mixed $progress): bool
+    {
+        if (! $progress || ! Schema::hasColumn('lead_progress', 'quote_not_needed')) {
+            return false;
+        }
+
+        return (bool) $progress->quote_not_needed;
+    }
+
+    public function progressQuoteWaiting(mixed $progress): bool
+    {
+        if (! $progress || $this->progressQuoteNotNeeded($progress)) {
+            return false;
+        }
+        if ($this->progressHasNoQuote($progress)) {
+            return true;
+        }
+        if (! empty($progress->quoted_price)) {
+            return false;
+        }
+
+        return $this->progressQuotesAfterVisit($progress);
+    }
+
+    public function progressCustomerPriceNote(mixed $progress): string
+    {
+        if (! $progress || ! Schema::hasColumn('lead_progress', 'customer_price_note')) {
+            return '';
+        }
+
+        return trim((string) ($progress->customer_price_note ?? ''));
+    }
+
+    public function inferredQuotedBy(?string $discussionMode, bool $afterVisit = false): string
+    {
+        if ($afterVisit || $discussionMode === 'site_visit') {
+            return 'provider_visit';
+        }
+        if ($discussionMode === 'not_needed') {
+            return 'staff';
+        }
+
+        return 'provider_call';
+    }
+
     /**
-     * @return array{key: string, label: string, ok: bool, fillable: bool}
+     * @return array{key: string, label: string, ok: bool, fillable: bool, step: string}
      */
-    private function bookedItem(string $key, string $label, bool $ok, bool $fillable = true): array
+    private function bookedItem(string $key, string $label, bool $ok, bool $fillable = true, string $step = ''): array
     {
         return [
             'key' => $key,
             'label' => $label,
             'ok' => $ok,
             'fillable' => $fillable,
+            'step' => $step !== '' ? $step : C::QUALIFY,
         ];
     }
 }
