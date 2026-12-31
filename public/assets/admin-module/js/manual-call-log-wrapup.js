@@ -263,12 +263,21 @@
                     cache: true,
                 },
                 minimumInputLength: 0,
-                dropdownParent: $(document.body),
+                minimumResultsForSearch: 0,
+                dropdownParent: $modal,
             });
 
             $sel.off('change.mclConfProv').on('change.mclConfProv', function () {
                 syncConferenceParticipants();
                 evaluateForm();
+            });
+
+            $sel.off('select2:open.mclConfProv').on('select2:open.mclConfProv', function () {
+                var search = document.querySelector('#addCallLogModal .select2-container--open .select2-search__field, .select2-container--open .select2-search__field');
+                if (search) {
+                    search.placeholder = 'Search provider by name or phone';
+                    search.focus();
+                }
             });
 
             if (preselectedId) {
@@ -311,7 +320,7 @@
 
             var fieldsHtml = '';
             if (type === 'provider') {
-                fieldsHtml = '<select class="form-control js-mcl-conf-provider js-select"><option value="">Select Provider</option></select>';
+                fieldsHtml = '<select class="form-control js-mcl-conf-provider js-select" data-dropdown-parent="#addCallLogModal"><option value="">Select Provider</option></select>';
             } else if (type === 'staff') {
                 var optsHtml = '<option value="">Select staff member</option>';
                 staffOptions.forEach(function (st) {
@@ -590,10 +599,19 @@
                     cache: true,
                 },
                 minimumInputLength: 0,
-                dropdownParent: $(document.body),
+                minimumResultsForSearch: 0,
+                dropdownParent: $modal,
             });
 
             $providerSelect.off('change.mclProvider').on('change.mclProvider', updateProviderPreview);
+
+            $providerSelect.off('select2:open.mclProvider').on('select2:open.mclProvider', function () {
+                var search = document.querySelector('#addCallLogModal .select2-container--open .select2-search__field, .select2-container--open .select2-search__field');
+                if (search) {
+                    search.placeholder = 'Search provider by name or phone';
+                    search.focus();
+                }
+            });
 
             if (selected) {
                 $.get(providerSearchUrl, { selected: selected }, function (data) {

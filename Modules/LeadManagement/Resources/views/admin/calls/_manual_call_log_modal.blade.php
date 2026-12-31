@@ -248,6 +248,7 @@
                                     id="call-log-provider-select"
                                     class="form-control js-select"
                                     data-placeholder="{{ translate('Search_provider_by_name_or_phone') }}"
+                                    data-dropdown-parent="#addCallLogModal"
                                     data-selected="{{ old('called_provider_id') }}">
                                 <option value="">{{ translate('Select_Provider') }}</option>
                             </select>
