@@ -54,6 +54,7 @@
                             'disputed_completed' => translate('Disputed_and_Completed'),
                             'on_hold' => translate('On_hold'),
                             'hold_after_visit' => translate('Hold_after_visit'),
+                            'completed_awaiting_payment' => translate('Completed_awaiting_payment'),
                             'completed_no_or_little' => translate('Booking_tag_complete_no_service'),
                             'cancelled_after_visit' => translate('Booking_tag_cancel_after_visit'),
                             'loss_making_pending' => translate('Bfs_list_badge_loss_making'),
@@ -211,6 +212,8 @@
                             <h2 class="page-title booking-list-header__title">{{ translate('Reopened_bookings') }}</h2>
                         @elseif(($queryParams['booking_status'] ?? '') === 'on_hold')
                             <h2 class="page-title booking-list-header__title">{{ translate('On_hold_bookings') }}</h2>
+                        @elseif(($queryParams['booking_status'] ?? '') === 'completed_awaiting_payment')
+                            <h2 class="page-title booking-list-header__title">{{ translate('Completed_awaiting_payment_bookings') }}</h2>
                         @elseif(($queryParams['booking_status'] ?? '') === 'disputed_cancelled')
                             <h2 class="page-title booking-list-header__title">{{ translate('Disputed_and_Cancelled') }}</h2>
                         @elseif($isCancelledByProviderList)
@@ -316,6 +319,7 @@
                             'disputed_completed',
                             'on_hold',
                             'hold_after_visit',
+                            'completed_awaiting_payment',
                             'completed_no_or_little',
                             'cancelled_after_visit',
                             'loss_making_pending',
@@ -326,7 +330,7 @@
                         $bookingStatusExtraTabActive = in_array($bookingListTabStatus, $bookingStatusExtraTabs, true);
                         $lossMakingTabActive = in_array($bookingListTabStatus, ['loss_making_pending', 'loss_making'], true);
                         $bookingListTabUrls = [];
-                        foreach (['all', 'pending', 'accepted', 'canceled', 'ongoing', 'completed', 'reopened', 'resolved', 'disputed_cancelled', 'disputed_completed', 'on_hold', 'hold_after_visit', 'completed_no_or_little', 'cancelled_after_visit', 'loss_making_pending', 'loss_recovered', 'loss_settled'] as $tabStatus) {
+                        foreach (['all', 'pending', 'accepted', 'canceled', 'ongoing', 'completed', 'reopened', 'resolved', 'disputed_cancelled', 'disputed_completed', 'on_hold', 'hold_after_visit', 'completed_awaiting_payment', 'completed_no_or_little', 'cancelled_after_visit', 'loss_making_pending', 'loss_recovered', 'loss_settled'] as $tabStatus) {
                             $bookingListTabUrls[$tabStatus] = route($bookingListRouteName, array_merge($queryParams, ['booking_status' => $tabStatus]));
                         }
                     @endphp
@@ -428,6 +432,14 @@
                                    href="{{ $bookingListTabUrls['hold_after_visit'] }}">
                                     {{ translate('Hold_after_visit') }}
                                     <span class="count">{{ $bookingTabCounts['hold_after_visit'] ?? 0 }}</span>
+                                </a>
+                            </li>
+                            <li class="booking-status-tab-extra">
+                                <a class="booking-list-tab {{ $bookingListTabStatus === 'completed_awaiting_payment' ? 'active' : '' }}"
+                                   data-status="completed_awaiting_payment"
+                                   href="{{ $bookingListTabUrls['completed_awaiting_payment'] }}">
+                                    {{ translate('Completed_awaiting_payment') }}
+                                    <span class="count">{{ $bookingTabCounts['completed_awaiting_payment'] ?? 0 }}</span>
                                 </a>
                             </li>
                             <li class="booking-status-tab-extra">

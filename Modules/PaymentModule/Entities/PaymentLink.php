@@ -75,6 +75,28 @@ class PaymentLink extends Model
         'cancelled_at' => 'datetime',
     ];
 
+    /**
+     * Display-only fields attached for admin screens. They are not table columns.
+     *
+     * @var list<string>
+     */
+    public const VIRTUAL_ATTRIBUTES = [
+        'context_label',
+        'context_url',
+        'applied_booking_label',
+        'applied_booking_url',
+        'refund_status',
+        'refund_id',
+        'refund_status_label',
+        'detail',
+        'whatsapp_other_phones',
+    ];
+
+    public function getDirty(): array
+    {
+        return array_diff_key(parent::getDirty(), array_flip(self::VIRTUAL_ATTRIBUTES));
+    }
+
     public function creator(): BelongsTo
     {
         return $this->belongsTo(User::class, 'created_by');

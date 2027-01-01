@@ -101,6 +101,37 @@ trait BookingScopes
     }
 
     /**
+     * Ongoing bookings whose work is marked complete while payment is still pending.
+     */
+    public function scopeCompletedAwaitingPayment($query): void
+    {
+        $table = $query->getModel()->getTable();
+        $query->where($table.'.booking_status', 'ongoing');
+        if (self::bookingsTableHasAwaitingPaymentAt($table)) {
+            $query->whereNotNull($table.'.awaiting_payment_at');
+        } else {
+            $query->whereRaw('1 = 0');
+        }
+    }
+
+    public function scopeExcludeCompletedAwaitingPayment($query): void
+    {
+        $table = $query->getModel()->getTable();
+        if (! self::bookingsTableHasAwaitingPaymentAt($table)) {
+            return;
+        }
+        $query->where(function ($q) use ($table) {
+            $q->whereNull($table.'.awaiting_payment_at')
+                ->orWhere($table.'.booking_status', '!=', 'ongoing');
+        });
+    }
+
+    private static function bookingsTableHasAwaitingPaymentAt(string $table): bool
+    {
+        return Schema::hasColumn($table, 'awaiting_payment_at');
+    }
+
+    /**
      * Booking is on hold and the most recent transition to on_hold was from ongoing (hold after visit).
      * Parent booking rows only (booking_repeat_id IS NULL).
      */
@@ -292,7 +323,7 @@ trait BookingScopes
     /**
      * Same booking-list tab filters as admin web + mobile apps.
      *
-     * @param  array{max_booking_amount?: float|null, provider?: \Modules\ProviderManagement\Entities\Provider|null, provider_id?: string|null}  $options
+     * @param  array{max_booking_amount?: float|null, provider?: \Modules\ProviderManagement\Entities\Provider|null, provider_id?: string|null, admin_exclude_awaiting_payment?: bool}  $options
      */
     public function scopeApplyBookingListStatusTab($query, string $bookingStatus, array $options = []): void
     {
@@ -303,6 +334,12 @@ trait BookingScopes
         $maxBookingAmount = $options['max_booking_amount'] ?? null;
         $provider = $options['provider'] ?? null;
         $providerId = $options['provider_id'] ?? ($provider?->id);
+
+        if ($bookingStatus === 'completed_awaiting_payment') {
+            $query->completedAwaitingPayment();
+
+            return;
+        }
 
         if ($bookingStatus === 'reopened') {
             $query->openReopenTickets();
@@ -392,6 +429,10 @@ trait BookingScopes
         }
 
         $query->ofBookingStatus($bookingStatus);
+
+        if ($bookingStatus === 'ongoing' && ! empty($options['admin_exclude_awaiting_payment'])) {
+            $query->excludeCompletedAwaitingPayment();
+        }
     }
 
     public function scopeSearch($query, $keywords, array $searchColumns): mixed

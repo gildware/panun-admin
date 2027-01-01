@@ -305,6 +305,8 @@
                                                     data-purpose="{{ $item->purpose }}"
                                                     data-name="{{ $item->payer_name }}"
                                                     data-phone="{{ $item->payer_phone }}"
+                                                    data-payer-type="{{ $item->payer_type }}"
+                                                    data-other-phones='@json($item->detail['whatsapp_other_phones'] ?? [])'
                                                     data-amount="{{ with_currency_symbol($item->amount) }}"
                                                     data-record="{{ $item->context_label ?: '—' }}"
                                                     data-url="{{ $item->shareUrl() }}"
@@ -402,6 +404,16 @@
                     <div class="modal-body">
                         <p class="pl-hint mb-2">{{ translate('WhatsApp_payment_link_preview') }}</p>
                         <div class="mb-1"><strong id="wa-pl-template-name">—</strong></div>
+                        <div class="pl-wa-share">
+                            <div class="pl-wa-share__label">{{ translate('Send_WhatsApp_to') }}</div>
+                            <div class="pl-wa-share__choices" id="wa-pl-choices"></div>
+                            <div class="pl-wa-share__other d-none" id="wa-pl-other-wrap">
+                                <input type="text" class="form-control" id="wa-pl-other-phone" maxlength="32" inputmode="tel" autocomplete="off" placeholder="{{ translate('Enter_the_other_customer_number') }}" aria-label="{{ translate('Other_number') }}">
+                            </div>
+                            <p class="pl-hint mb-0 d-none" id="wa-pl-other-hint"></p>
+                            <p class="pl-wa-error d-none" id="wa-pl-phone-error"></p>
+                        </div>
+                        <input type="hidden" name="phone" id="wa-pl-phone-input" value="">
                         <div class="pl-hint mb-2" id="wa-pl-phone"></div>
                         <div class="pl-wa-preview" id="wa-pl-preview"></div>
                         <p class="pl-hint mt-2 mb-0 d-none" id="wa-pl-pending">{{ translate('WhatsApp_payment_link_pending_approval') }}</p>
@@ -617,6 +629,15 @@
         .pl-colored-modal .btn-close { filter: none; }
         .pl-wa-preview { white-space: pre-wrap; background: #f8fafc; border: 1px solid #e5e7eb; border-radius: 10px; padding: 0.75rem 0.85rem; font-size: 0.8rem; color: #111827; }
         #wa-pl-send:disabled { opacity: 0.55; cursor: not-allowed; }
+        .pl-wa-share { display: grid; gap: 0.45rem; margin-bottom: 0.75rem; }
+        .pl-wa-share__label { font-size: 0.72rem; font-weight: 700; color: #166534; }
+        .pl-wa-share__choices { display: flex; flex-wrap: wrap; gap: 0.3rem; }
+        .pl-wa-chip { margin: 0; position: relative; }
+        .pl-wa-chip input { position: absolute; opacity: 0; pointer-events: none; }
+        .pl-wa-chip span { display: inline-flex; align-items: center; min-height: 30px; padding: 0.2rem 0.55rem; border: 1px solid #dbe2ea; border-radius: 999px; background: #fff; font-size: 0.74rem; font-weight: 600; cursor: pointer; }
+        .pl-wa-chip input:checked + span, .pl-wa-chip input:focus-visible + span { border-color: #16a34a; background: #f0fdf4; color: #166534; }
+        #whatsappPaymentLinkModal .form-control { min-height: 38px; height: 38px; }
+        .pl-wa-error { color: #b42318; font-size: 0.75rem; margin: 0; }
     </style>
 @endpush
 
@@ -922,6 +943,8 @@
                         waBtn.setAttribute('data-purpose', link.purpose || 'booking');
                         waBtn.setAttribute('data-name', link.payer_name || '');
                         waBtn.setAttribute('data-phone', link.payer_phone || '');
+                        waBtn.setAttribute('data-payer-type', link.payer_type || '');
+                        waBtn.setAttribute('data-other-phones', JSON.stringify(link.whatsapp_other_phones || []));
                         waBtn.setAttribute('data-amount', link.amount_label || '');
                         waBtn.setAttribute('data-record', link.context_label || '—');
                         waBtn.setAttribute('data-url', link.share_url || '');
@@ -1117,26 +1140,112 @@
                         }
                     }
                 };
+                const waChoices = document.getElementById('wa-pl-choices');
+                const waOtherWrap = document.getElementById('wa-pl-other-wrap');
+                const waOtherPhone = document.getElementById('wa-pl-other-phone');
+                const waOtherHint = document.getElementById('wa-pl-other-hint');
+                const waPhoneError = document.getElementById('wa-pl-phone-error');
+                const waPhoneInput = document.getElementById('wa-pl-phone-input');
+                const waPhoneLabel = document.getElementById('wa-pl-phone');
+                const waForm = document.getElementById('wa-pl-form');
+                const parseOtherPhones = function (btn) {
+                    try {
+                        const parsed = JSON.parse(btn.getAttribute('data-other-phones') || '[]');
+                        return Array.isArray(parsed) ? parsed.filter(Boolean) : [];
+                    } catch (e) {
+                        return [];
+                    }
+                };
+                const selectedWaChoice = function () {
+                    return waChoices ? waChoices.querySelector('input[name="wa_pl_to"]:checked') : null;
+                };
+                const setWaPhoneError = function (message) {
+                    if (!waPhoneError) return;
+                    waPhoneError.textContent = message || '';
+                    waPhoneError.classList.toggle('d-none', !message);
+                };
+                const syncWaRecipient = function () {
+                    const choice = selectedWaChoice();
+                    const isOther = choice && choice.value === 'other';
+                    if (waOtherWrap) waOtherWrap.classList.toggle('d-none', !isOther);
+                    if (waOtherHint) waOtherHint.classList.toggle('d-none', !isOther);
+                    let phone = choice ? (choice.getAttribute('data-phone') || '') : '';
+                    if (isOther) phone = (waOtherPhone && waOtherPhone.value || '').trim();
+                    if (waPhoneInput) waPhoneInput.value = phone;
+                    if (waPhoneLabel) waPhoneLabel.textContent = phone;
+                    setWaPhoneError('');
+                    if (isOther && waOtherPhone) waOtherPhone.focus();
+                };
+                const fillWhatsAppModal = function (btn) {
+                    const purpose = btn.getAttribute('data-purpose') || 'booking';
+                    const tpl = waTemplates[purpose] || waTemplates.booking;
+                    const data = {
+                        name: btn.getAttribute('data-name') || 'there',
+                        amount: btn.getAttribute('data-amount') || '',
+                        record: btn.getAttribute('data-record') || '',
+                        url: btn.getAttribute('data-url') || ''
+                    };
+                    const defaultPhone = btn.getAttribute('data-phone') || '';
+                    document.getElementById('wa-pl-template-name').textContent = tpl.name;
+                    document.getElementById('wa-pl-preview').textContent = tpl.body(data);
+                    if (waForm) waForm.setAttribute('action', btn.getAttribute('data-send-url') || '#');
+                    if (waChoices) {
+                        waChoices.innerHTML = '';
+                        const addChip = function (value, label, phone) {
+                            const chip = document.createElement('label');
+                            chip.className = 'pl-wa-chip';
+                            const input = document.createElement('input');
+                            input.type = 'radio';
+                            input.name = 'wa_pl_to';
+                            input.value = value;
+                            if (phone) input.setAttribute('data-phone', phone);
+                            if (value === 'this') input.checked = true;
+                            const text = document.createElement('span');
+                            text.textContent = label;
+                            chip.appendChild(input);
+                            chip.appendChild(text);
+                            waChoices.appendChild(chip);
+                        };
+                        addChip('this', '{{ translate('This_number') }}' + (defaultPhone ? ' · ' + defaultPhone : ''), defaultPhone);
+                        parseOtherPhones(btn).forEach(function (phone) {
+                            addChip('saved:' + phone, phone, phone);
+                        });
+                        addChip('other', '{{ translate('Other_number') }}', '');
+                    }
+                    if (waOtherPhone) waOtherPhone.value = '';
+                    if (waOtherHint) {
+                        waOtherHint.textContent = (btn.getAttribute('data-payer-type') || '') === 'provider'
+                            ? '{{ translate('Other_number_will_be_saved_on_provider') }}'
+                            : '{{ translate('Other_number_will_be_saved_on_customer') }}';
+                    }
+                    syncWaRecipient();
+                    const approved = (waStatuses[tpl.name] || '') === 'APPROVED';
+                    document.getElementById('wa-pl-pending').classList.toggle('d-none', approved);
+                    document.getElementById('wa-pl-send').disabled = !approved;
+                };
                 document.querySelectorAll('.pl-whatsapp').forEach(function (btn) {
                     btn.addEventListener('click', function () {
-                        const purpose = btn.getAttribute('data-purpose') || 'booking';
-                        const tpl = waTemplates[purpose] || waTemplates.booking;
-                        const data = {
-                            name: btn.getAttribute('data-name') || 'there',
-                            amount: btn.getAttribute('data-amount') || '',
-                            record: btn.getAttribute('data-record') || '',
-                            url: btn.getAttribute('data-url') || ''
-                        };
-                        document.getElementById('wa-pl-template-name').textContent = tpl.name;
-                        document.getElementById('wa-pl-preview').textContent = tpl.body(data);
-                        document.getElementById('wa-pl-phone').textContent = btn.getAttribute('data-phone') || '';
-                        const form = document.getElementById('wa-pl-form');
-                        form.setAttribute('action', btn.getAttribute('data-send-url') || '#');
-                        const approved = (waStatuses[tpl.name] || '') === 'APPROVED';
-                        document.getElementById('wa-pl-pending').classList.toggle('d-none', approved);
-                        document.getElementById('wa-pl-send').disabled = !approved;
+                        fillWhatsAppModal(btn);
                     });
                 });
+                if (waChoices) waChoices.addEventListener('change', syncWaRecipient);
+                if (waOtherPhone) waOtherPhone.addEventListener('input', syncWaRecipient);
+                if (waForm) {
+                    waForm.addEventListener('submit', function (event) {
+                        const choice = selectedWaChoice();
+                        const phone = (waPhoneInput && waPhoneInput.value || '').trim();
+                        if (choice && choice.value === 'other' && !phone) {
+                            event.preventDefault();
+                            setWaPhoneError('{{ translate('Enter_the_other_customer_number') }}');
+                            if (waOtherPhone) waOtherPhone.focus();
+                            return;
+                        }
+                        if (!phone) {
+                            event.preventDefault();
+                            setWaPhoneError('{{ translate('Payment_link_whatsapp_phone_missing') }}');
+                        }
+                    });
+                }
 
                 const refundModal = document.getElementById('razorpayRefundModal');
                 const money = function (value) {

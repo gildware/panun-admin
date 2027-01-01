@@ -175,6 +175,23 @@ class PaymentLinkServiceTest extends TestCase
         $this->assertTrue(app(PaymentRequestFulfillmentService::class)->isComplete($paymentRequest->fresh()));
     }
 
+    public function test_display_fields_are_not_written_when_saving_payment_link(): void
+    {
+        $link = $this->makeLink();
+        $link->context_label = 'PK07DEC26007';
+        $link->context_url = 'https://example.test/admin/booking/details/abc';
+        $link->applied_booking_label = 'PK07DEC26007';
+        $link->refund_status_label = 'Refunded';
+        $link->note = 'Send WhatsApp';
+        $link->save();
+
+        $fresh = $link->fresh();
+        $this->assertSame('Send WhatsApp', $fresh->note);
+        $this->assertFalse(Schema::hasColumn('payment_links', 'context_label'));
+        $this->assertFalse(Schema::hasColumn('payment_links', 'context_url'));
+        $this->assertSame('PK07DEC26007', $link->context_label);
+    }
+
     public function test_mark_paid_is_idempotent(): void
     {
         $link = $this->makeLink();

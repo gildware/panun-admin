@@ -78,6 +78,8 @@ Route::group(['prefix' => 'admin', 'as' => 'admin.', 'namespace' => 'Web\Admin',
         Route::get('repeat-details/{id}', [BookingController::class, 'repeatDetails'])->name('repeat_details');
         Route::get('repeat-single-details/{id}', [BookingController::class, 'repeatSingleDetails'])->name('repeat_single_details');
         Route::match(['get', 'post'], 'status-update/{id}', [BookingController::class, 'statusUpdate'])->name('status_update');
+        Route::post('{id}/complete-await-payment', [BookingController::class, 'markCompletedAwaitingPayment'])->name('complete_await_payment');
+        Route::post('{id}/resume-from-await-payment', [BookingController::class, 'resumeFromAwaitingPayment'])->name('resume_from_await_payment');
         Route::post('financial-settlement/preview/{id}', [BookingController::class, 'financialSettlementPreview'])->name('financial_settlement.preview');
         Route::post('financial-settlement/save/{id}', [BookingController::class, 'financialSettlementSave'])->name('financial_settlement.save');
         Route::post('financial-settlement/save-and-cancel/{id}', [BookingController::class, 'financialSettlementSaveAndCancel'])->name('financial_settlement.save_and_cancel');

@@ -103,7 +103,10 @@ class AdminBookingListQueryService
         bool $repeatOnly,
         mixed $maxBookingAmount
     ): array {
-        $tabOptions = ['max_booking_amount' => $maxBookingAmount];
+        $tabOptions = [
+            'max_booking_amount' => $maxBookingAmount,
+            'admin_exclude_awaiting_payment' => true,
+        ];
         $scoped = function () use ($request, $assigneeIds, $repeatOnly) {
             return $this->applySharedFilters(Booking::query(), $request, $assigneeIds, $repeatOnly);
         };
@@ -114,6 +117,7 @@ class AdminBookingListQueryService
         $complexTabs = [
             'reopened',
             'hold_after_visit',
+            'completed_awaiting_payment',
             'resolved',
             'disputed_cancelled',
             'disputed_completed',
@@ -149,6 +153,11 @@ class AdminBookingListQueryService
             $bindings[] = $maxBookingAmount;
         }
 
+        $ongoingSql = "{$table}.booking_status = 'ongoing'";
+        if (\Illuminate\Support\Facades\Schema::hasColumn($table, 'awaiting_payment_at')) {
+            $ongoingSql .= " AND {$table}.awaiting_payment_at IS NULL";
+        }
+
         $row = $query
             ->reorder()
             ->toBase()
@@ -156,7 +165,7 @@ class AdminBookingListQueryService
                 "COUNT(*) as `all_count`,
                 SUM(CASE WHEN {$pendingSql} THEN 1 ELSE 0 END) as pending_count,
                 SUM(CASE WHEN {$acceptedSql} THEN 1 ELSE 0 END) as accepted_count,
-                SUM(CASE WHEN {$table}.booking_status = 'ongoing' THEN 1 ELSE 0 END) as ongoing_count,
+                SUM(CASE WHEN {$ongoingSql} THEN 1 ELSE 0 END) as ongoing_count,
                 SUM(CASE WHEN {$table}.booking_status = 'completed' THEN 1 ELSE 0 END) as completed_count,
                 SUM(CASE WHEN {$table}.booking_status = 'on_hold' THEN 1 ELSE 0 END) as on_hold_count,
                 SUM(CASE WHEN {$table}.booking_status IN ('canceled', 'refunded') THEN 1 ELSE 0 END) as canceled_count",

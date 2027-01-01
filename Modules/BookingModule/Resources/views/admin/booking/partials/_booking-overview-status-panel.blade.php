@@ -51,7 +51,7 @@
                             'pending' => in_array($__overviewSt, ['canceled', 'cancelled'], true)
                                 ? translate('Restore_to_pending')
                                 : translate('Mark_as_Pending'),
-                            'ongoing' => translate('Mark_as_Ongoing'),
+                            'ongoing' => booking_is_completed_awaiting_payment($booking) ? translate('Resume_as_ongoing') : translate('Mark_as_Ongoing'),
                             'on_hold' => $__overviewSt === 'ongoing' ? translate('Hold_after_visit') : translate('Put_on_hold'),
                             'completed' => translate('Complete_Booking'),
                             'canceled', 'cancelled' => translate('Cancel_Booking'),
@@ -74,6 +74,7 @@
                 @empty
                     <p class="fz-12 text-muted mb-0">{{ translate('No_status_changes_available') }}</p>
                 @endforelse
+                @include('bookingmodule::admin.booking.partials._booking-await-payment-actions', ['booking' => $booking, 'awaitPaymentActionVariant' => 'stack'])
                 @if((int)($booking->is_repeated ?? 0) === 0 && ($__overviewSt === 'ongoing' || booking_on_hold_is_after_visit_from_ongoing($booking)))
                     <button type="button" class="btn btn-outline-secondary w-100" data-bs-toggle="modal"
                         data-bs-target="#bookingFinancialSettlementModal">
@@ -194,7 +195,7 @@
                                 'pending' => in_array($__overviewSt, ['canceled', 'cancelled'], true)
                                     ? translate('Restore_to_pending')
                                     : translate('Mark_as_Pending'),
-                                'ongoing' => translate('Mark_as_Ongoing'),
+                                'ongoing' => booking_is_completed_awaiting_payment($booking) ? translate('Resume_as_ongoing') : translate('Mark_as_Ongoing'),
                                 'on_hold' => $__overviewSt === 'ongoing' ? translate('Hold_after_visit') : translate('Put_on_hold'),
                                 'completed' => translate('Complete_Booking'),
                                 'canceled', 'cancelled' => translate('Cancel_Booking'),
@@ -217,6 +218,7 @@
                     @empty
                         <p class="fz-12 text-muted mb-0">{{ translate('No_status_changes_available') }}</p>
                     @endforelse
+                    @include('bookingmodule::admin.booking.partials._booking-await-payment-actions', ['booking' => $booking, 'awaitPaymentActionVariant' => 'pill'])
                     @if((int)($booking->is_repeated ?? 0) === 0 && ($__overviewSt === 'ongoing' || booking_on_hold_is_after_visit_from_ongoing($booking)))
                         <button type="button" class="booking-status-pill booking-status-pill--info" data-bs-toggle="modal"
                             data-bs-target="#bookingFinancialSettlementModal">

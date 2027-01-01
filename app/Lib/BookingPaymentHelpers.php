@@ -1423,6 +1423,50 @@ if (!function_exists('booking_on_hold_is_after_visit_from_ongoing')) {
     }
 }
 
+if (! function_exists('booking_is_completed_awaiting_payment')) {
+    /**
+     * Work is marked done, but the booking stays ongoing until the remaining payment is collected.
+     *
+     * @param  \Modules\BookingModule\Entities\Booking|object|null  $booking
+     */
+    function booking_is_completed_awaiting_payment($booking): bool
+    {
+        if (! $booking instanceof Booking) {
+            return false;
+        }
+        if (strtolower(trim((string) ($booking->booking_status ?? ''))) !== 'ongoing') {
+            return false;
+        }
+
+        return ! empty($booking->awaiting_payment_at);
+    }
+}
+
+if (! function_exists('booking_can_mark_completed_awaiting_payment')) {
+    /**
+     * Admin may park an unpaid ongoing booking as completed-awaiting-payment.
+     *
+     * @param  \Modules\BookingModule\Entities\Booking|object|null  $booking
+     */
+    function booking_can_mark_completed_awaiting_payment($booking): bool
+    {
+        if (! $booking instanceof Booking) {
+            return false;
+        }
+        if (strtolower(trim((string) ($booking->booking_status ?? ''))) !== 'ongoing') {
+            return false;
+        }
+        if (booking_is_completed_awaiting_payment($booking)) {
+            return false;
+        }
+        if (! booking_has_assigned_provider($booking)) {
+            return false;
+        }
+
+        return ! booking_can_be_completed($booking);
+    }
+}
+
 if (! function_exists('booking_admin_can_reassign_provider')) {
     /**
      * Admin may change provider while the booking is pending, accepted, or on hold,
@@ -1567,6 +1611,9 @@ if (!function_exists('booking_admin_booking_status_display_label')) {
         }
         if (booking_on_hold_is_after_visit_from_ongoing($booking)) {
             return translate('Hold_after_visit');
+        }
+        if (booking_is_completed_awaiting_payment($booking)) {
+            return translate('Completed_awaiting_payment');
         }
 
         $st = (string) ($booking->booking_status ?? '');
@@ -2003,6 +2050,10 @@ if (! function_exists('booking_admin_status_theme_key')) {
 
         if (booking_on_hold_is_after_visit_from_ongoing($booking)) {
             return 'hold_after_visit';
+        }
+
+        if (booking_is_completed_awaiting_payment($booking)) {
+            return 'completed_awaiting_payment';
         }
 
         $listOutcome = trim((string) ($booking->settlement_outcome ?? ''));

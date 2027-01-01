@@ -828,6 +828,19 @@
 
             @include('bookingmodule::admin.booking.partials._booking-detail-pipeline', ['booking' => $booking])
 
+            @if(booking_is_completed_awaiting_payment($booking))
+                <div class="alert alert-info d-flex align-items-start gap-2 mb-3" role="status">
+                    <span class="material-icons" aria-hidden="true">payments</span>
+                    <div>{{ translate('Completed_awaiting_payment_help') }}</div>
+                </div>
+            @endif
+
+            @include('bookingmodule::admin.booking.partials._booking-request-remaining-payment-card', [
+                'booking' => $booking,
+                'customerPhone' => $customerPhone ?? null,
+                'adminAddPaymentRemainingCapacity' => $adminAddPaymentRemainingCapacity ?? 0,
+            ])
+
             @include('bookingmodule::admin.booking.partials._booking-followup-alerts', [
                 'booking' => $booking,
                 'followupDetailMeta' => $followupDetailMeta ?? null,
@@ -2564,7 +2577,7 @@
                                     $__statusSelectNext = booking_admin_allowed_next_statuses_for_booking($booking);
                                     $__statusCashBlock = $booking['payment_method'] == 'cash_after_service' && $booking->is_verified == '2' && $booking->total_booking_amount >= $maxBookingAmount;
                                 @endphp
-                                <select class="js-select" id="booking_status" data-current="{{ $booking->booking_status }}" data-can-complete="{{ booking_can_be_completed($booking) ? '1' : '0' }}">
+                                <select class="js-select" id="booking_status" data-current="{{ $booking->booking_status }}" data-can-complete="{{ booking_can_be_completed($booking) ? '1' : '0' }}" data-awaiting-payment="{{ booking_is_completed_awaiting_payment($booking) ? '1' : '0' }}">
                                     <option value="0" disabled selected>{{ translate('Booking_Status') }}: {{ ucwords(str_replace('_', ' ', $booking->booking_status)) }}</option>
                                     @foreach ($__statusSelectNext as $__selSt)
                                         @php
@@ -2583,7 +2596,7 @@
                                                 'pending' => in_array($booking->booking_status ?? '', ['canceled', 'cancelled'], true)
                                                     ? translate('Restore_to_pending')
                                                     : translate('Mark_as_Pending'),
-                                                'ongoing' => translate('Mark_as_Ongoing'),
+                                                'ongoing' => booking_is_completed_awaiting_payment($booking) ? translate('Resume_as_ongoing') : translate('Mark_as_Ongoing'),
                                                 'on_hold' => ($booking->booking_status ?? '') === 'ongoing' ? translate('Hold_after_visit') : translate('Put_on_hold'),
                                                 'completed' => translate('Complete_Booking'),
                                                 'canceled', 'cancelled' => translate('Cancel_Booking'),
@@ -3234,7 +3247,7 @@
                         bookingDetailsRevertStatusSelect($select, previous_status);
                         return;
                     }
-                    if (booking_status === 'ongoing' && !@json(booking_can_mark_ongoing_by_service_schedule($booking))) {
+                    if (booking_status === 'ongoing' && String($select.data('awaiting-payment')) !== '1' && !@json(booking_can_mark_ongoing_by_service_schedule($booking))) {
                         toastr.error('{{ translate('Booking_ongoing_only_on_or_after_schedule_date') }}', { CloseButton: true, ProgressBar: true });
                         bookingDetailsRevertStatusSelect($select, previous_status);
                         return;
@@ -3314,14 +3327,15 @@
                     return;
                 }
                 var previous_status = $select.data('current');
-                if (String(status) === String(previous_status)) {
+                var awaitingPayment = String($select.data('awaiting-payment')) === '1';
+                if (String(status) === String(previous_status) && !(awaitingPayment && String(status) === 'ongoing')) {
                     return;
                 }
                 if (status === 'completed' && $select.data('can-complete') === '0') {
                     toastr.error('{{ translate('Booking cannot be completed until full payment is received.') }}', { CloseButton: true, ProgressBar: true });
                     return;
                 }
-                if (status === 'ongoing' && String($btn.data('can-mark-ongoing')) === '0') {
+                if (status === 'ongoing' && !awaitingPayment && String($btn.data('can-mark-ongoing')) === '0') {
                     toastr.error('{{ translate('Booking_ongoing_only_on_or_after_schedule_date') }}', { CloseButton: true, ProgressBar: true });
                     return;
                 }
@@ -3338,6 +3352,53 @@
                     return;
                 }
                 bookingDetailsPromptStatusUpdate(status, previous_status);
+            });
+
+            function bookingDetailsPostAwaitPaymentAction(route, message) {
+                Swal.fire({
+                    title: '{{ translate('are_you_sure') }}?',
+                    text: message,
+                    type: 'warning',
+                    showCancelButton: true,
+                    cancelButtonColor: 'var(--bs-secondary)',
+                    confirmButtonColor: 'var(--bs-primary)',
+                    cancelButtonText: '{{ translate('Cancel') }}',
+                    confirmButtonText: '{{ translate('Yes') }}',
+                    reverseButtons: true
+                }).then(function (result) {
+                    var confirmed = result.value === true || result.isConfirmed === true;
+                    if (!confirmed) {
+                        return;
+                    }
+                    $.ajax({
+                        url: route,
+                        method: 'POST',
+                        dataType: 'json',
+                        data: { _token: $('meta[name="csrf-token"]').attr('content') },
+                        headers: { 'X-Requested-With': 'XMLHttpRequest', 'Accept': 'application/json' },
+                        success: function (data) {
+                            toastr.success(data.message || '{{ translate('Booking_status_update') }}', { CloseButton: true, ProgressBar: true });
+                            location.reload();
+                        },
+                        error: function (xhr) {
+                            var res = xhr.responseJSON || {};
+                            toastr.error(res.message || '{{ translate('Something went wrong. Please try again.') }}', { CloseButton: true, ProgressBar: true });
+                        }
+                    });
+                });
+            }
+
+            $(document).off('click.bookingAwaitPayment').on('click.bookingAwaitPayment', '.booking-await-payment-btn', function () {
+                bookingDetailsPostAwaitPaymentAction(
+                    '{{ route('admin.booking.complete_await_payment', [$booking->id]) }}',
+                    '{{ translate('Mark_completed_await_payment_confirm') }}'
+                );
+            });
+            $(document).off('click.bookingResumeAwaitPayment').on('click.bookingResumeAwaitPayment', '.booking-resume-await-payment-btn', function () {
+                bookingDetailsPostAwaitPaymentAction(
+                    '{{ route('admin.booking.resume_from_await_payment', [$booking->id]) }}',
+                    '{{ translate('Resume_as_ongoing_confirm') }}'
+                );
             });
         }
 

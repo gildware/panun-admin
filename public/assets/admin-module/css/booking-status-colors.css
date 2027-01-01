@@ -42,6 +42,8 @@
     --bk-refund-bg: #faf5ff;
     --bk-pending-cancel: #ca8a04;
     --bk-pending-cancel-bg: #fef9c3;
+    --bk-await-pay: #0f766e;
+    --bk-await-pay-bg: #f0fdfa;
 }
 
 .booking-status-theme,
@@ -87,6 +89,8 @@
     --bk-refund-bg: #faf5ff;
     --bk-pending-cancel: #ca8a04;
     --bk-pending-cancel-bg: #fef9c3;
+    --bk-await-pay: #0f766e;
+    --bk-await-pay-bg: #f0fdfa;
 }
 
 /* ── Status badges (list, details, subpages) ── */
@@ -106,6 +110,7 @@
 .booking-status-badge[data-status="disputed_and_completed"] { background-color: var(--bk-dispute-complete) !important; color: #fff !important; border: none !important; }
 .booking-status-badge[data-status="on_hold"] { background-color: var(--bk-hold) !important; color: #fff !important; border: none !important; }
 .booking-status-badge[data-status="hold_after_visit"] { background-color: var(--bk-hold-visit) !important; color: #fff !important; border: none !important; }
+.booking-status-badge[data-status="completed_awaiting_payment"] { background-color: var(--bk-await-pay) !important; color: #fff !important; border: none !important; }
 .booking-status-badge[data-status="completed_no_or_little"] { background-color: var(--bk-completed-alt) !important; color: #fff !important; border: none !important; }
 .booking-status-badge[data-status="cancelled_after_visit"] { background-color: var(--bk-cancel-visit) !important; color: #fff !important; border: none !important; }
 .booking-status-badge[data-status="loss_making_pending"],
@@ -162,6 +167,7 @@
 .booking-compact-list .booking-compact-card.booking-compact-card--disputed_completed,
 .booking-compact-list .booking-compact-card.booking-compact-card--disputed_and_completed { --accent: var(--bk-dispute-complete); --accent-bg: var(--bk-dispute-complete-bg); }
 .booking-compact-list .booking-compact-card.booking-compact-card--hold_after_visit { --accent: var(--bk-hold-visit); --accent-bg: var(--bk-hold-visit-bg); }
+.booking-compact-list .booking-compact-card.booking-compact-card--completed_awaiting_payment { --accent: var(--bk-await-pay); --accent-bg: var(--bk-await-pay-bg); }
 .booking-compact-list .booking-compact-card.booking-compact-card--cancelled_after_visit { --accent: var(--bk-cancel-visit); --accent-bg: var(--bk-cancel-visit-bg); }
 .booking-compact-list .booking-compact-card.booking-compact-card--completed_no_or_little { --accent: var(--bk-completed-alt); --accent-bg: var(--bk-completed-alt-bg); }
 .booking-compact-list .booking-compact-card.booking-compact-card--loss_making_pending,
@@ -194,6 +200,7 @@
 .booking-detail-v2.booking-detail-v2--disputed_completed,
 .booking-detail-v2.booking-detail-v2--disputed_and_completed { --detail-accent: var(--bk-dispute-complete); --detail-accent-bg: var(--bk-dispute-complete-bg); }
 .booking-detail-v2.booking-detail-v2--hold_after_visit { --detail-accent: var(--bk-hold-visit); --detail-accent-bg: var(--bk-hold-visit-bg); }
+.booking-detail-v2.booking-detail-v2--completed_awaiting_payment { --detail-accent: var(--bk-await-pay); --detail-accent-bg: var(--bk-await-pay-bg); }
 .booking-detail-v2.booking-detail-v2--cancelled_after_visit { --detail-accent: var(--bk-cancel-visit); --detail-accent-bg: var(--bk-cancel-visit-bg); }
 .booking-detail-v2.booking-detail-v2--completed_no_or_little { --detail-accent: var(--bk-completed-alt); --detail-accent-bg: var(--bk-completed-alt-bg); }
 .booking-detail-v2.booking-detail-v2--loss_making_pending,

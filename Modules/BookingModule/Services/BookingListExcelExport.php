@@ -121,6 +121,7 @@ class BookingListExcelExport
             'disputed_cancelled',
             'disputed_completed',
             'hold_after_visit',
+            'completed_awaiting_payment',
             'cancelled_after_visit',
             'completed_no_or_little',
             'loss_making',
@@ -176,7 +177,10 @@ class BookingListExcelExport
                 $repeatOnly,
                 ! in_array($bookingStatus, ['cancelled_by_provider', 'cancelled_by_customer'], true)
             )
-            ->applyBookingListStatusTab($bookingStatus, ['max_booking_amount' => $maxBookingAmount])
+            ->applyBookingListStatusTab($bookingStatus, [
+                'max_booking_amount' => $maxBookingAmount,
+                'admin_exclude_awaiting_payment' => true,
+            ])
             ->when($bookingStatus === 'cancelled_by_provider', function ($query) {
                 $query->orderByDesc('provider_cancelled_at')->orderByDesc('updated_at');
             }, function ($query) {

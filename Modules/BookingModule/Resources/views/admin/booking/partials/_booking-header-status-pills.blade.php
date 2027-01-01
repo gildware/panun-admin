@@ -53,7 +53,7 @@
                         'pending' => in_array($__overviewSt, ['canceled', 'cancelled'], true)
                             ? translate('Restore_to_pending')
                             : translate('Mark_as_Pending'),
-                        'ongoing' => translate('Mark_as_Ongoing'),
+                        'ongoing' => booking_is_completed_awaiting_payment($booking) ? translate('Resume_as_ongoing') : translate('Mark_as_Ongoing'),
                         'on_hold' => $__overviewSt === 'ongoing' ? translate('Hold_after_visit') : translate('Put_on_hold'),
                         'completed' => translate('Complete_Booking'),
                         'canceled', 'cancelled' => translate('Cancel_Booking'),
@@ -77,6 +77,7 @@
                 </span>
             @empty
             @endforelse
+            @include('bookingmodule::admin.booking.partials._booking-await-payment-actions', ['booking' => $booking, 'awaitPaymentActionVariant' => 'header'])
             @if((int)($booking->is_repeated ?? 0) === 0 && ($__overviewSt === 'ongoing' || booking_on_hold_is_after_visit_from_ongoing($booking)))
                 <button type="button" class="status-pill status-pill--primary" data-bs-toggle="modal"
                     data-bs-target="#bookingFinancialSettlementModal">

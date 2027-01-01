@@ -126,6 +126,13 @@ if (! function_exists('booking_admin_allowed_next_statuses_for_booking')) {
             $next = ['ongoing', 'canceled'];
         }
 
+        // Awaiting payment is a hold on an ongoing booking, so staff can put it back to Ongoing.
+        if ($booking instanceof \Modules\BookingModule\Entities\Booking
+            && function_exists('booking_is_completed_awaiting_payment')
+            && booking_is_completed_awaiting_payment($booking)) {
+            $next = array_values(array_unique(array_merge(['ongoing'], $next)));
+        }
+
         // Open reopen ticket: hide Completed until unlock and disallow plain "Cancel booking".
         // Cancellation must be done via the reopen flow (Dispute and close → refund split + cancel).
         if ($booking instanceof \Modules\BookingModule\Entities\Booking && $booking->adminMustConfigureReopenBeforeComplete()) {
@@ -198,7 +205,10 @@ if (! function_exists('booking_admin_status_transition_allowed_for_booking')) {
         $to = strtolower(trim($to));
 
         if ($from === $to) {
-            return false;
+            return $to === 'ongoing'
+                && $booking instanceof \Modules\BookingModule\Entities\Booking
+                && function_exists('booking_is_completed_awaiting_payment')
+                && booking_is_completed_awaiting_payment($booking);
         }
 
         if (! booking_admin_provider_assigned_for_status($booking, $to)) {

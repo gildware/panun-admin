@@ -80,6 +80,26 @@ class AdminBookingListQueryServiceTest extends TestCase
         $this->assertSame(0, (clone $base)->applyBookingListStatusTab('pending', ['max_booking_amount' => 999999])->count());
     }
 
+    public function test_admin_ongoing_tab_excludes_completed_awaiting_payment(): void
+    {
+        $this->insertBooking(['booking_status' => 'ongoing']);
+        $this->insertBooking([
+            'booking_status' => 'ongoing',
+            'awaiting_payment_at' => '2026-12-31 10:00:00',
+        ]);
+
+        $request = Request::create('/admin/booking/list', 'GET');
+        $base = $this->service->applySharedFilters(Booking::query(), $request, [], false);
+        $tabOptions = [
+            'max_booking_amount' => 999999,
+            'admin_exclude_awaiting_payment' => true,
+        ];
+
+        $this->assertSame(1, (clone $base)->applyBookingListStatusTab('ongoing', $tabOptions)->count());
+        $this->assertSame(1, (clone $base)->applyBookingListStatusTab('completed_awaiting_payment', $tabOptions)->count());
+        $this->assertSame(2, (clone $base)->applyBookingListStatusTab('ongoing', ['max_booking_amount' => 999999])->count());
+    }
+
     private function createMinimalSchema(): void
     {
         Schema::create('bookings', function (Blueprint $table) {
@@ -103,6 +123,8 @@ class AdminBookingListQueryServiceTest extends TestCase
             $table->json('settlement_snapshot')->nullable();
             $table->json('settlement_config')->nullable();
             $table->boolean('after_visit_cancel')->default(0);
+            $table->timestamp('awaiting_payment_at')->nullable();
+            $table->softDeletes();
             $table->timestamps();
         });
     }

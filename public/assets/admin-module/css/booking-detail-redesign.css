@@ -2112,3 +2112,134 @@
   --bs-btn-font-size: .7rem;
   line-height: 1.2;
 }
+.booking-detail-v2 .party-card--remain-pay {
+  border-color: #fdba74;
+}
+.booking-detail-v2 .party-card--remain-pay .party-card__head {
+  background: #ffedd5;
+  border-bottom-color: #fdba74;
+  color: #9a3412;
+}
+.booking-detail-v2 .party-card--remain-pay .party-card__head .material-icons {
+  color: #c2410c;
+}
+.booking-detail-v2 .party-card--remain-pay .party-card__body,
+.booking-detail-v2 .booking-remain-pay {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  width: 100%;
+  gap: .4rem;
+  padding: .5rem .75rem;
+}
+.booking-detail-v2 .party-card--remain-pay .party-card__head-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: .45rem;
+  font-weight: 700;
+  letter-spacing: 0;
+  text-transform: none;
+  color: #9a3412;
+}
+.booking-detail-v2 .booking-remain-pay__badge {
+  display: inline-flex;
+  align-items: center;
+  padding: .1rem .4rem;
+  border-radius: 999px;
+  background: #fff7ed;
+  color: #9a3412;
+  font-size: .65rem;
+  font-weight: 700;
+}
+.booking-detail-v2 .booking-remain-pay__help {
+  color: var(--bk-muted);
+  font-size: .75rem;
+  margin: 0;
+}
+.booking-detail-v2 .booking-remain-pay__form,
+.booking-detail-v2 .booking-remain-pay__share,
+.booking-detail-v2 .booking-remain-pay__wa-other,
+.booking-detail-v2 .booking-remain-pay__stale {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .4rem;
+  width: 100%;
+}
+.booking-detail-v2 .booking-remain-pay__amount {
+  width: 6.5rem;
+  flex: 0 0 6.5rem;
+}
+.booking-detail-v2 .booking-remain-pay__note,
+.booking-detail-v2 .booking-remain-pay__share .form-control {
+  flex: 1 1 12rem;
+  min-width: 0;
+}
+.booking-detail-v2 .booking-remain-pay .form-control {
+  min-height: 32px;
+  height: 32px;
+  padding: .2rem .55rem;
+  border-radius: var(--bk-radius-sm);
+  font-size: .75rem;
+}
+.booking-detail-v2 .booking-remain-pay .btn {
+  min-height: 32px;
+  padding: .2rem .6rem;
+  font-size: .72rem;
+  white-space: nowrap;
+}
+.booking-detail-v2 .booking-remain-pay .btn-outline-secondary,
+.booking-detail-v2 .booking-remain-pay .btn-outline-secondary:hover,
+.booking-detail-v2 .booking-remain-pay .btn-outline-secondary:focus,
+.booking-detail-v2 .booking-remain-pay .btn-outline-secondary:focus-visible,
+.booking-detail-v2 .booking-remain-pay .btn-outline-secondary:active {
+  border: 1px solid var(--bk-border) !important;
+  background: #fff !important;
+  color: var(--bk-text) !important;
+}
+.booking-detail-v2 .booking-remain-pay .btn-outline-secondary:hover,
+.booking-detail-v2 .booking-remain-pay .btn-outline-secondary:focus,
+.booking-detail-v2 .booking-remain-pay .btn-outline-secondary:focus-visible {
+  background: #f1f5f9 !important;
+  border-color: #94a3b8 !important;
+  color: #0f172a !important;
+}
+.booking-detail-v2 .booking-remain-pay .btn-outline-danger,
+.booking-detail-v2 .booking-remain-pay .btn-outline-danger:hover,
+.booking-detail-v2 .booking-remain-pay .btn-outline-danger:focus,
+.booking-detail-v2 .booking-remain-pay .btn-outline-danger:focus-visible,
+.booking-detail-v2 .booking-remain-pay .btn-outline-danger:active {
+  border: 1px solid #fecaca !important;
+  background: #fff !important;
+  color: #b91c1c !important;
+}
+.booking-detail-v2 .booking-remain-pay .btn-outline-danger:hover,
+.booking-detail-v2 .booking-remain-pay .btn-outline-danger:focus,
+.booking-detail-v2 .booking-remain-pay .btn-outline-danger:focus-visible {
+  background: #fef2f2 !important;
+  border-color: #f87171 !important;
+  color: #991b1b !important;
+}
+.booking-detail-v2 .booking-remain-pay .btn--primary,
+.booking-detail-v2 .booking-remain-pay .btn--primary:hover,
+.booking-detail-v2 .booking-remain-pay .btn--primary:focus,
+.booking-detail-v2 .booking-remain-pay .btn--primary:focus-visible,
+.booking-detail-v2 .booking-remain-pay .btn--primary:active {
+  color: #fff !important;
+  background-color: var(--bs-primary) !important;
+}
+.booking-detail-v2 .booking-remain-pay .btn--primary:hover,
+.booking-detail-v2 .booking-remain-pay .btn--primary:focus,
+.booking-detail-v2 .booking-remain-pay .btn--primary:focus-visible {
+  background-color: var(--bs-primary-dark) !important;
+  color: #fff !important;
+}
+.booking-detail-v2 .booking-remain-pay__wa-other .form-control {
+  width: 14rem;
+  flex: 0 1 14rem;
+}
+.booking-detail-v2 .booking-remain-pay__stale {
+  justify-content: space-between;
+  color: #9a3412;
+  font-size: .72rem;
+}

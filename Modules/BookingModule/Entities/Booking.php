@@ -138,6 +138,7 @@ class Booking extends Model
         'repeat_stopped_at' => 'datetime',
         'repeat_cadence_meta' => 'array',
         'customer_non_responsive_at' => 'datetime',
+        'awaiting_payment_at' => 'datetime',
     ];
 
     protected $fillable = [
@@ -204,6 +205,8 @@ class Booking extends Model
         'customer_non_responsive_at',
         'customer_non_responsive_by',
         'customer_non_responsive_remarks',
+        'awaiting_payment_at',
+        'awaiting_payment_by',
     ];
 
     protected $appends = ['evidence_photos_full_path'];
@@ -990,6 +993,13 @@ class Booking extends Model
 
         self::updating(function ($model) {
             // Prevent completion unless full payment received (use $model so in-flight settlement_outcome / settlement_config apply — DB row is not updated yet).
+            if ($model->isDirty('booking_status')
+                && $model->booking_status !== 'ongoing'
+                && \Illuminate\Support\Facades\Schema::hasColumn($model->getTable(), 'awaiting_payment_at')) {
+                $model->awaiting_payment_at = null;
+                $model->awaiting_payment_by = null;
+            }
+
             if ($model->isDirty('booking_status') && $model->booking_status === 'completed') {
                 $model->loadMissing('booking_partial_payments');
                 if (! booking_can_be_completed($model)) {

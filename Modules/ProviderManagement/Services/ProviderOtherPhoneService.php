@@ -106,6 +106,29 @@ class ProviderOtherPhoneService
         );
     }
 
+    public function ensureSaved(string $providerId, string $phone): void
+    {
+        $digits = PartyPhoneDirectory::normalizeDigits($phone);
+        if ($digits === null) {
+            throw new \InvalidArgumentException(translate('Invalid_phone_number') ?: 'Invalid phone number');
+        }
+
+        if (in_array($digits, $this->primaryDigits($providerId), true)) {
+            return;
+        }
+
+        $already = PartyAlternatePhone::query()
+            ->where('owner_type', PartyAlternatePhone::OWNER_PROVIDER)
+            ->where('owner_id', $providerId)
+            ->where('phone_digits', $digits)
+            ->exists();
+        if ($already) {
+            return;
+        }
+
+        $this->add($providerId, $phone);
+    }
+
     public function remove(string $providerId, string $phone): void
     {
         $digits = PartyPhoneDirectory::normalizeDigits($phone);

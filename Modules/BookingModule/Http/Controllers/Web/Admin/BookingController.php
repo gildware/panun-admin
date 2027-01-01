@@ -246,6 +246,7 @@ class BookingController extends Controller
             'disputed_cancelled',
             'disputed_completed',
             'hold_after_visit',
+            'completed_awaiting_payment',
             'cancelled_after_visit',
             'completed_no_or_little',
             'loss_making',
@@ -325,7 +326,10 @@ class BookingController extends Controller
                 $isRepeatBookingList,
                 ! in_array($bookingStatus, ['cancelled_by_provider', 'cancelled_by_customer'], true)
             )
-            ->applyBookingListStatusTab($bookingStatus, ['max_booking_amount' => $maxBookingAmount])
+            ->applyBookingListStatusTab($bookingStatus, [
+                'max_booking_amount' => $maxBookingAmount,
+                'admin_exclude_awaiting_payment' => true,
+            ])
             ->when($bookingStatus === 'cancelled_by_provider', function ($query) {
                 $query->orderByDesc('provider_cancelled_at')->orderByDesc('updated_at');
             }, function ($query) {
@@ -6628,6 +6632,9 @@ class BookingController extends Controller
 
         try {
             if ($booking) {
+                if (booking_is_completed_awaiting_payment($booking) && $to === 'ongoing') {
+                    return $this->resumeFromAwaitingPayment($request, (string) $booking->id);
+                }
                 if (! booking_admin_provider_assigned_for_status($booking, $to)) {
                     return response()->json(response_formatter([
                         'response_code' => 'default_400',
@@ -6744,6 +6751,87 @@ class BookingController extends Controller
     }
 
     /**
+     * Hold an unpaid ongoing booking while payment is still pending. Does not complete the booking.
+     */
+    public function markCompletedAwaitingPayment(Request $request, string $id): JsonResponse
+    {
+        $this->authorize('booking_can_manage_status');
+
+        $booking = $this->booking->with('booking_partial_payments')->find($id);
+        if (! $booking) {
+            return response()->json(response_formatter(DEFAULT_204), 204);
+        }
+
+        $booking->loadMissing('booking_partial_payments');
+        if (! booking_can_mark_completed_awaiting_payment($booking)) {
+            return response()->json(response_formatter([
+                'response_code' => 'default_400',
+                'message' => translate('Mark_completed_await_payment_only_ongoing_unpaid'),
+            ]), 422);
+        }
+
+        $booking->awaiting_payment_at = now();
+        $booking->awaiting_payment_by = (string) $request->user()->id;
+        $booking->save();
+
+        $this->logBookingStatusHistory(
+            null,
+            'ongoing',
+            (string) $request->user()->id,
+            (string) $booking->id,
+            null,
+            null,
+            null,
+            translate('Completed_awaiting_payment')
+        );
+
+        $payload = response_formatter(DEFAULT_STATUS_UPDATE_200);
+        $payload['message'] = translate('Mark_completed_await_payment_success');
+
+        return response()->json($payload, 200);
+    }
+
+    /**
+     * Return a completed-awaiting-payment booking to the Ongoing queue.
+     */
+    public function resumeFromAwaitingPayment(Request $request, string $id): JsonResponse
+    {
+        $this->authorize('booking_can_manage_status');
+
+        $booking = $this->booking->find($id);
+        if (! $booking) {
+            return response()->json(response_formatter(DEFAULT_204), 204);
+        }
+
+        if (! booking_is_completed_awaiting_payment($booking)) {
+            return response()->json(response_formatter([
+                'response_code' => 'default_400',
+                'message' => translate('Mark_completed_await_payment_only_ongoing_unpaid'),
+            ]), 422);
+        }
+
+        $booking->awaiting_payment_at = null;
+        $booking->awaiting_payment_by = null;
+        $booking->save();
+
+        $this->logBookingStatusHistory(
+            null,
+            'ongoing',
+            (string) $request->user()->id,
+            (string) $booking->id,
+            null,
+            null,
+            null,
+            translate('Resume_as_ongoing')
+        );
+
+        $payload = response_formatter(DEFAULT_STATUS_UPDATE_200);
+        $payload['message'] = translate('Resume_as_ongoing_success');
+
+        return response()->json($payload, 200);
+    }
+
+    /**
      * @param  array{cancellation_reason_id: ?int, hold_reopen_reason_id: ?int, remarks: ?string, hold_estimated_service_schedule: ?string}  $meta
      */
     private function updateBookingStatus($booking, string $status, Request $request, array $meta = []): JsonResponse
@@ -6757,6 +6845,10 @@ class BookingController extends Controller
         $booking->booking_status = $status;
         if ($status === 'completed') {
             $booking->reopen_completion_allowed = false;
+        }
+        if ($status !== 'ongoing') {
+            $booking->awaiting_payment_at = null;
+            $booking->awaiting_payment_by = null;
         }
 
         if ($booking->isDirty('booking_status')) {
