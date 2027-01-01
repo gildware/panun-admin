@@ -3648,7 +3648,7 @@
             applyLossSplitAutofill($form, $(this).attr('name') === 'split_amount_provider' ? 'provider' : 'company');
         });
 
-        $(document).on('submit', '.add-payment-form', function(e) {
+        $(document).off('submit.bookingAddPayment', '.add-payment-form').on('submit.bookingAddPayment', '.add-payment-form', function(e) {
             e.preventDefault();
             var $form = $(this);
             var $modal = $form.closest('.modal');
@@ -3867,7 +3867,8 @@
             return false;
         });
 
-        $(document).on('submit', '.refund-form', function(e) {
+        // Partial-nav re-runs this script after hoisting frame styles, so bind once.
+        $(document).off('submit.bookingRefund', '.refund-form').on('submit.bookingRefund', '.refund-form', function(e) {
             var $form = $(this);
             var maxAmount = parseFloat($form.data('max-amount')) || 0;
             var amount = parseFloat($form.find('.refund-amount').val()) || 0;
@@ -3876,12 +3877,13 @@
                 toastr.error('{{ translate('Refund amount cannot exceed amount paid by customer. Max') }}: ' + maxAmount.toFixed(2));
                 return false;
             }
-            var $btn = $form.find('button[type=submit]');
-            if ($btn.prop('disabled')) {
+            // form-submit-once shows the spinner after this event. Disabling the
+            // submit button here cancels the POST and leaves the button spinning.
+            if ($form.data('refundSubmitting')) {
                 e.preventDefault();
                 return false;
             }
-            $btn.prop('disabled', true);
+            $form.data('refundSubmitting', true);
         });
 
         function update_booking_details(route, message, componentId, updatedValue, revertValue) {

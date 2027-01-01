@@ -12403,4 +12403,5 @@ _Message' => 'Customer notification for provider bid offer
   'Booking confirmation payment link is sent. Record the payment on the lead after the customer pays.' => 'Booking confirmation payment link is sent. Record the payment on the lead after the customer pays.',
   'Booking confirmation amount has not been collected on this lead yet.' => 'Booking confirmation amount has not been collected on this lead yet.',
   'Provider is not subscribed to this category' => 'Provider is not subscribed to this category',
+  'Refund is only available for canceled bookings.' => 'Refund is only available for canceled bookings.',
 );
