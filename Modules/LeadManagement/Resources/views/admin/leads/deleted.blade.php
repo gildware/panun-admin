@@ -3,6 +3,7 @@
 @section('title', translate('Deleted_leads'))
 
 @push('css_or_js')
+    <link rel="stylesheet" href="{{ asset('assets/whatsapp-module/css/wa-phone-display.css') }}?v={{ @filemtime(public_path('assets/whatsapp-module/css/wa-phone-display.css')) ?: 1 }}"/>
     <style>
         .lead-index-page .page-title-wrap { margin-bottom: 0.75rem !important; gap: 0.75rem !important; }
         .lead-index-page .page-title { font-size: 1.35rem; margin-bottom: 0; }
@@ -94,7 +95,7 @@
                                     <tr class="lead-table-row" data-lead-url="{{ $leadDetailUrl }}">
                                         <td class="link-primary">{{ $lead->id }}</td>
                                         <td>{{ $lead->name ?? '—' }}</td>
-                                        <td>{{ $lead->phone_number }}</td>
+                                        <td>@include('leadmanagement::admin.leads.partials._phone-display', ['phone' => $lead->phone_number])</td>
                                         <td>
                                             <span class="badge rounded-pill {{ $typeBadgeClass }} text-capitalize">{{ $typeLabel }}</span>
                                         </td>

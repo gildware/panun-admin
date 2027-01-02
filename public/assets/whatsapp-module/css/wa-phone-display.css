@@ -35,8 +35,16 @@
 
 .whatsapp-chat-item .wa-phone-flag,
 .wa-header-title .wa-phone-flag,
-.wa-request-phone .wa-phone-flag {
+.wa-request-phone .wa-phone-flag,
+.lead-phone-line .wa-phone-flag,
+.lead-contact .wa-phone-flag {
     margin-top: 1px;
+}
+
+.lead-phone-line__number,
+.lead-contact a.phone {
+    display: inline-flex;
+    align-items: center;
 }
 
 .whatsapp-chat-item.bg-primary .wa-phone-flag,

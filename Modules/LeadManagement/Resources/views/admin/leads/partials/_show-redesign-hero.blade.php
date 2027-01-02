@@ -62,11 +62,11 @@
                 @endcan
             </div>
             <div class="lead-contact">
-                <a href="tel:{{ preg_replace('/\s+/', '', $lead->phone_number) }}" class="phone">
+                <a href="tel:{{ \Modules\WhatsAppModule\Support\LeadPhoneDisplay::telHref($lead->phone_number) }}" class="phone">
                     <span class="material-icons">phone</span>
-                    {{ $lead->phone_number }}
+                    @include('leadmanagement::admin.leads.partials._phone-display', ['phone' => $lead->phone_number])
                 </a>
-                @include('adminmodule::partials._copy-phone-btn', ['phone' => $lead->phone_number])
+                @include('adminmodule::partials._copy-phone-btn', ['phone' => \Modules\WhatsAppModule\Support\LeadPhoneDisplay::copyValue($lead->phone_number)])
             </div>
             <div class="lead-meta">
                 @if(!empty($isBookedCustomerStatus) && !empty($leadBooking) && !empty($leadBooking['id']))

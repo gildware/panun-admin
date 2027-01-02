@@ -3,6 +3,7 @@
 @section('title', translate('Lead_Reports'))
 
 @push('css_or_js')
+    <link rel="stylesheet" href="{{ asset('assets/whatsapp-module/css/wa-phone-display.css') }}?v={{ @filemtime(public_path('assets/whatsapp-module/css/wa-phone-display.css')) ?: 1 }}"/>
     @if(in_array(($tab ?? 'inbound'), ['inbound', 'outbound'], true))
         <link rel="stylesheet" href="{{ asset('assets/admin-module/plugins/apex/apexcharts.css') }}">
         <style>
@@ -635,7 +636,7 @@
                                 <tr>
                                     <td>{{ $lead->id }}</td>
                                     <td>{{ $lead->name ?? '—' }}</td>
-                                    <td>{{ $lead->phone_number }}</td>
+                                    <td>@include('leadmanagement::admin.leads.partials._phone-display', ['phone' => $lead->phone_number])</td>
                                     @if($inboundReport === 'general')
                                     <td>
                                         @php

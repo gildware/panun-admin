@@ -3,6 +3,7 @@
 @section('title', translate('Todays_pending_followups'))
 
 @push('css_or_js')
+    <link rel="stylesheet" href="{{ asset('assets/whatsapp-module/css/wa-phone-display.css') }}?v={{ @filemtime(public_path('assets/whatsapp-module/css/wa-phone-display.css')) ?: 1 }}"/>
     <style>
         .missed-followup-row,
         .missed-followup-row > td {
@@ -139,8 +140,8 @@
                                             <td>{{ $lead->name ?? '—' }}</td>
                                             <td>
                                                 @if(!empty($lead->phone_number))
-                                                    <a href="tel:{{ $lead->phone_number }}" class="text-decoration-none text-primary">
-                                                        {{ $lead->phone_number }}
+                                                    <a href="tel:{{ \Modules\WhatsAppModule\Support\LeadPhoneDisplay::telHref($lead->phone_number) }}" class="text-decoration-none text-primary">
+                                                        @include('leadmanagement::admin.leads.partials._phone-display', ['phone' => $lead->phone_number])
                                                     </a>
                                                 @else
                                                     —

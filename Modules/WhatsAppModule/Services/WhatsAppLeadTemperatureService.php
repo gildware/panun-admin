@@ -223,7 +223,7 @@ class WhatsAppLeadTemperatureService
         }
 
         return Lead::query()
-            ->where('phone_number', $leadPhone)
+            ->where('phone_number', 'like', '%'.$leadPhone)
             ->where('lead_type', $leadType)
             ->orderByDesc('id')
             ->get()

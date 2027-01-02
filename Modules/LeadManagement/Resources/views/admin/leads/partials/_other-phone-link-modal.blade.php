@@ -132,7 +132,7 @@
                 <div class="modal-body pt-0">
                     <p class="text-muted small mb-3">
                         {{ translate('Link_as_other_phone_help_short') }}
-                        ({{ translate('Lead_phone') }}: {{ $lead->phone_number }})
+                        ({{ translate('Lead_phone') }}: @include('leadmanagement::admin.leads.partials._phone-display', ['phone' => $lead->phone_number]))
                     </p>
 
                     <div class="mb-3">

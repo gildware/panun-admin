@@ -536,6 +536,9 @@ class LeadController extends Controller
             $followupListMeta = app(LeadFollowupService::class)->buildLeadFollowupListMeta($collection, $leadStatusMeta);
             $leadOtherPhones = app(\Modules\LeadManagement\Services\PartyPhoneDirectory::class)
                 ->otherPhoneDisplaysForLeadIds($collection->pluck('id')->map(fn ($id) => (int) $id)->all());
+            \Modules\WhatsAppModule\Support\LeadPhoneDisplay::warmup(
+                $collection->pluck('phone_number')->merge(collect($leadOtherPhones)->flatten())
+            );
         }
 
         if ($request->ajax() || $request->boolean('ajax')) {
@@ -1208,7 +1211,7 @@ class LeadController extends Controller
                 return [
                     'id' => $lead->id,
                     'name' => $lead->name ?? '—',
-                    'phone_number' => $lead->phone_number,
+                    'phone_number' => \Modules\WhatsAppModule\Support\LeadPhoneDisplay::format($lead->phone_number),
                     'lead_type' => $lead->lead_type,
                     'lead_type_label' => translate($typeKey),
                     'created_at' => $lead->created_at?->format('d M Y, h:i a'),
@@ -2739,6 +2742,7 @@ class LeadController extends Controller
             $lead = (clone $leadQuery)->withTrashed()->find($id);
         }
         abort_unless($lead, 404);
+        \Modules\WhatsAppModule\Support\LeadPhoneDisplay::warmup([$lead->phone_number]);
 
         try {
             app(\Modules\AdminModule\Services\StaffActivityTracker::class)->logLeadView(
@@ -5504,7 +5508,7 @@ class LeadController extends Controller
             '#%s — %s (%s) — %s',
             $lead->id,
             $lead->name ?: '—',
-            $lead->phone_number ?: '—',
+            \Modules\WhatsAppModule\Support\LeadPhoneDisplay::format($lead->phone_number) ?: '—',
             $typeLabel
         );
     }

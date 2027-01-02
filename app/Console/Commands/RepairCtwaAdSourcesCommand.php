@@ -81,7 +81,7 @@ class RepairCtwaAdSourcesCommand extends Command
             }
 
             $leads = Lead::query()
-                ->where('phone_number', $leadPhone)
+                ->where('phone_number', 'like', '%'.$leadPhone)
                 ->orderByDesc('id')
                 ->limit(5)
                 ->get();

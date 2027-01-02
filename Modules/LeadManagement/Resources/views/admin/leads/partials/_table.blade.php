@@ -90,14 +90,14 @@
                         <td class="lead-sticky-col lead-sticky-col--name" title="{{ $lead->name }}">{{ $lead->name ?? '—' }}</td>
                         <td class="lead-sticky-col lead-sticky-col--phone">
                             <div class="lead-phone-line">
-                                <span class="lead-phone-line__number">{{ $lead->phone_number }}</span>
-                                @include('adminmodule::partials._copy-phone-btn', ['phone' => $lead->phone_number])
+                                <span class="lead-phone-line__number">@include('leadmanagement::admin.leads.partials._phone-display', ['phone' => $lead->phone_number])</span>
+                                @include('adminmodule::partials._copy-phone-btn', ['phone' => \Modules\WhatsAppModule\Support\LeadPhoneDisplay::copyValue($lead->phone_number)])
                             </div>
                             @php $extraPhones = $leadOtherPhones[$lead->id] ?? []; @endphp
                             @foreach($extraPhones as $extraPhone)
                                 <div class="lead-phone-line small text-muted">
-                                    <span class="lead-phone-line__number">+ {{ $extraPhone }}</span>
-                                    @include('adminmodule::partials._copy-phone-btn', ['phone' => $extraPhone])
+                                    <span class="lead-phone-line__number">+ @include('leadmanagement::admin.leads.partials._phone-display', ['phone' => $extraPhone])</span>
+                                    @include('adminmodule::partials._copy-phone-btn', ['phone' => \Modules\WhatsAppModule\Support\LeadPhoneDisplay::copyValue($extraPhone)])
                                 </div>
                             @endforeach
                         </td>

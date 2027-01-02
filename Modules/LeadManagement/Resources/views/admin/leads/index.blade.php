@@ -3,6 +3,7 @@
 @section('title', translate('Lead_Management'))
 
 @push('css_or_js')
+    <link rel="stylesheet" href="{{ asset('assets/whatsapp-module/css/wa-phone-display.css') }}?v={{ @filemtime(public_path('assets/whatsapp-module/css/wa-phone-display.css')) ?: 1 }}"/>
     <link rel="stylesheet" href="{{ asset('assets/admin-module/plugins/dataTables/jquery.dataTables.min.css') }}"/>
     <link rel="stylesheet" href="{{ asset('assets/admin-module/plugins/dataTables/select.dataTables.min.css') }}"/>
     <style>
@@ -236,9 +237,11 @@
             white-space: nowrap;
         }
         .table-leads-fixed-layout .lead-phone-line__number {
+            display: inline-flex;
+            align-items: center;
+            min-width: 0;
             font-variant-numeric: tabular-nums;
-            overflow: hidden;
-            text-overflow: ellipsis;
+            white-space: nowrap;
         }
         .table-leads-fixed-layout .lead-phone-line .pk-copy-phone-btn {
             margin-inline-start: 0;
@@ -323,9 +326,9 @@
         }
         .table-leads-fixed-layout .lead-sticky-col--phone {
             left: 216px;
-            width: 148px;
-            min-width: 148px;
-            max-width: 148px;
+            width: 210px;
+            min-width: 210px;
+            max-width: 210px;
         }
         .table-leads-fixed-layout .lead-sticky-col--action {
             right: 0;

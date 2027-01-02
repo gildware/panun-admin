@@ -28,6 +28,7 @@ use Modules\WhatsAppModule\Entities\ProviderLead;
 use Modules\WhatsAppModule\Entities\WhatsAppBooking;
 use Modules\WhatsAppModule\Entities\WhatsAppUser;
 use Modules\WhatsAppModule\Support\SocialInboxChannel;
+use Modules\WhatsAppModule\Support\WhatsAppPhoneDisplay;
 use Modules\ZoneManagement\Entities\Zone;
 
 /**
@@ -105,6 +106,33 @@ class WhatsAppLeadLifecycleService
         }
 
         return substr($digits, -10);
+    }
+
+    /**
+     * Phone stored on a CRM lead. Indian mobiles stay 10 digits; every other
+     * WhatsApp number keeps its country code so the lead can show the full number.
+     */
+    public function storedLeadPhone(?string $phone): ?string
+    {
+        if (! $phone) {
+            return null;
+        }
+
+        if (SocialInboxChannel::current() !== SocialInboxChannel::WHATSAPP) {
+            return $this->normalizeLeadPhone($phone);
+        }
+
+        $digits = WhatsAppPhoneDisplay::digits($phone);
+        if (strlen($digits) < 10) {
+            return null;
+        }
+
+        $indian = WhatsAppPhoneDisplay::indianNational($digits);
+        if ($indian !== null) {
+            return $indian;
+        }
+
+        return $digits;
     }
 
     /**
@@ -219,7 +247,8 @@ class WhatsAppLeadLifecycleService
     public function ensureUnknownLeadForPhone(string $whatsAppPhone, ?string $name = null): ?Lead
     {
         $leadPhone = $this->normalizeLeadPhone($whatsAppPhone);
-        if (!$leadPhone) {
+        $storedPhone = $this->storedLeadPhone($whatsAppPhone);
+        if (!$leadPhone || !$storedPhone) {
             return null;
         }
 
@@ -248,8 +277,8 @@ class WhatsAppLeadLifecycleService
         }
 
         $lead = Lead::create([
-            'name' => trim((string) ($name ?: ('WhatsApp ' . $leadPhone))),
-            'phone_number' => $leadPhone,
+            'name' => trim((string) ($name ?: ('WhatsApp ' . $storedPhone))),
+            'phone_number' => $storedPhone,
             'source_id' => $this->resolveSourceIdForWhatsAppPhone($whatsAppPhone),
             'ad_source_id' => $this->resolveAdSourceIdForWhatsAppPhone($whatsAppPhone),
             'lead_type' => Lead::TYPE_UNKNOWN,
@@ -273,15 +302,16 @@ class WhatsAppLeadLifecycleService
     public function createLeadManuallyForPhone(string $whatsAppPhone, ?string $name = null): ?Lead
     {
         $leadPhone = $this->normalizeLeadPhone($whatsAppPhone);
-        if (! $leadPhone) {
+        $storedPhone = $this->storedLeadPhone($whatsAppPhone);
+        if (! $leadPhone || ! $storedPhone) {
             return null;
         }
 
         $staffId = Auth::id();
         $note = 'Created by staff from a WhatsApp chat (new enquiry).';
         $lead = Lead::create([
-            'name' => trim((string) ($name ?: ('WhatsApp '.$leadPhone))),
-            'phone_number' => $leadPhone,
+            'name' => trim((string) ($name ?: ('WhatsApp '.$storedPhone))),
+            'phone_number' => $storedPhone,
             'source_id' => $this->resolveSourceIdForWhatsAppPhone($whatsAppPhone),
             'ad_source_id' => $this->resolveAdSourceIdForWhatsAppPhone($whatsAppPhone),
             'lead_type' => Lead::TYPE_UNKNOWN,
@@ -514,8 +544,8 @@ class WhatsAppLeadLifecycleService
             $staffId = Auth::id() ? (string) Auth::id() : null;
             $note = 'Created by staff from WhatsApp booking request '.$booking->booking_id.'.';
             $lead = Lead::create([
-                'name' => $name ?? ('WhatsApp '.$leadPhone),
-                'phone_number' => $leadPhone,
+                'name' => $name ?? ('WhatsApp '.($this->storedLeadPhone($whatsAppPhone) ?? $leadPhone)),
+                'phone_number' => $this->storedLeadPhone($whatsAppPhone) ?? $leadPhone,
                 'source_id' => $this->resolveSourceIdForWhatsAppPhone($whatsAppPhone),
                 'ad_source_id' => $this->resolveAdSourceIdForWhatsAppPhone($whatsAppPhone),
                 'lead_type' => Lead::TYPE_CUSTOMER,
@@ -654,7 +684,7 @@ class WhatsAppLeadLifecycleService
         return [
             'name' => self::realCustomerName($booking->name)
                 ?? self::realCustomerName($this->resolveWhatsAppUser($whatsAppPhone)?->name),
-            'phone_number' => $this->normalizeLeadPhone($whatsAppPhone) ?? $whatsAppPhone,
+            'phone_number' => $this->storedLeadPhone($whatsAppPhone) ?? $whatsAppPhone,
             'source_id' => $this->resolveSourceIdForWhatsAppPhone($whatsAppPhone),
             'ad_source_id' => $this->resolveAdSourceIdForWhatsAppPhone($whatsAppPhone),
             'lead_type' => Lead::TYPE_CUSTOMER,
@@ -858,7 +888,7 @@ class WhatsAppLeadLifecycleService
         return [
             'name' => self::realCustomerName($providerLead->name)
                 ?? self::realCustomerName($this->resolveWhatsAppUser($whatsAppPhone)?->name),
-            'phone_number' => $this->normalizeLeadPhone($whatsAppPhone) ?? $whatsAppPhone,
+            'phone_number' => $this->storedLeadPhone($whatsAppPhone) ?? $whatsAppPhone,
             'source_id' => $this->resolveSourceIdForWhatsAppPhone($whatsAppPhone),
             'ad_source_id' => $this->resolveAdSourceIdForWhatsAppPhone($whatsAppPhone),
             'lead_type' => Lead::TYPE_PROVIDER,
@@ -877,7 +907,8 @@ class WhatsAppLeadLifecycleService
     public function ensureLeadTypeForPhone(string $whatsAppPhone, string $leadType, ?string $name = null): ?Lead
     {
         $leadPhone = $this->normalizeLeadPhone($whatsAppPhone);
-        if (!$leadPhone) {
+        $storedPhone = $this->storedLeadPhone($whatsAppPhone);
+        if (!$leadPhone || !$storedPhone) {
             return null;
         }
 
@@ -922,8 +953,8 @@ class WhatsAppLeadLifecycleService
         }
 
         $lead = Lead::create([
-            'name' => trim((string) ($name ?: ('WhatsApp ' . $leadPhone))),
-            'phone_number' => $leadPhone,
+            'name' => trim((string) ($name ?: ('WhatsApp ' . $storedPhone))),
+            'phone_number' => $storedPhone,
             'source_id' => $this->resolveSourceIdForWhatsAppPhone($whatsAppPhone),
             'ad_source_id' => $this->resolveAdSourceIdForWhatsAppPhone($whatsAppPhone),
             'lead_type' => $leadType,
@@ -985,6 +1016,14 @@ class WhatsAppLeadLifecycleService
             $current = trim((string) ($lead->name ?? ''));
             if ($current === '' || str_starts_with($current, 'WhatsApp ')) {
                 $lead->name = $trimmed;
+                $dirty = true;
+            }
+        }
+        if ($whatsAppPhone) {
+            $storedPhone = $this->storedLeadPhone($whatsAppPhone);
+            $currentPhone = WhatsAppPhoneDisplay::digits((string) $lead->phone_number);
+            if ($storedPhone && strlen($storedPhone) > 10 && $currentPhone !== $storedPhone && str_ends_with($storedPhone, $currentPhone !== '' ? $currentPhone : $storedPhone)) {
+                $lead->phone_number = $storedPhone;
                 $dirty = true;
             }
         }
@@ -1218,7 +1257,9 @@ class WhatsAppLeadLifecycleService
 
         $query = Lead::query()->where(function ($outer) use ($keys) {
             foreach ($keys as $digits) {
-                $outer->orWhere('phone_number', $digits);
+                $outer->orWhere(function ($inner) use ($digits) {
+                    $this->wherePhoneEndsWith($inner, 'phone_number', $digits);
+                });
             }
         });
         if ($leadType !== null) {

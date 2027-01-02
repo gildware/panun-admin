@@ -381,7 +381,7 @@ class WhatsAppController extends Controller
                 ];
             $normalized = $this->normalizeLeadPhone($phone);
             $leads = $normalized
-                ? Lead::where('phone_number', $normalized)
+                ? Lead::where('phone_number', 'like', '%'.$normalized)
                     ->orderByDesc('id')
                     ->get(['id', 'lead_type', 'phone_number', 'name', 'date_time_of_lead_received', 'non_responsive_at'])
                 : collect();

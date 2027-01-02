@@ -252,7 +252,7 @@ class AdminBusinessAiWhatsAppInsightService
                 ->get(['direction', 'message_text', 'message_type', 'created_at', 'admin_seen_at']);
 
             $leads = $norm
-                ? Lead::query()->where('phone_number', $norm)->orderByDesc('id')->limit(10)->get()
+                ? Lead::query()->where('phone_number', 'like', '%'.$norm)->orderByDesc('id')->limit(10)->get()
                 : collect();
 
             $leadMeta = $this->leadOpenStatus->buildLeadStatusMeta($leads);

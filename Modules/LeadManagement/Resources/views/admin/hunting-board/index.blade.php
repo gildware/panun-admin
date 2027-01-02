@@ -4,6 +4,7 @@
 
 @push('css_or_js')
     <link rel="stylesheet" href="{{ asset('assets/admin-module/css/fullcalendar.css') }}">
+    <link rel="stylesheet" href="{{ asset('assets/whatsapp-module/css/wa-phone-display.css') }}?v={{ @filemtime(public_path('assets/whatsapp-module/css/wa-phone-display.css')) ?: 1 }}">
 @endpush
 
 @section('content')
@@ -614,7 +615,7 @@
                                 <tr>
                                     <td>
                                         <a class="hb-lead-id" href="{{ route('admin.lead.show', $lead->id) }}">#{{ $lead->id }}</a>
-                                        <span class="hb-sub">{{ $lead->name }} · {{ $lead->phone_number }}</span>
+                                        <span class="hb-sub">{{ $lead->name }} · @include('leadmanagement::admin.leads.partials._phone-display', ['phone' => $lead->phone_number])</span>
                                     </td>
                                     <td>
                                         <span class="hb-job">{{ $public['service_name'] !== '—' ? $public['service_name'] : $public['subcategory_name'] }}</span>
