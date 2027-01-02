@@ -139,18 +139,6 @@
                                 <span class="material-icons">visibility</span>
                                 <span>{{ translate('Details') }}</span>
                             </button>
-                            @if(!empty($item['can_refund']) && auth()->user()?->can('razorpay_refund'))
-                                <button type="button"
-                                        class="pl-action pl-action--danger pl-pay-refund"
-                                        data-bs-toggle="modal"
-                                        data-bs-target="#razorpayRefundModal"
-                                        data-payment='@json(collect($item)->except(['paid_at'])->all())'
-                                        title="{{ translate('Refund') }}"
-                                        aria-label="{{ translate('Refund') }}">
-                                    <span class="material-icons">undo</span>
-                                    <span>{{ translate('Refund') }}</span>
-                                </button>
-                            @endif
                         </div>
                     </td>
                 </tr>
@@ -212,9 +200,6 @@
                 </div>
             </div>
             <div class="modal-footer py-2">
-                @can('razorpay_refund')
-                    <button type="button" class="btn btn-outline-danger d-none" id="rf-from-details">{{ translate('Refund') }}</button>
-                @endcan
                 <button type="button" class="btn btn--secondary" data-bs-dismiss="modal">{{ translate('Close') }}</button>
             </div>
         </div>

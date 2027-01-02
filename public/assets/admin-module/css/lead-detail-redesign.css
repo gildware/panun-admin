@@ -117,7 +117,7 @@
 .lead-detail-v2 .ld-btn.text-info { color: #0dcaf0; }
 .lead-detail-v2 .ld-btn.text-success { color: #198754; }
 .lead-detail-v2 a { color: var(--ld-primary); text-decoration: none; }
-.lead-detail-v2 a:hover { color: var(--ld-primary-dark); }
+.lead-detail-v2 a:not(.ld-btn):hover { color: var(--ld-primary-dark); }
 .lead-detail-v2__wrap { max-width: 1280px; margin: 0 auto; padding: 0 .25rem; }
 .lead-detail-v2 .comments-view { display: none !important; }
 .lead-detail-v2 .comments-view.is-visible { display: block !important; padding: .75rem; }
@@ -650,11 +650,15 @@ display: inline-flex;
 .lead-detail-v2 .ld-btn .material-icons {
 font-size: 16px;
 }
-.lead-detail-v2 .ld-btn-primary {
+.lead-detail-v2 .ld-btn-primary,
+.lead-detail-v2 a.ld-btn-primary {
 background: var(--ld-primary); color: #fff; border-color: var(--ld-primary);
 }
-.lead-detail-v2 .ld-btn-primary:hover {
-background: var(--ld-primary-dark);
+.lead-detail-v2 .ld-btn-primary:hover,
+.lead-detail-v2 a.ld-btn-primary:hover,
+.lead-detail-v2 a.ld-btn-primary:focus,
+.lead-detail-v2 a.ld-btn-primary:active {
+background: var(--ld-primary-dark); color: #fff; border-color: var(--ld-primary-dark);
 }
 .lead-detail-v2 .ld-btn-warning {
 background: #ffc107; color: #000; border-color: #ffc107;
@@ -662,11 +666,15 @@ background: #ffc107; color: #000; border-color: #ffc107;
 .lead-detail-v2 .ld-btn-warning:hover {
 background: #e0a800;
 }
-.lead-detail-v2 .ld-btn-danger {
+.lead-detail-v2 .ld-btn-danger,
+.lead-detail-v2 a.ld-btn-danger {
 background: #dc3545; color: #fff; border-color: #dc3545;
 }
-.lead-detail-v2 .ld-btn-danger:hover {
-background: #bb2d3b;
+.lead-detail-v2 .ld-btn-danger:hover,
+.lead-detail-v2 a.ld-btn-danger:hover,
+.lead-detail-v2 a.ld-btn-danger:focus,
+.lead-detail-v2 a.ld-btn-danger:active {
+background: #bb2d3b; color: #fff; border-color: #bb2d3b;
 }
 .lead-detail-v2 .lead-followup-alert {
   display: flex;
@@ -802,17 +810,23 @@ background: #bb2d3b;
 .hunting-check li.is-ok .dot {
   background: #198754;
 }
-.lead-detail-v2 .ld-btn-outline {
+.lead-detail-v2 .ld-btn-outline,
+.lead-detail-v2 a.ld-btn-outline {
 background: #fff; color: var(--ld-muted); border-color: var(--ld-border);
 }
-.lead-detail-v2 .ld-btn-outline:hover {
+.lead-detail-v2 .ld-btn-outline:hover,
+.lead-detail-v2 a.ld-btn-outline:hover,
+.lead-detail-v2 a.ld-btn-outline:focus {
 background: var(--ld-primary-soft); color: var(--ld-primary); border-color: var(--ld-primary);
 }
-.lead-detail-v2 .ld-btn-ghost {
+.lead-detail-v2 .ld-btn-ghost,
+.lead-detail-v2 a.ld-btn-ghost {
 background: transparent; color: var(--ld-muted); border-color: var(--ld-border);
 }
-.lead-detail-v2 .ld-btn-ghost:hover {
-background: #f5f5f5;
+.lead-detail-v2 .ld-btn-ghost:hover,
+.lead-detail-v2 a.ld-btn-ghost:hover,
+.lead-detail-v2 a.ld-btn-ghost:focus {
+background: #f5f5f5; color: var(--ld-muted);
 }
 .lead-detail-v2 .ld-btn-icon {
 padding: .4rem;

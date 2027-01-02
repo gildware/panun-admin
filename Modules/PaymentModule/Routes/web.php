@@ -17,6 +17,7 @@ use Modules\PaymentModule\Http\Controllers\PaymentLinkPayController;
 use Modules\PaymentModule\Http\Controllers\Web\Admin\PaymentConfigController;
 use Modules\PaymentModule\Http\Controllers\Web\Admin\OfflinePaymentController;
 use Modules\PaymentModule\Http\Controllers\Web\Admin\PaymentLinkController;
+use Modules\PaymentModule\Http\Controllers\Web\Admin\RazorpayPayoutController;
 
 
 $isPublished = 0;
@@ -132,6 +133,12 @@ Route::group(['prefix' => 'admin', 'as' => 'admin.', 'namespace' => 'Web\Admin',
 
     Route::get('payments', [PaymentLinkController::class, 'index'])->name('payments.index');
     Route::post('payments/refund', [PaymentLinkController::class, 'refund'])->name('payments.refund');
+    Route::post('payments/payouts', [RazorpayPayoutController::class, 'store'])->name('payments.payouts.store');
+    Route::post('payments/payouts/settings', [RazorpayPayoutController::class, 'saveSettings'])->name('payments.payouts.settings');
+    Route::post('payments/payouts/recheck', [RazorpayPayoutController::class, 'recheck'])->name('payments.payouts.recheck');
+    Route::get('payments/payouts/customer/{id}', [RazorpayPayoutController::class, 'customer'])->name('payments.payouts.customer');
+    Route::post('payments/payouts/{id}/refresh', [RazorpayPayoutController::class, 'refresh'])->name('payments.payouts.refresh');
+    Route::post('payments/payouts/{id}/cancel', [RazorpayPayoutController::class, 'cancel'])->name('payments.payouts.cancel');
 
     Route::group(['prefix' => 'payment-links', 'as' => 'payment-links.'], function () {
         Route::get('/', function () {

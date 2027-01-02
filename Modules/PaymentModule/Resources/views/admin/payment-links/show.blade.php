@@ -33,27 +33,6 @@
                             {{ translate('Delete_link') }}
                         </button>
                     @endif
-                    @if($link->canRefund() && auth()->user()?->can('razorpay_refund'))
-                        @php
-                            $refundPayment = [
-                                'payment_id' => $link->razorpay_payment_id,
-                                'payer_name' => $link->payer_name,
-                                'record_label' => $link->context_label ?? null,
-                                'amount' => (float) $link->amount,
-                                'amount_refunded' => (float) ($link->refunded_amount ?? 0),
-                                'refundable_amount' => $link->refundableAmount(),
-                                'booking_id' => $link->applied_booking_id ?: ($link->purpose === 'booking' ? $link->context_id : null),
-                                'can_refund' => true,
-                            ];
-                        @endphp
-                        <button type="button"
-                                class="btn btn-outline-danger btn-sm mt-3 pl-pay-refund"
-                                data-bs-toggle="modal"
-                                data-bs-target="#razorpayRefundModal"
-                                data-payment="{{ json_encode($refundPayment) }}">
-                            {{ translate('Refund') }}
-                        </button>
-                    @endif
                 </div>
             </div>
 
@@ -90,10 +69,6 @@
             </div>
         </div>
     </div>
-
-    @can('razorpay_refund')
-        @include('paymentmodule::admin.payment-links._refund-modal')
-    @endcan
 
     @if($link->canDelete())
         <div class="modal fade pl-colored-modal" id="cancelPaymentLinkModal" tabindex="-1" aria-hidden="true">
@@ -133,47 +108,11 @@
         .pl-refund-summary span { color: #6b7280; }
         .pl-refund-summary b { color: #111827; font-weight: 600; text-align: right; }
         .pl-refund-warning { color: #b45309; background: #fff7ed; border: 1px solid #fed7aa; border-radius: 8px; padding: 0.55rem 0.7rem; font-size: 0.78rem; }
-        #razorpayRefundModal .form-label { font-size: 12px; margin-bottom: 4px; }
-        #razorpayRefundModal .form-control, #razorpayRefundModal .form-select { min-height: 38px; height: 38px; }
-        #razorpayRefundModal .select2-container .select2-selection--single { min-height: 38px; height: 38px; }
-        #razorpayRefundModal .select2-container .select2-selection--single .select2-selection__rendered { line-height: 36px; }
     </style>
 @endpush
 
 @push('script')
     <script>
-        const refundModal = document.getElementById('razorpayRefundModal');
-        if (refundModal) {
-            document.querySelectorAll('.pl-pay-refund').forEach(function (btn) {
-                btn.addEventListener('click', function () {
-                    let payment = {};
-                    try { payment = JSON.parse(btn.getAttribute('data-payment') || '{}'); } catch (e) { payment = {}; }
-                    const refundable = Number(payment.refundable_amount || 0);
-                    document.getElementById('rf-payment-id').value = payment.payment_id || '';
-                    document.getElementById('rf-payment-label').textContent = payment.payment_id || '—';
-                    document.getElementById('rf-payer-label').textContent = payment.payer_name || '—';
-                    document.getElementById('rf-record-label').textContent = payment.record_label || '—';
-                    document.getElementById('rf-paid-label').textContent = '₹' + Number(payment.amount || 0).toFixed(2);
-                    document.getElementById('rf-refunded-label').textContent = '₹' + Number(payment.amount_refunded || 0).toFixed(2);
-                    document.getElementById('rf-refundable-label').textContent = '₹' + refundable.toFixed(2);
-                    const amountInput = document.getElementById('rf-amount');
-                    amountInput.max = refundable.toFixed(2);
-                    amountInput.value = refundable.toFixed(2);
-                    document.getElementById('rf-booking-warning').classList.toggle('d-none', !payment.booking_id);
-                    const speed = document.getElementById('rf-speed');
-                    if (speed && window.jQuery) {
-                        if ($(speed).hasClass('select2-hidden-accessible')) $(speed).select2('destroy');
-                        $(speed).select2({ width: '100%', minimumResultsForSearch: 0, dropdownParent: $('#razorpayRefundModal') });
-                        $(speed).val('normal').trigger('change.select2');
-                    }
-                });
-            });
-            document.getElementById('razorpay-refund-form')?.addEventListener('submit', function () {
-                const submit = document.getElementById('rf-submit');
-                if (submit) submit.disabled = true;
-            });
-        }
-
         document.getElementById('copy-share-link')?.addEventListener('click', async function () {
             const input = document.getElementById('share-link');
             try {

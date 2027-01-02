@@ -11098,6 +11098,115 @@ class BookingController extends Controller
     }
 
     /**
+     * Admin: refund a canceled booking through the original Razorpay payment.
+     */
+    public function refundThroughRazorpay(Request $request, string $id): JsonResponse|RedirectResponse
+    {
+        $this->authorize('booking_can_manage_status');
+        $validator = Validator::make($request->all(), [
+            'payment_id' => 'required|string|max:64',
+            'amount' => 'required|numeric|min:0.01',
+            'reference_note' => 'nullable|string|max:2000',
+            'speed' => 'nullable|in:normal,optimum',
+        ]);
+        if ($validator->fails()) {
+            if ($request->wantsJson()) {
+                return response()->json(response_formatter(DEFAULT_400, null, error_processor($validator)), 400);
+            }
+            Toastr::error(implode(' ', $validator->errors()->all()));
+
+            return back();
+        }
+
+        $booking = $this->booking->find($id);
+        if (! $booking) {
+            if ($request->wantsJson()) {
+                return response()->json(response_formatter(DEFAULT_404, 'Booking not found'), 404);
+            }
+            Toastr::error(translate('Booking not found'));
+
+            return back();
+        }
+
+        if (! in_array((string) $booking->booking_status, ['canceled', 'cancelled', 'refunded'], true)) {
+            $message = translate('Refund is only available for canceled bookings.');
+            if ($request->wantsJson()) {
+                return response()->json(response_formatter(DEFAULT_400, null, ['amount' => [$message]]), 400);
+            }
+            Toastr::error($message);
+
+            return back();
+        }
+
+        if ($this->bookingSuppressesAdminCustomerRefundCard($booking)) {
+            $message = translate('Bfs_refund_not_available_after_visit_cancel');
+            if ($request->wantsJson()) {
+                return response()->json(response_formatter(DEFAULT_400, null, ['amount' => [$message]]), 400);
+            }
+            Toastr::error($message);
+
+            return back();
+        }
+
+        $refundTotals = get_booking_refund_display_totals($booking);
+        $remainingRefundable = round((float) ($refundTotals['refundable_remaining'] ?? 0), 2);
+        if ($remainingRefundable <= 0) {
+            $message = translate('This booking has already been fully refunded.');
+            if ($request->wantsJson()) {
+                return response()->json(response_formatter(DEFAULT_400, null, ['amount' => [$message]]), 400);
+            }
+            Toastr::error($message);
+
+            return back();
+        }
+
+        $amount = round((float) $request->amount, 2);
+        if ($amount > $remainingRefundable) {
+            $message = translate('Refund amount cannot exceed amount paid by customer. Max') . ': ' . with_currency_symbol($remainingRefundable);
+            if ($request->wantsJson()) {
+                return response()->json(response_formatter(DEFAULT_400, null, ['amount' => [$message]]), 400);
+            }
+            Toastr::error($message);
+
+            return back();
+        }
+
+        try {
+            $result = app(\Modules\PaymentModule\Services\BookingRazorpayRefundService::class)->issueForBooking(
+                $booking,
+                (string) $request->input('payment_id'),
+                $amount,
+                trim((string) $request->input('reference_note', '')),
+                (string) $request->input('speed', 'normal'),
+                (string) auth()->id()
+            );
+        } catch (ValidationException $e) {
+            $message = collect($e->errors())->flatten()->implode(' ');
+            if ($request->wantsJson()) {
+                return response()->json(response_formatter(DEFAULT_400, null, $e->errors()), 400);
+            }
+            Toastr::error($message);
+
+            return back();
+        }
+
+        send_customer_refund_notification($booking->fresh(['customer']), $amount, 'refund_bank_transfer');
+
+        $refund = $result['refund'];
+        $successMessage = translate('Razorpay_refund_issued').' '.with_currency_symbol($amount);
+        if ($refund->razorpay_refund_id) {
+            $successMessage .= ' · '.$refund->razorpay_refund_id;
+        }
+
+        if ($request->wantsJson()) {
+            return response()->json(response_formatter(DEFAULT_UPDATE_200, null), 200);
+        }
+        Toastr::success($successMessage);
+
+        return back();
+    }
+
+    /**
      * Admin: refund canceled booking amount to customer wallet (no bank transfer reference).
      */
     public function refundToWallet(Request $request, string $id): JsonResponse|RedirectResponse

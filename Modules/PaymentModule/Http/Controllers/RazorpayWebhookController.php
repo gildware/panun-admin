@@ -7,6 +7,7 @@ use Illuminate\Http\Request;
 use Illuminate\Routing\Controller;
 use Illuminate\Support\Facades\Log;
 use Modules\PaymentModule\Services\RazorpayCheckoutCompletionService;
+use Modules\PaymentModule\Services\RazorpayPayoutService;
 use Modules\PaymentModule\Services\RazorpayRefundService;
 use Modules\PaymentModule\Services\RazorpayWebhookLogService;
 
@@ -15,6 +16,7 @@ class RazorpayWebhookController extends Controller
     public function __construct(
         private readonly RazorpayCheckoutCompletionService $completionService,
         private readonly RazorpayRefundService $refundService,
+        private readonly RazorpayPayoutService $payoutService,
         private readonly RazorpayWebhookLogService $logService
     ) {}
 
@@ -44,7 +46,9 @@ class RazorpayWebhookController extends Controller
         $event = (string) ($payload['event'] ?? '');
         $result = in_array($event, ['refund.created', 'refund.processed', 'refund.failed'], true)
             ? $this->refundService->handleWebhook($payload)
-            : $this->completionService->handleWebhookPayload($payload);
+            : ((str_starts_with($event, 'payout.') || str_starts_with($event, 'payout_link.'))
+                ? $this->payoutService->handleWebhook($payload)
+                : $this->completionService->handleWebhookPayload($payload));
         $status = (string) ($result['status'] ?? 'failed');
         $paymentRequestId = $result['payment_request_id'] ?? null;
         $error = $result['error'] ?? null;

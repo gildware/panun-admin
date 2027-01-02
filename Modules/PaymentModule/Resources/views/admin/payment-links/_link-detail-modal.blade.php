@@ -107,12 +107,6 @@
                     <span class="material-icons">cancel</span>
                     <span>{{ translate('Cancel_link') }}</span>
                 </button>
-                @can('razorpay_refund')
-                    <button type="button" class="pl-action pl-action--danger pl-pay-refund d-none" id="pl-link-refund" title="{{ translate('Refund') }}" aria-label="{{ translate('Refund') }}">
-                        <span class="material-icons">undo</span>
-                        <span>{{ translate('Refund') }}</span>
-                    </button>
-                @endcan
                 <button type="button" class="pl-action" data-bs-dismiss="modal" title="{{ translate('Close') }}" aria-label="{{ translate('Close') }}">
                     <span class="material-icons">close</span>
                     <span>{{ translate('Close') }}</span>

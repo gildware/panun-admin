@@ -25,7 +25,7 @@ final class RazorpayRefundService
     /**
      * @return array{refund: RazorpayRefund, payment: array<string, mixed>}
      */
-    public function issue(string $paymentId, float $amount, string $note = '', string $speed = 'normal', ?string $adminId = null): array
+    public function issue(string $paymentId, float $amount, string $note = '', string $speed = 'normal', ?string $adminId = null, ?string $bookingId = null): array
     {
         $paymentId = trim($paymentId);
         $amount = round($amount, 2);
@@ -73,7 +73,7 @@ final class RazorpayRefundService
             'receipt' => substr('rfnd_'.$paymentId.'_'.now()->format('His'), 0, 40),
             'notes' => array_filter([
                 'reason' => $note !== '' ? mb_substr($note, 0, 250) : 'Admin refund',
-                'source' => 'admin_payments',
+                'source' => filled($bookingId) ? 'admin_booking' : 'admin_payments',
             ]),
         ];
 
@@ -99,7 +99,7 @@ final class RazorpayRefundService
         }
 
         $link = $this->findPaymentLink($paymentId, (string) ($normalized['order_id'] ?? ''));
-        $bookingId = $this->resolveBookingId($normalized, $link);
+        $bookingId = filled($bookingId) ? (string) $bookingId : $this->resolveBookingId($normalized, $link);
 
         $refund = DB::transaction(function () use ($paymentId, $normalized, $amount, $speed, $note, $adminId, $refundId, $refundStatus, $refundArray, $link, $bookingId) {
             $row = RazorpayRefund::query()->create([

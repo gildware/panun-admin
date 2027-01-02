@@ -3721,6 +3721,9 @@ if (! function_exists('booking_refund_ledger_method_key')) {
             return 'wallet';
         }
         $transactionId = trim((string) ($entry->transaction_id ?? ''));
+        if (in_array($pm, ['razor_pay', 'razorpay'], true) || str_starts_with($transactionId, 'rfnd_')) {
+            return 'razorpay';
+        }
 
         return $transactionId !== '' ? 'transfer' : 'wallet';
     }
@@ -3844,6 +3847,29 @@ if (! function_exists('booking_transfer_refund_is_revertible')) {
     }
 }
 
+if (! function_exists('booking_razorpay_refund_ledgers')) {
+    /**
+     * @return \Illuminate\Support\Collection<int, LedgerTransaction>
+     */
+    function booking_razorpay_refund_ledgers(Booking $booking): \Illuminate\Support\Collection
+    {
+        $bid = (string) ($booking->id ?? '');
+        if ($bid === '') {
+            return collect();
+        }
+
+        return LedgerTransaction::query()
+            ->where('booking_id', $bid)
+            ->where('reason', LedgerTransaction::REASON_REFUND)
+            ->where('type', LedgerTransaction::TYPE_OUT)
+            ->orderByDesc('created_at')
+            ->orderByDesc('id')
+            ->get()
+            ->filter(fn (LedgerTransaction $row) => booking_refund_ledger_method_key($row) === 'razorpay')
+            ->values();
+    }
+}
+
 if (! function_exists('booking_revertible_transfer_refund_ledgers')) {
     /**
      * @return \Illuminate\Support\Collection<int, LedgerTransaction>
@@ -3886,9 +3912,11 @@ if (! function_exists('booking_refund_ledger_row_payload')) {
             'transaction_id' => $entry->transaction_id ?: null,
             'reference_note' => $referenceNote !== '' ? $referenceNote : null,
             'refund_method' => $method,
-            'refund_method_label' => $method === 'transfer'
-                ? translate('Transfer_to_customer')
-                : translate('Refund_to_wallet'),
+            'refund_method_label' => match ($method) {
+                'transfer' => translate('Already_refunded'),
+                'razorpay' => translate('Refund_through_razorpay'),
+                default => translate('Refund_to_wallet'),
+            },
         ];
     }
 }
@@ -3901,6 +3929,7 @@ if (! function_exists('get_booking_customer_refund_delivered_breakdown')) {
      * @return array{
      *     wallet_refunded: float,
      *     transfer_refunded: float,
+     *     razorpay_refunded: float,
      *     total_refunded: float,
      *     has_any: bool
      * }
@@ -3912,6 +3941,7 @@ if (! function_exists('get_booking_customer_refund_delivered_breakdown')) {
             return [
                 'wallet_refunded' => 0.0,
                 'transfer_refunded' => 0.0,
+                'razorpay_refunded' => 0.0,
                 'total_refunded' => 0.0,
                 'has_any' => false,
             ];
@@ -3919,6 +3949,7 @@ if (! function_exists('get_booking_customer_refund_delivered_breakdown')) {
 
         $walletRefunded = 0.0;
         $transferRefunded = 0.0;
+        $razorpayRefunded = 0.0;
 
         $entries = LedgerTransaction::query()
             ->where('booking_id', $bid)
@@ -3939,8 +3970,11 @@ if (! function_exists('get_booking_customer_refund_delivered_breakdown')) {
                 continue;
             }
 
-            if (booking_refund_ledger_method_key($entry) === 'transfer') {
+            $method = booking_refund_ledger_method_key($entry);
+            if ($method === 'transfer') {
                 $transferRefunded += $amount;
+            } elseif ($method === 'razorpay') {
+                $razorpayRefunded += $amount;
             } else {
                 $walletRefunded += $amount;
             }
@@ -3948,12 +3982,14 @@ if (! function_exists('get_booking_customer_refund_delivered_breakdown')) {
 
         $walletRefunded = round($walletRefunded, 2);
         $transferRefunded = round($transferRefunded, 2);
+        $razorpayRefunded = round($razorpayRefunded, 2);
 
         return [
             'wallet_refunded' => $walletRefunded,
             'transfer_refunded' => $transferRefunded,
-            'total_refunded' => round($walletRefunded + $transferRefunded, 2),
-            'has_any' => $walletRefunded > 0.009 || $transferRefunded > 0.009,
+            'razorpay_refunded' => $razorpayRefunded,
+            'total_refunded' => round($walletRefunded + $transferRefunded + $razorpayRefunded, 2),
+            'has_any' => $walletRefunded > 0.009 || $transferRefunded > 0.009 || $razorpayRefunded > 0.009,
         ];
     }
 }

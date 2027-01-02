@@ -125,6 +125,7 @@ Route::group(['prefix' => 'admin', 'as' => 'admin.', 'namespace' => 'Web\Admin',
         Route::post('loss-writeoff/{id}', [BookingController::class, 'writeOffScaledLoss'])->name('loss_writeoff');
         Route::post('loss-writeoff/{id}/revert', [BookingController::class, 'revertWriteOffScaledLoss'])->name('loss_writeoff.revert');
         Route::post('refund/{id}', [BookingController::class, 'refund'])->name('refund');
+        Route::post('refund-razorpay/{id}', [BookingController::class, 'refundThroughRazorpay'])->name('refund_razorpay');
         Route::post('refund-to-wallet/{id}', [BookingController::class, 'refundToWallet'])->name('refund_to_wallet');
         Route::post('refund-to-wallet/{id}/revert', [BookingController::class, 'revertWalletRefund'])->name('refund_to_wallet.revert');
         Route::post('refund/{id}/revert', [BookingController::class, 'revertTransferRefund'])->name('refund.revert');
