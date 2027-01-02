@@ -382,6 +382,10 @@ class LeadEvidenceService
             $body = $full && $f->recording_transcript
                 ? trim($f->recording_transcript."\nStaff note: ".$f->remarks)
                 : trim(implode("\n", array_unique(array_filter([$f->recording_summary, $f->remarks]))));
+            $phone = $this->phoneDigits($call?->customer_phone_digits ?: ($f->called_number ?: $lead->phone_number));
+            if ($phone !== '') {
+                $body = trim('Customer phone '.$phone.($body !== '' ? "\n".$body : ''));
+            }
             $add('F'.$f->id, $f->followup_at ?? $f->created_at, 'call', trim("$party$who $channel$state"), $body, $f->hasRecording() ? $f->recording_url : null);
         }
 

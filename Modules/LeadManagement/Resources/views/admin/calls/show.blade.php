@@ -524,7 +524,7 @@
                             </form>
                         @endif
                         @can('lead_add')
-                            @if(strlen((string) ($call->customer_phone_digits ?: '')) >= 8)
+                            @if(strlen((string) ($call->customer_phone_digits ?: '')) >= 8 && ! $call->provider_id)
                                 <button type="button"
                                         class="btn btn-outline-secondary call-act-btn"
                                         data-bs-toggle="modal"
@@ -996,7 +996,7 @@
     </div>
 
     @can('lead_add')
-        @if(strlen((string) ($call->customer_phone_digits ?: '')) >= 8)
+        @if(strlen((string) ($call->customer_phone_digits ?: '')) >= 8 && ! $call->provider_id)
             <div class="modal fade" id="call-create-lead-modal" tabindex="-1" aria-labelledby="call-create-lead-modal-title" aria-hidden="true">
                 <div class="modal-dialog modal-dialog-centered">
                     <div class="modal-content">

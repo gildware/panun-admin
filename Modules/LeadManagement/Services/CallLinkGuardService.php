@@ -101,6 +101,15 @@ class CallLinkGuardService
             );
         }
 
+        if ($callerKind === self::CALLER_PROVIDER && in_array($leadType, [Lead::TYPE_PROVIDER, Lead::TYPE_FUTURE_PROVIDER], true)) {
+            $who = $callerLabel !== '' ? $callerLabel : 'this provider';
+
+            return self::blockedResult(
+                $callerKind,
+                'This call is from registered provider '.$who.'. Link a booking or customer lead, or mark it not relevant.'
+            );
+        }
+
         if ($phoneMatches) {
             if ($leadIsOpen) {
                 return [

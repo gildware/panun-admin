@@ -92,6 +92,10 @@
                         All digests
                     </a>
                 @endif
+                <a class="ai-btn ai-btn--ghost" href="{{ route('admin.ai-manager.daily-report') }}" title="Open the Daily AI Report">
+                    <span class="material-icons" aria-hidden="true">assignment_turned_in</span>
+                    Daily AI Report
+                </a>
                 @if($isSuper || is_team_lead())
                     <a class="ai-btn ai-btn--ghost" href="{{ route('admin.ai-manager.dashboard') }}" title="Open, close, and rule counts for the team">
                         <span class="material-icons" aria-hidden="true">insights</span>

@@ -566,7 +566,11 @@ class WhatsAppAiToolExecutor
             $booking->service = $args['service'] === null ? null : Str::limit((string) $args['service'], 255, '');
         }
         if (isset($args['service_description'])) {
-            $booking->service_description = $args['service_description'] === null ? null : Str::limit((string) $args['service_description'], 2000, '');
+            $incoming = $args['service_description'] === null ? null : Str::limit((string) $args['service_description'], 2000, '');
+            if ($incoming !== null && app(\Modules\LeadManagement\Services\LeadCreateJobFillService::class)->isPlaceholderText($incoming)) {
+                $incoming = $booking->service_description;
+            }
+            $booking->service_description = $incoming;
         }
         if (isset($args['address'])) {
             $booking->address = $args['address'] === null ? null : (string) $args['address'];

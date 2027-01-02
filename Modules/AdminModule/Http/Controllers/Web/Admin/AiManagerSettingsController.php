@@ -160,6 +160,8 @@ class AiManagerSettingsController extends Controller
                 'digest.super_admin_enabled' => $request->boolean('digest_super_admin_enabled'),
                 'digest.employee_at' => (string) $request->input('digest_employee_at', '09:30'),
                 'digest.leaders_at' => (string) $request->input('digest_leaders_at', '10:00'),
+                'digest.daily_work_enabled' => $request->boolean('digest_daily_work_enabled'),
+                'digest.daily_work_at' => (string) $request->input('digest_daily_work_at', '22:30'),
             ],
             'escalation' => [
                 'escalation.enabled' => $request->boolean('escalation_enabled'),

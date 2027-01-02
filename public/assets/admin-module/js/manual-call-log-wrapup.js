@@ -96,6 +96,7 @@
         var noFollowupEl = document.getElementById('mcl-no-followup');
         var followupRowEl = document.getElementById('mcl-followup-row');
         var noFollowupHintEl = document.getElementById('mcl-no-followup-hint');
+        var closeRequiredEl = document.getElementById('mcl-close-required');
         var followupAtEl = document.getElementById('mcl-followup-at');
         var followupReasonEl = document.getElementById('mcl-followup-reason');
         var waReadonlyNote = document.getElementById('mcl-wa-readonly-note');
@@ -1400,8 +1401,16 @@
             if (followupBox) {
                 followupBox.hidden = edit;
                 var skipFollowup = edit || Boolean(noFollowupEl && noFollowupEl.checked);
+                var followupRequired = $form.attr('data-followup-required') === '1';
+                var hasFutureFollowup = $form.attr('data-has-future-followup') === '1';
                 if (followupRowEl) followupRowEl.hidden = skipFollowup;
                 if (noFollowupHintEl) noFollowupHintEl.hidden = !skipFollowup;
+                if (closeRequiredEl) closeRequiredEl.hidden = !(skipFollowup && followupRequired && !hasFutureFollowup);
+                if (!edit && skipFollowup && followupRequired && !hasFutureFollowup) {
+                    missing.push($form.attr('data-entity-type') === 'booking'
+                        ? 'This booking is still open. Close the booking, or set the next follow-up.'
+                        : 'This lead is still open. Close the lead, or set the next follow-up.');
+                }
                 if (followupAtEl) {
                     followupAtEl.disabled = skipFollowup;
                     followupAtEl.required = !skipFollowup;

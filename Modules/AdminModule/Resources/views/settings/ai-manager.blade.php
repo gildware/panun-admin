@@ -167,6 +167,8 @@
                 <label class="aim-check"><input type="checkbox" name="digest_leaders_enabled" value="1" @checked(config('ai_manager.digest.leaders_enabled', true))> Team-lead digest</label>
                 <label class="aim-check"><input type="checkbox" name="digest_super_admin_enabled" value="1" @checked(config('ai_manager.digest.super_admin_enabled', true))> Super-admin digest</label>
                 <div class="aim-field"><label>Leaders digest at</label><input type="time" name="digest_leaders_at" value="{{ config('ai_manager.digest.leaders_at') }}"></div>
+                <label class="aim-check"><input type="checkbox" name="digest_daily_work_enabled" value="1" @checked(config('ai_manager.digest.daily_work_enabled', true))> End of day work report</label>
+                <div class="aim-field"><label>End of day work report at</label><input type="time" name="digest_daily_work_at" value="{{ config('ai_manager.digest.daily_work_at', '22:30') }}"></div>
             </div>
         @elseif($tab === 'escalation')
             <div class="aim-card">

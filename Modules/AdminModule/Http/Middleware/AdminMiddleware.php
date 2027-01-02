@@ -57,6 +57,16 @@ class AdminMiddleware
                 return $wrapupResponse;
             }
 
+            $callbackLockResponse = $this->redirectIfCallbackLockPending($request, $user);
+            if ($callbackLockResponse) {
+                return $callbackLockResponse;
+            }
+
+            $followupLockResponse = $this->redirectIfFollowupLockPending($request, $user);
+            if ($followupLockResponse) {
+                return $followupLockResponse;
+            }
+
             return $next($request);
         }
 
@@ -94,6 +104,64 @@ class AdminMiddleware
         }
 
         Toastr::error(translate('Finish_this_call_before_continuing'));
+
+        return redirect()->back();
+    }
+
+    private function redirectIfCallbackLockPending(Request $request, $user)
+    {
+        if (! $user instanceof \Modules\UserManagement\Entities\User) {
+            return null;
+        }
+
+        $lock = app(\Modules\AdminModule\Services\CallbackLockService::class);
+        $pending = $lock->pendingLockFor($user);
+        if (! $pending || $lock->requestAllowedDuringLock($request, $pending)) {
+            return null;
+        }
+
+        if ($request->isMethod('GET') || $request->isMethod('HEAD')) {
+            return null;
+        }
+
+        if ($request->expectsJson() || $request->ajax()) {
+            return response()->json([
+                'success' => false,
+                'ok' => false,
+                'message' => translate('Finish_this_callback_before_continuing'),
+            ], 423);
+        }
+
+        Toastr::error(translate('Finish_this_callback_before_continuing'));
+
+        return redirect()->back();
+    }
+
+    private function redirectIfFollowupLockPending(Request $request, $user)
+    {
+        if (! $user instanceof \Modules\UserManagement\Entities\User) {
+            return null;
+        }
+
+        $lock = app(\Modules\AdminModule\Services\FollowupLockService::class);
+        $pending = $lock->pendingLockFor($user);
+        if (! $pending || $lock->requestAllowedDuringLock($request, $pending)) {
+            return null;
+        }
+
+        if ($request->isMethod('GET') || $request->isMethod('HEAD')) {
+            return null;
+        }
+
+        if ($request->expectsJson() || $request->ajax()) {
+            return response()->json([
+                'success' => false,
+                'ok' => false,
+                'message' => translate('Finish_this_follow_up_before_continuing'),
+            ], 423);
+        }
+
+        Toastr::error(translate('Finish_this_follow_up_before_continuing'));
 
         return redirect()->back();
     }

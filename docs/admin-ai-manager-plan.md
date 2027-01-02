@@ -9,7 +9,7 @@ An AI assistant inside the admin panel that does two jobs:
 
 ## 0. Current progress — read this first
 
-Last updated: 26 Dec 2026. Work so far is **local only**. Do not deploy, and do not notify live staff, unless the user asks.
+Last updated: 3 Jan 2027. Work so far is **local only**. Do not deploy, and do not notify live staff, unless the user asks.
 
 **Start the next chat from here.** Another session should read this section, then section 8 for the phase list, then the files named below.
 
@@ -88,6 +88,7 @@ Phase 2 behavior already working locally:
 3. Employee digest at 09:30 IST and team-lead / super-admin digest at 10:00 IST. Gemini writes the summary, with a plain-text fallback. Pages: `/admin/ai-manager/digests`.
 4. WhatsApp digest is built but off until a template is configured.
 5. Commands: `php artisan ai-manager:escalate` and `php artisan ai-manager:digest --kind=employee|leaders`. Both support `--dry-run`. Digest also supports `--force` and `--user=`.
+6. End of day work report at 22:30 IST: `php artisan ai-manager:daily-work-report`. Checks each employee's leads, bookings, calls, WhatsApp, time, breaks, and correct vs incorrect data, then writes a short report. Supports `--dry-run`, `--force`, `--user=`, and `--date=`.
 
 The live scheduler is `bootstrap/app.php`. Phase 4 local check sent digests only to the logged-in super-admin.
 

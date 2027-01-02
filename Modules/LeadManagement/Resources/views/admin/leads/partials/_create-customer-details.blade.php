@@ -1,5 +1,6 @@
 @php
     $zoneTreeOptions = $zoneTreeOptions ?? [];
+    $leadCreateDropdownParent = $leadCreateDropdownParent ?? '';
 @endphp
 <fieldset id="lead-create-customer-details" class="mb-30 border-top pt-4"
           data-category="{{ old('service_category') }}"
@@ -11,7 +12,8 @@
     <div class="row g-3">
         <div class="col-lg-6">
             <label class="form-label" for="lead-create-zone">{{ translate('Zone') }}</label>
-            <select name="zone_id" id="lead-create-zone" class="form-control zone-tree-select">
+            <select name="zone_id" id="lead-create-zone" class="form-control zone-tree-select"
+                    @if($leadCreateDropdownParent !== '') data-dropdown-parent="{{ $leadCreateDropdownParent }}" @endif>
                 <option value="">{{ translate('Select_Zone') }}</option>
                 @include('zonemanagement::admin.partials._zone-select-options', [
                     'zoneTreeOptions' => $zoneTreeOptions,
@@ -26,33 +28,38 @@
                 'areaSelected' => old('area_id', ''),
                 'areaZoneId' => old('zone_id', ''),
                 'areaZoneScoped' => true,
+                'areaDropdownParent' => $leadCreateDropdownParent,
             ])
             @error('area_id')<div class="text-danger small mt-1">{{ $message }}</div>@enderror
         </div>
         <div class="col-lg-6">
             <label class="form-label" for="lead-create-category">{{ translate('Category') }}</label>
-            <select name="service_category" id="lead-create-category" class="form-control js-select-manual" disabled>
+            <select name="service_category" id="lead-create-category" class="form-control js-select-manual" disabled
+                    @if($leadCreateDropdownParent !== '') data-dropdown-parent="{{ $leadCreateDropdownParent }}" @endif>
                 <option value="">{{ translate('Select_Category') }}</option>
             </select>
             @error('service_category')<div class="text-danger small mt-1">{{ $message }}</div>@enderror
         </div>
         <div class="col-lg-6">
             <label class="form-label" for="lead-create-subcategory">{{ translate('Sub_Category') }}</label>
-            <select name="service_subcategory" id="lead-create-subcategory" class="form-control js-select-manual" disabled>
+            <select name="service_subcategory" id="lead-create-subcategory" class="form-control js-select-manual" disabled
+                    @if($leadCreateDropdownParent !== '') data-dropdown-parent="{{ $leadCreateDropdownParent }}" @endif>
                 <option value="">{{ translate('Select_Sub_Category') }}</option>
             </select>
             @error('service_subcategory')<div class="text-danger small mt-1">{{ $message }}</div>@enderror
         </div>
         <div class="col-lg-6">
             <label class="form-label" for="lead-create-service">{{ translate('Service') }} ({{ translate('optional') }})</label>
-            <select name="service_name" id="lead-create-service" class="form-control js-select-manual" disabled>
+            <select name="service_name" id="lead-create-service" class="form-control js-select-manual" disabled
+                    @if($leadCreateDropdownParent !== '') data-dropdown-parent="{{ $leadCreateDropdownParent }}" @endif>
                 <option value="">{{ translate('Select_Service_or_leave_for_custom') }}</option>
             </select>
             @error('service_name')<div class="text-danger small mt-1">{{ $message }}</div>@enderror
         </div>
         <div class="col-lg-6">
             <label class="form-label" for="lead-create-variant">{{ translate('Select_Service_Variant') }}</label>
-            <select name="variant_key" id="lead-create-variant" class="form-control js-select-manual" disabled>
+            <select name="variant_key" id="lead-create-variant" class="form-control js-select-manual" disabled
+                    @if($leadCreateDropdownParent !== '') data-dropdown-parent="{{ $leadCreateDropdownParent }}" @endif>
                 <option value="">{{ translate('Select_Service_Variant') }}</option>
             </select>
             @error('variant_key')<div class="text-danger small mt-1">{{ $message }}</div>@enderror
@@ -70,7 +77,8 @@
         </div>
         <div class="col-lg-6">
             <label class="form-label" for="lead-create-urgency">{{ translate('Urgency') }}</label>
-            <select name="urgency" id="lead-create-urgency" class="form-control js-select">
+            <select name="urgency" id="lead-create-urgency" class="form-control js-select"
+                    @if($leadCreateDropdownParent !== '') data-dropdown-parent="{{ $leadCreateDropdownParent }}" @endif>
                 <option value="">{{ translate('Select_Urgency') }}</option>
                 @foreach(\Modules\LeadManagement\Support\LeadProgressCatalog::URGENCY as $value => $label)
                     <option value="{{ $value }}" {{ old('urgency') === $value ? 'selected' : '' }}>{{ $label }}</option>

@@ -10,6 +10,7 @@ use Illuminate\Support\Facades\Schema;
 use Modules\CategoryManagement\Entities\Category;
 use Modules\LeadManagement\Entities\CustomerLeadArea;
 use Modules\LeadManagement\Entities\Lead;
+use Modules\LeadManagement\Entities\LeadTypeHistory;
 use Modules\LeadManagement\Entities\SuperfoneCall;
 use Modules\LeadManagement\Support\LeadProgressCatalog;
 use Modules\WhatsAppModule\Entities\WhatsAppBooking;
@@ -28,11 +29,15 @@ class LeadCreateJobFillService
         $remarks = trim((string) $remarks);
         $urgency = $this->validUrgency($urgency);
 
-        if ($remarks !== '' && ! $this->filled($details['service_description'] ?? null)) {
+        if ($this->isPlaceholderText($details['service_description'] ?? null)) {
+            $details['service_description'] = null;
+        }
+
+        if ($remarks !== '' && ! $this->isPlaceholderText($remarks) && ! $this->filled($details['service_description'] ?? null)) {
             $details['service_description'] = $remarks;
         }
 
-        if ($remarks === '') {
+        if ($remarks === '' || $this->isPlaceholderText($remarks)) {
             return [
                 'details' => $details,
                 'urgency' => $urgency ?: $this->inferUrgency('', $details['estimated_service_at'] ?? null),
@@ -90,6 +95,9 @@ class LeadCreateJobFillService
      */
     public function prefillCustomerDetails(Lead $lead, array $details, ?string $urgency = null): array
     {
+        if ($this->isPlaceholderText($details['service_description'] ?? null)) {
+            $details['service_description'] = null;
+        }
         $details = $this->mergeBookingBlanks($lead, $details);
         $story = $this->storyForLead($lead);
         $filled = $this->completeWithAi($details, $story, $urgency);
@@ -115,7 +123,7 @@ class LeadCreateJobFillService
     {
         $candidates = [];
         $remarks = trim((string) $lead->remarks);
-        if ($remarks !== '' && ! $this->isStubRemarks($remarks)) {
+        if ($remarks !== '' && ! $this->isStubRemarks($remarks) && ! $this->isPlaceholderText($remarks)) {
             $candidates[] = $remarks;
         }
 
@@ -128,6 +136,9 @@ class LeadCreateJobFillService
         $best = '';
         $bestScore = -1;
         foreach (array_unique($candidates) as $candidate) {
+            if ($this->isPlaceholderText($candidate) || $this->isStubRemarks($candidate)) {
+                continue;
+            }
             $score = $this->storyScore($candidate);
             if ($score > $bestScore || ($score === $bestScore && mb_strlen($candidate) > mb_strlen($best))) {
                 $best = $candidate;
@@ -145,7 +156,7 @@ class LeadCreateJobFillService
         }
 
         $story = $this->storyForLead($lead);
-        if ($story === '' || $this->isStubRemarks($story)) {
+        if ($story === '' || $this->isStubRemarks($story) || $this->isPlaceholderText($story)) {
             return false;
         }
 
@@ -155,10 +166,74 @@ class LeadCreateJobFillService
         return true;
     }
 
+    public function repairPlaceholderDetails(Lead $lead): bool
+    {
+        $changed = $this->applyStoryToRemarks($lead);
+        if ($lead->lead_type !== Lead::TYPE_CUSTOMER) {
+            return $changed;
+        }
+
+        $history = LeadTypeHistory::currentFor((int) $lead->id, Lead::TYPE_CUSTOMER);
+        if (! $history || ! is_array($history->data)) {
+            return $changed;
+        }
+
+        $data = $history->data;
+        $current = trim((string) ($data['service_description'] ?? ''));
+        if ($current === '' || ! $this->isPlaceholderText($current)) {
+            return $changed;
+        }
+
+        $story = $this->storyForLead($lead);
+        $data['service_description'] = ($story !== '' && ! $this->isPlaceholderText($story)) ? $story : null;
+        $history->data = $data;
+        $history->save();
+
+        return true;
+    }
+
+    public function isPlaceholderText(mixed $value): bool
+    {
+        $text = trim((string) $value);
+        if ($text === '') {
+            return true;
+        }
+
+        $kept = [];
+        foreach (preg_split("/\r\n|\n|\r/", $text) ?: [] as $line) {
+            $line = trim($line);
+            if ($line === '' || $this->isPlaceholderLine($line) || $this->isStubLine($line) || $this->isGreetingLine($line)) {
+                continue;
+            }
+            $kept[] = $line;
+        }
+
+        return $kept === [];
+    }
+
+    public function cleanJobText(mixed $value): ?string
+    {
+        $text = trim((string) $value);
+        if ($text === '') {
+            return null;
+        }
+
+        $kept = [];
+        foreach (preg_split("/\r\n|\n|\r/", $text) ?: [] as $line) {
+            $line = trim($line);
+            if ($line === '' || $this->isPlaceholderLine($line) || $this->isStubLine($line) || $this->isGreetingLine($line)) {
+                continue;
+            }
+            $kept[] = $line;
+        }
+
+        return $kept === [] ? null : mb_substr(implode("\n", $kept), 0, 1000);
+    }
+
     public function isStubRemarks(?string $remarks): bool
     {
         $remarks = trim((string) $remarks);
-        if ($remarks === '') {
+        if ($remarks === '' || $this->isPlaceholderText($remarks)) {
             return true;
         }
 
@@ -236,7 +311,10 @@ class LeadCreateJobFillService
         $serviceDesc = trim((string) ($booking->service_description ?? ''));
         $address = trim((string) ($booking->address ?? ''));
         $location = trim((string) ($booking->location_hint ?? ''));
-        $jobText = $serviceDesc !== '' ? $serviceDesc : $service;
+        $jobText = $serviceDesc !== '' && ! $this->isPlaceholderText($serviceDesc) ? $serviceDesc : $service;
+        if ($this->isPlaceholderText($jobText)) {
+            $jobText = '';
+        }
         foreach ([$address, $location] as $place) {
             if ($place !== '' && ($jobText === '' || stripos($jobText, $place) === false)) {
                 $jobText = $jobText === '' ? $place : $jobText."\n".$place;
@@ -320,13 +398,15 @@ class LeadCreateJobFillService
                 continue;
             }
             $text = trim((string) ($message->message_text ?? ''));
-            if (mb_strlen($text) < 8) {
+            if (mb_strlen($text) < 8 || $this->isPlaceholderLine($text) || $this->isGreetingLine($text)) {
                 continue;
             }
             $texts[] = $text;
         }
 
-        return mb_substr(trim(implode("\n", array_slice($texts, -8))), 0, 1000);
+        $story = mb_substr(trim(implode("\n", array_slice($texts, -8))), 0, 1000);
+
+        return $this->isPlaceholderText($story) ? '' : $story;
     }
 
     private function bookingStory(Lead $lead): string
@@ -336,9 +416,10 @@ class LeadCreateJobFillService
             return '';
         }
 
+        $serviceDesc = trim((string) ($booking->service_description ?? ''));
         $parts = array_filter([
             trim((string) ($booking->service ?? '')),
-            trim((string) ($booking->service_description ?? '')),
+            $this->isPlaceholderText($serviceDesc) ? '' : $serviceDesc,
             trim((string) ($booking->address ?? '')),
             trim((string) ($booking->location_hint ?? '')),
             trim((string) ($booking->district ?? '')),
@@ -415,7 +496,40 @@ class LeadCreateJobFillService
             }
         }
 
-        return false;
+        return $this->isPlaceholderLine($line);
+    }
+
+    public function isPlaceholderLine(string $line): bool
+    {
+        $line = trim($line);
+        if ($line === '') {
+            return true;
+        }
+
+        $lower = mb_strtolower($line);
+        $needles = [
+            '[image received]',
+            '[video received]',
+            '[voice message]',
+            '[document]',
+            '[interactive]',
+            'whatsapp api did not deliver content',
+            'content not available via whatsapp api',
+            'unable to view images, listen to voice notes',
+            'chat with agent [act_human]',
+        ];
+        foreach ($needles as $needle) {
+            if (str_contains($lower, $needle)) {
+                return true;
+            }
+        }
+
+        return (bool) preg_match('/^\[[A-Z0-9 _\/-]{2,40}\]$/', $line);
+    }
+
+    private function isGreetingLine(string $line): bool
+    {
+        return (bool) preg_match('/^(hi+|hello|hey|salam|assalamualaikum|asalamualaikum|ok+|okay|thanks|thank you)[\s!.]*$/iu', trim($line));
     }
 
     private function inferEstimatedAt(string $remarks): ?string

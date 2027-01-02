@@ -1629,6 +1629,9 @@ class LeadProgressService
                 continue;
             }
             $value = is_string($input[$field]) ? trim($input[$field]) : $input[$field];
+            if ($field === 'service_description') {
+                $value = app(\Modules\LeadManagement\Services\LeadCreateJobFillService::class)->cleanJobText($value);
+            }
             if ($value === null || $value === '') {
                 continue;
             }

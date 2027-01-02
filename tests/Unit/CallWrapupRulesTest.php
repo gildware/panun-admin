@@ -186,25 +186,30 @@ class CallWrapupRulesTest extends TestCase
             $this->travel(1)->seconds();
             $this->assertSame(0, $service->lockSnoozeRemainingFor($userA, 91001));
             $this->assertSame(1, $service->lockSnoozeCountFor($userA, 91001));
-            $this->assertTrue($service->canSnoozeLockFor($userA, 91001));
-
-            $this->assertSame(300, $service->snoozeLockFor($userA, $callA));
-            $this->assertSame(2, $service->lockSnoozeCountFor($userA, 91001));
             $this->assertFalse($service->canSnoozeLockFor($userA, 91001));
-            $service->snoozeLockFor($userA, $callA);
-            $this->assertSame(2, $service->lockSnoozeCountFor($userA, 91001));
-            $this->assertSame(300, $service->lockSnoozeRemainingFor($userA, 91001));
 
+            $this->assertSame(0, $service->snoozeLockFor($userA, $callA));
+            $this->assertSame(1, $service->lockSnoozeCountFor($userA, 91001));
+            $this->assertFalse($service->canSnoozeLockFor($userA, 91001));
+
+            \Illuminate\Support\Facades\Cache::put(
+                $service->lockSnoozeKey($userA, 91001),
+                [
+                    'until' => now()->addMinutes(5)->getTimestamp(),
+                    'count' => 1,
+                    'open' => false,
+                ],
+                now()->addDay()
+            );
             $service->openLockSnoozeFor($userA, 91001);
             $this->assertTrue($service->lockSnoozeIsOpenFor($userA, 91001));
             $this->assertFalse($service->lockSnoozeIsHiddenFor($userA, 91001));
-            $this->assertGreaterThan(0, $service->lockSnoozeRemainingFor($userA, 91001));
-            $this->assertSame(2, $service->lockSnoozeCountFor($userA, 91001));
+            $this->assertSame(1, $service->lockSnoozeCountFor($userA, 91001));
 
             $this->travel(300)->seconds();
             $this->assertSame(0, $service->lockSnoozeRemainingFor($userA, 91001));
             $service->openLockSnoozeFor($userA, 91001);
-            $this->assertSame(2, $service->lockSnoozeCountFor($userA, 91001));
+            $this->assertSame(1, $service->lockSnoozeCountFor($userA, 91001));
             $this->assertFalse($service->canSnoozeLockFor($userA, 91001));
 
             $service->clearLockSnoozeFor($userA, 91001);
@@ -717,6 +722,19 @@ class CallWrapupRulesTest extends TestCase
             'customer_call_followup_summary',
             \Modules\LeadManagement\Services\CallWrapupWhatsAppService::preferredTemplateForOutcome('answered')
         );
+        $missedSkip = \Modules\LeadManagement\Services\CallWrapupWhatsAppService::skipReasonsForContext([
+            'is_not_picked' => true,
+            'cloud_configured' => true,
+            'normalized_phone' => '919876543210',
+        ]);
+        $this->assertNotContains('Already messaged on WhatsApp', $missedSkip);
+        $this->assertNotContains('Other', $missedSkip);
+        $this->assertContains('Customer has no WhatsApp', $missedSkip);
+        $answeredSkip = \Modules\LeadManagement\Services\CallWrapupWhatsAppService::skipReasonsForContext([
+            'is_not_picked' => false,
+            'cloud_configured' => true,
+        ]);
+        $this->assertContains('Already messaged on WhatsApp', $answeredSkip);
         $this->assertSame(
             'Technician will visit tomorrow at 11 AM.',
             \Modules\LeadManagement\Services\CallWrapupWhatsAppService::sanitizeTemplateParam("Technician will visit\ntomorrow\t  at   11 AM. ")
@@ -1466,6 +1484,8 @@ class CallWrapupRulesTest extends TestCase
             'phone_number' => '9876543210',
             'lead_type' => \Modules\LeadManagement\Entities\Lead::TYPE_PROVIDER,
             'handled_by' => 'emp-status-1',
+            'next_followup_at' => now()->addDay(),
+            'next_followup_reason' => 'Call back with documents',
         ]);
         $followup = \Modules\LeadManagement\Entities\LeadFollowup::query()->create([
             'lead_id' => $lead->id,

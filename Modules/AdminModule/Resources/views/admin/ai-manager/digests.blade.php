@@ -8,6 +8,8 @@
         'employee' => 'Employee',
         'team_lead' => 'Team lead',
         'super_admin' => 'Super-admin',
+        'daily_work' => 'End of day',
+        'eod_self' => 'Your day',
     ];
 @endphp
 <div class="content container-fluid ai-issues-page ai-issues-board ai-digest-page">
@@ -18,7 +20,7 @@
                 AI Manager
             </div>
             <h2>Digests</h2>
-            <p class="ai-issues-lead">A digest is the morning summary of open issues. Open one to see every item and jump to the record.</p>
+            <p class="ai-issues-lead">Morning digests list open issues. The 10:30 PM report shows each employee's work for the day.</p>
         </div>
         <div class="ai-issues-toolbar">
             <a href="{{ route('admin.ai-manager.my-issues') }}" class="ai-btn ai-btn--ghost">
@@ -32,6 +34,7 @@
         @php
             $owner = $digest->user ? trim(($digest->user->first_name ?? '').' '.($digest->user->last_name ?? '')) : '';
             $kindLabel = $kindLabels[$digest->kind] ?? ucfirst(str_replace('_', ' ', (string) $digest->kind));
+            $isDailyWork = in_array($digest->kind, ['daily_work', 'eod_self'], true);
         @endphp
         <article class="ai-issue-card ai-digest-card">
             <div class="ai-issue-top">
@@ -45,11 +48,17 @@
                 @if($isSuper && $owner !== '')
                     <span class="ai-issue-chip">{{ $owner }}</span>
                 @endif
-                <span class="ai-issue-chip">{{ (int) ($digest->payload['open'] ?? 0) }} open</span>
+                @if($isDailyWork)
+                    <span class="ai-issue-chip">{{ (int) (($digest->payload['team']['worked'] ?? 0) ?: (! empty($digest->payload['employee']['worked']) ? 1 : 0)) }} worked</span>
+                @else
+                    <span class="ai-issue-chip">{{ (int) ($digest->payload['open'] ?? 0) }} open</span>
+                @endif
             </div>
-            @include('adminmodule::admin.ai-manager._digest-points', [
+            @include('adminmodule::admin.ai-manager._digest-body', [
+                'digest' => $digest,
                 'payload' => $digest->payload ?? [],
                 'kind' => $digest->kind,
+                'summary' => $digest->summary,
                 'compact' => true,
                 'showFix' => false,
             ])
@@ -64,7 +73,7 @@
         <div class="ai-issues-empty">
             <span class="material-icons" aria-hidden="true">inbox</span>
             <p class="ai-issues-empty__title">No digests yet.</p>
-            <p class="ai-issues-empty__text">The morning digest is written at 9:30 AM IST.</p>
+            <p class="ai-issues-empty__text">The morning digest is written at 9:30 AM IST. The end of day work report is written at 10:30 PM IST.</p>
         </div>
     @endforelse
 

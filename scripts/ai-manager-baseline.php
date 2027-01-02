@@ -116,7 +116,7 @@ $m('bookings_pending_cancellation', fn () => DB::table('bookings')->whereNull('d
 $m('calls_last_30d', fn () => DB::table('superfone_calls')->whereNull('deleted_at')->where('started_at', '>=', $now->copy()->subDays(30))->count());
 $m('calls_awaiting_callback_over_30m', fn () => SuperfoneCall::query()->awaitingCallback()->where('started_at', '<', $now->copy()->subMinutes(30))->count());
 $m('calls_awaiting_callback_last_7d', fn () => SuperfoneCall::query()->awaitingCallback()->where('started_at', '>=', $now->copy()->subDays(7))->count());
-$unlinked = fn () => DB::table('superfone_calls')->whereNull('deleted_at')->whereNull('lead_id')->whereNull('provider_id')->whereNull('booking_id')
+$unlinked = fn () => DB::table('superfone_calls')->whereNull('deleted_at')->whereNull('lead_id')->whereNull('booking_id')
     ->where(fn ($w) => $w->whereNull('manual_unmatched')->orWhere('manual_unmatched', 0));
 $m('calls_unlinked_all', fn () => $unlinked()->count());
 $m('calls_unlinked_last_30d', fn () => $unlinked()->where('started_at', '>=', $now->copy()->subDays(30))->count());

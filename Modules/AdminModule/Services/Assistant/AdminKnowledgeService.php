@@ -389,6 +389,9 @@ class AdminKnowledgeService
         if ($path === 'admin/ai-manager/my-issues') {
             return 'My Issues';
         }
+        if ($path === 'admin/ai-manager/daily-report' || str_starts_with($path, 'admin/ai-manager/daily-report/')) {
+            return 'Daily AI Report';
+        }
         if ($path === 'admin/ai-manager/digests' || str_starts_with($path, 'admin/ai-manager/digests/')) {
             return 'AI Manager digest';
         }

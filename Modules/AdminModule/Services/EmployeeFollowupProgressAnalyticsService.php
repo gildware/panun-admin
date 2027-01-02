@@ -234,7 +234,7 @@ class EmployeeFollowupProgressAnalyticsService
             'summary_rows' => $this->summaryRows([
                 ['key' => 'done', 'label' => translate('Progress_followups_done') ?? translate('Follow_ups'), 'count' => $totalDone, 'tone' => 'brand', 'icon' => 'task_alt'],
                 ['key' => 'taken', 'label' => translate('Taken'), 'count' => $takenCount, 'tone' => 'good', 'icon' => 'check_circle'],
-                ['key' => 'rescheduled', 'label' => translate('Reschedule'), 'count' => $rescheduledCount, 'tone' => 'warning', 'icon' => 'event_repeat'],
+                ['key' => 'rescheduled', 'label' => translate('Cannot_take_now'), 'count' => $rescheduledCount, 'tone' => 'warning', 'icon' => 'event_repeat'],
                 ['key' => 'on_time', 'label' => translate('Progress_on_time_followups') ?? translate('Follow_up_accuracy'), 'count' => $onTime, 'tone' => 'good', 'icon' => 'schedule'],
                 ['key' => 'late', 'label' => translate('Progress_late_followups') ?? translate('Pending'), 'count' => $late, 'tone' => 'warning', 'icon' => 'running_with_errors'],
                 ['key' => 'missed', 'label' => translate('Progress_missed_followups'), 'count' => $missedOpen, 'tone' => 'danger', 'icon' => 'warning'],
@@ -372,7 +372,7 @@ class EmployeeFollowupProgressAnalyticsService
             'summary_rows' => $this->summaryRows([
                 ['key' => 'done', 'label' => translate('Progress_followups_done') ?? translate('Follow_ups'), 'count' => $totalDone, 'tone' => 'brand', 'icon' => 'task_alt'],
                 ['key' => 'taken', 'label' => translate('Taken'), 'count' => $takenCount, 'tone' => 'good', 'icon' => 'check_circle'],
-                ['key' => 'rescheduled', 'label' => translate('Reschedule'), 'count' => $rescheduledCount, 'tone' => 'warning', 'icon' => 'event_repeat'],
+                ['key' => 'rescheduled', 'label' => translate('Cannot_take_now'), 'count' => $rescheduledCount, 'tone' => 'warning', 'icon' => 'event_repeat'],
                 ['key' => 'on_time', 'label' => translate('Progress_on_time_followups') ?? translate('Follow_up_accuracy'), 'count' => $onTime, 'tone' => 'good', 'icon' => 'schedule'],
                 ['key' => 'late', 'label' => translate('Progress_late_followups') ?? translate('Pending'), 'count' => $late, 'tone' => 'warning', 'icon' => 'running_with_errors'],
                 ['key' => 'missed', 'label' => translate('Progress_missed_followups'), 'count' => $missedOpen, 'tone' => 'danger', 'icon' => 'warning'],
@@ -1161,7 +1161,7 @@ class EmployeeFollowupProgressAnalyticsService
             [
                 'key' => 'rescheduled',
                 'help_key' => $helpPrefix.'_rescheduled',
-                'label' => translate('Reschedule'),
+                'label' => translate('Cannot_take_now'),
                 'count' => (int) ($section['rescheduled'] ?? 0),
                 'tone' => 'warning',
                 'icon' => 'event_repeat',
@@ -1269,7 +1269,7 @@ class EmployeeFollowupProgressAnalyticsService
         $zeroRows = fn () => $this->summaryRows([
             ['key' => 'done', 'label' => translate('Progress_followups_done') ?? translate('Follow_ups'), 'count' => 0, 'tone' => 'brand', 'icon' => 'task_alt'],
             ['key' => 'taken', 'label' => translate('Taken'), 'count' => 0, 'tone' => 'good', 'icon' => 'check_circle'],
-            ['key' => 'rescheduled', 'label' => translate('Reschedule'), 'count' => 0, 'tone' => 'warning', 'icon' => 'event_repeat'],
+            ['key' => 'rescheduled', 'label' => translate('Cannot_take_now'), 'count' => 0, 'tone' => 'warning', 'icon' => 'event_repeat'],
             ['key' => 'on_time', 'label' => translate('Progress_on_time_followups') ?? translate('Follow_up_accuracy'), 'count' => 0, 'tone' => 'good', 'icon' => 'schedule'],
             ['key' => 'late', 'label' => translate('Progress_late_followups') ?? translate('Pending'), 'count' => 0, 'tone' => 'warning', 'icon' => 'running_with_errors'],
             ['key' => 'missed', 'label' => translate('Progress_missed_followups'), 'count' => 0, 'tone' => 'danger', 'icon' => 'warning'],

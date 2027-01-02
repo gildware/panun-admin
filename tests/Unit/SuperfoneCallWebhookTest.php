@@ -171,10 +171,9 @@ class SuperfoneCallWebhookTest extends TestCase
 
     public function test_an_open_booking_is_linked_instead_of_minting_an_unknown_lead(): void
     {
-        $booked = SuperfoneCallService::decideLink(false, true, true, 'OUTBOUND', 1);
-        $this->assertSame('lead', $booked['party']);
-        $this->assertSame('one', $booked['booking']);
-        $this->assertFalse($booked['needs_lead_link']);
+        $this->assertTrue(SuperfoneCallService::shouldAutoAttachSingleOpenRecord(0, 1));
+        $this->assertFalse(SuperfoneCallService::shouldAutoAttachSingleOpenRecord(1, 1));
+        $this->assertFalse(SuperfoneCallService::shouldAutoAttachSingleOpenRecord(0, 0));
     }
 
     public function test_an_inbound_stranger_becomes_an_unknown_lead(): void
@@ -195,15 +194,11 @@ class SuperfoneCallWebhookTest extends TestCase
 
     public function test_one_open_booking_is_attached_and_several_are_left_to_choose(): void
     {
-        $one = SuperfoneCallService::decideLink(false, true, true, 'OUTBOUND', 1);
-        $many = SuperfoneCallService::decideLink(false, false, true, 'INBOUND', 3);
-
-        $this->assertSame('lead', $one['party']);
-        $this->assertSame('one', $one['booking']);
-        $this->assertFalse($one['needs_lead_link']);
-        $this->assertSame('customer', $many['party']);
-        $this->assertSame('choose', $many['booking']);
-        $this->assertFalse($many['needs_lead_link']);
+        $this->assertTrue(SuperfoneCallService::shouldAutoAttachSingleOpenRecord(1, 0));
+        $this->assertTrue(SuperfoneCallService::shouldAutoAttachSingleOpenRecord(0, 1));
+        $this->assertFalse(SuperfoneCallService::shouldAutoAttachSingleOpenRecord(2, 0));
+        $this->assertFalse(SuperfoneCallService::shouldAutoAttachSingleOpenRecord(0, 2));
+        $this->assertFalse(SuperfoneCallService::shouldAutoAttachSingleOpenRecord(1, 1));
     }
 
     public function test_zero_duration_does_not_wipe_a_real_duration(): void

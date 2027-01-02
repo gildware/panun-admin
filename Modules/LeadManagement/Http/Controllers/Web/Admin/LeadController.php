@@ -1397,6 +1397,8 @@ class LeadController extends Controller
                 is_string($customerUrgency) ? $customerUrgency : null
             );
             $customerDetails = $filled['details'];
+            $customerDetails['service_description'] = app(\Modules\LeadManagement\Services\LeadCreateJobFillService::class)
+                ->cleanJobText($customerDetails['service_description'] ?? null);
             $customerUrgency = $filled['urgency'];
             $customerDetails['area_id'] = $this->resolveAreaId($customerDetails['area_id'] ?? null, $customerDetails['zone_id'] ?? null);
             if (isset($customerDetails['estimated_service_value'])) {
@@ -1696,7 +1698,25 @@ class LeadController extends Controller
         $validated = $request->validate($rules, [
             'next_followup_at.after' => translate('Reschedule_date_must_be_in_the_future'),
             'initial_call_recording.mimetypes' => translate('Please_upload_a_valid_audio_recording'),
+            'late_followup_reason.required' => translate('Late_reschedule_reason_required'),
+            'late_followup_reason.min' => translate('Late_reschedule_reason_required'),
         ]);
+
+        $previousDue = $lead->next_followup_at;
+        $movingOverdueDue = $previousDue
+            && $previousDue->isPast()
+            && array_key_exists('next_followup_at', $validated)
+            && $this->followupTimesDiffer($previousDue, $validated['next_followup_at'] ?? null);
+        if ($movingOverdueDue) {
+            $lateReason = trim((string) $request->input('late_followup_reason', $request->input('remarks', '')));
+            if (mb_strlen($lateReason) < 12) {
+                return redirect()
+                    ->back()
+                    ->withInput()
+                    ->withErrors(['late_followup_reason' => translate('Late_reschedule_reason_required')]);
+            }
+            $request->merge(['late_followup_reason' => $lateReason]);
+        }
 
         if ($request->hasFile('initial_call_recording')) {
             $recording = $request->file('initial_call_recording');
@@ -1749,6 +1769,21 @@ class LeadController extends Controller
         $followupService = app(LeadFollowupService::class);
         if (! $followupService->leadAllowsPendingFollowup($lead)) {
             unset($validated['next_followup_at'], $validated['next_followup_reason']);
+        } else {
+            $pendingLead = clone $lead;
+            if (array_key_exists('lead_type', $validated)) {
+                $pendingLead->lead_type = $validated['lead_type'];
+            }
+            $nextDue = array_key_exists('next_followup_at', $validated)
+                ? ($validated['next_followup_at'] ?? null)
+                : $lead->next_followup_at;
+            if ($pendingLead->lead_type !== Lead::TYPE_FUTURE_CUSTOMER
+                && $followupService->leadAllowsPendingFollowup($pendingLead)
+                && empty($nextDue)) {
+                return redirect()->back()->withInput()->withErrors([
+                    'next_followup_at' => translate('Next_follow_up_date_is_required'),
+                ]);
+            }
         }
 
         $keys = array_keys($validated);
@@ -2191,6 +2226,7 @@ class LeadController extends Controller
                 is_string($data['urgency'] ?? null) ? $data['urgency'] : null
             );
             $data = array_merge($data, $filled['details']);
+            $data['service_description'] = $jobFill->cleanJobText($data['service_description'] ?? null);
             $customerUrgency = $filled['urgency'];
             unset($data['urgency']);
 
@@ -2743,6 +2779,12 @@ class LeadController extends Controller
         }
         abort_unless($lead, 404);
         \Modules\WhatsAppModule\Support\LeadPhoneDisplay::warmup([$lead->phone_number]);
+        try {
+            app(\Modules\LeadManagement\Services\LeadCreateJobFillService::class)->repairPlaceholderDetails($lead);
+            $lead->refresh();
+        } catch (\Throwable $e) {
+            report($e);
+        }
 
         try {
             app(\Modules\AdminModule\Services\StaffActivityTracker::class)->logLeadView(
@@ -2835,12 +2877,11 @@ class LeadController extends Controller
             }
         }
 
-        $addedByName = null;
-        if ($lead->createdBy) {
-            $creator = $lead->createdBy;
-            $fullName = trim(($creator->first_name ?? '') . ' ' . ($creator->last_name ?? ''));
-            $addedByName = $fullName ?: $creator->email;
-        }
+        $createdByDisplay = \Modules\LeadManagement\Support\LeadCreatedByDisplay::forLead($lead);
+        $addedByName = $createdByDisplay['name'];
+        $createdByName = $createdByDisplay['name'];
+        $createdByInitials = $createdByDisplay['initials'];
+        $createdByOriginLabel = $createdByDisplay['origin_label'];
 
         $typeHistory = LeadTypeHistory::currentFor((int) $lead->id, (string) $lead->lead_type);
 
@@ -3070,6 +3111,9 @@ class LeadController extends Controller
             'whatsappChatUrl',
             'whatsappWindowClosed',
             'addedByName',
+            'createdByName',
+            'createdByInitials',
+            'createdByOriginLabel',
             'invalidReasons',
             'futureCustomerReasons',
             'futureProviderReasons',
@@ -3946,9 +3990,13 @@ class LeadController extends Controller
             $rows[] = ['label' => translate('Sub_Category'), 'value' => $subCategory?->name ?? '—'];
             $rows[] = ['label' => translate('Service'), 'value' => $service?->name ?? '—'];
             $rows[] = ['label' => translate('Select_Service_Variant'), 'value' => $data['variant_key'] ?? '—'];
+            $jobDetails = $data['service_description'] ?? null;
+            if (app(\Modules\LeadManagement\Services\LeadCreateJobFillService::class)->isPlaceholderText($jobDetails) && trim((string) $jobDetails) !== '') {
+                $jobDetails = null;
+            }
             $rows[] = [
                 'label' => translate('Service_Additional_Details_(Optional)'),
-                'value' => $data['service_description'] ?? '—',
+                'value' => $jobDetails ?: '—',
                 'full' => true,
             ];
             $rows[] = ['label' => translate('Estimated_Date_Time_of_Service'), 'value' => $this->formatEstimatedServiceAtForDisplay($data['estimated_service_at'] ?? null)];
@@ -4106,7 +4154,7 @@ class LeadController extends Controller
         return $this->redirectAfterFollowup($request, $lead);
     }
 
-    public function storeFollowup(Request $request, int $leadId): RedirectResponse
+    public function storeFollowup(Request $request, int $leadId): RedirectResponse|\Illuminate\Http\JsonResponse
     {
         $lead = Lead::findOrFail($leadId);
         if ($redirect = $this->redirectIfLeadCannotTakeFollowup($request, $lead)) {
@@ -4115,8 +4163,17 @@ class LeadController extends Controller
         $requiresNext = $this->leadRequiresMandatoryFollowup($lead);
         $followupMode = $request->input('followup_mode', 'add');
         $followupAction = $followupMode === 'take'
-            ? $request->input('followup_action', LeadFollowup::STATUS_TAKEN)
+            ? (string) $request->input('followup_action', '')
             : LeadFollowup::STATUS_TAKEN;
+
+        if ($followupMode === 'take' && ! in_array($followupAction, [LeadFollowup::STATUS_TAKEN, LeadFollowup::STATUS_RESCHEDULE], true)) {
+            $message = translate('Select_taken_or_reschedule_first');
+            if ($request->expectsJson() || $request->ajax()) {
+                return response()->json(['ok' => false, 'message' => $message], 422);
+            }
+
+            return back()->withErrors(['followup_action' => $message])->withInput();
+        }
 
         if (! in_array($followupAction, LeadFollowup::FOLLOWUP_STATUSES, true)) {
             $followupAction = LeadFollowup::STATUS_TAKEN;
@@ -4129,14 +4186,17 @@ class LeadController extends Controller
         $request->merge(['remarks' => trim((string) $request->input('remarks', ''))]);
 
         $remarksRules = $followupMode === 'take'
-            ? ['required', 'string', 'max:1000']
+            ? ['required', 'string', 'min:12', 'max:1000']
             : ['nullable', 'string', 'max:1000'];
+
+        $request->merge(['followup_at' => now()->format('Y-m-d H:i:s')]);
 
         $validated = $request->validate([
             'followup_at' => 'required|date',
             'remarks' => $remarksRules,
-            'contact_channel' => ['nullable', 'in:' . implode(',', LeadFollowup::CONTACT_CHANNELS)],
+            'contact_channel' => [$followupMode === 'take' ? 'required' : 'nullable', 'in:' . implode(',', LeadFollowup::CONTACT_CHANNELS)],
             'recording' => voice_recording_file_rules(),
+            'proof' => ['nullable', 'file', 'max:10240'],
             'urgency' => ['nullable', 'in:' . implode(',', LeadFollowup::URGENCIES)],
             'next_followup_at' => [
                 Rule::requiredIf(fn () => $requiresNext),
@@ -4156,7 +4216,32 @@ class LeadController extends Controller
             'next_followup_reason.required' => translate('Next_follow_up_reason_is_required'),
             'recording.mimetypes' => translate('Please_upload_a_valid_audio_recording'),
             'remarks.required' => translate('Follow_up_remarks_required'),
+            'remarks.min' => translate('Call_wrapup_remarks_hint'),
         ]);
+
+        if ($followupMode === 'take') {
+            $lock = app(\Modules\AdminModule\Services\FollowupLockService::class);
+            $channel = (string) ($validated['contact_channel'] ?? '');
+            $dueAt = $lead->next_followup_at ? \Carbon\Carbon::parse($lead->next_followup_at) : now();
+            $hasCall = $lock->leadHasCallSince($lead, $dueAt);
+            $hasProof = $request->hasFile('proof');
+            if ($request->boolean('followup_lock')) {
+                if ($error = $lock->takenContactError($channel, $hasCall, $hasProof)) {
+                    if ($request->expectsJson() || $request->ajax()) {
+                        return response()->json(['ok' => false, 'message' => $error], 422);
+                    }
+
+                    return back()->withErrors(['contact_channel' => $error])->withInput();
+                }
+            } elseif ($channel === LeadFollowup::CHANNEL_WHATSAPP && ! $hasProof) {
+                $error = translate('WhatsApp_follow_up_needs_proof');
+                if ($request->expectsJson() || $request->ajax()) {
+                    return response()->json(['ok' => false, 'message' => $error], 422);
+                }
+
+                return back()->withErrors(['proof' => $error])->withInput();
+            }
+        }
 
         if (($validated['contact_channel'] ?? null) !== LeadFollowup::CHANNEL_CALL && $request->hasFile('recording')) {
             return redirect()
@@ -4184,6 +4269,18 @@ class LeadController extends Controller
                 'recording_mime' => $recording->getMimeType(),
                 'recording_original_name' => $recording->getClientOriginalName(),
             ];
+        }
+
+        if (($validated['contact_channel'] ?? null) === LeadFollowup::CHANNEL_WHATSAPP && $request->hasFile('proof')) {
+            $proofData = app(\Modules\AdminModule\Services\FollowupLockService::class)->storeWhatsappProof($request->file('proof'), 'lead-followups/');
+            if (is_string($proofData)) {
+                if ($request->expectsJson() || $request->ajax()) {
+                    return response()->json(['ok' => false, 'message' => $proofData], 422);
+                }
+
+                return back()->withErrors(['proof' => $proofData])->withInput();
+            }
+            $recordingData = $proofData;
         }
 
         $nextReason = isset($validated['next_followup_reason'])
@@ -4223,13 +4320,21 @@ class LeadController extends Controller
 
         toastr()->success(translate('Follow_up_added_successfully'));
 
+        if ($request->expectsJson() || $request->ajax()) {
+            return response()->json(['ok' => true, 'message' => translate('Follow_up_added_successfully')]);
+        }
+
         return $this->redirectAfterFollowup($request, $lead);
     }
 
-    protected function storeRescheduledFollowup(Request $request, Lead $lead, bool $requiresNext): RedirectResponse
+    protected function storeRescheduledFollowup(Request $request, Lead $lead, bool $requiresNext): RedirectResponse|\Illuminate\Http\JsonResponse
     {
+        $lateReschedule = $lead->next_followup_at && $lead->next_followup_at->isPast();
+        if (! filled($request->input('next_followup_reason')) && filled($lead->next_followup_reason)) {
+            $request->merge(['next_followup_reason' => $lead->next_followup_reason]);
+        }
         $validated = $request->validate([
-            'remarks' => 'nullable|string|max:1000',
+            'remarks' => [$lateReschedule ? 'required' : 'nullable', 'string', 'max:1000', $lateReschedule ? 'min:12' : 'nullable'],
             'urgency' => ['nullable', 'in:' . implode(',', LeadFollowup::URGENCIES)],
             'next_followup_at' => [
                 Rule::requiredIf(fn () => $requiresNext),
@@ -4247,11 +4352,14 @@ class LeadController extends Controller
             'next_followup_at.required' => translate('Next_follow_up_date_is_required'),
             'next_followup_at.after' => translate('Reschedule_date_must_be_in_the_future'),
             'next_followup_reason.required' => translate('Next_follow_up_reason_is_required'),
+            'remarks.required' => translate('Late_reschedule_reason_required'),
+            'remarks.min' => translate('Late_reschedule_reason_required'),
         ]);
 
         $nextReason = isset($validated['next_followup_reason'])
             ? trim((string) $validated['next_followup_reason'])
             : null;
+        $nextReason = $nextReason !== '' ? $nextReason : trim((string) ($lead->next_followup_reason ?? ''));
         $nextReason = $nextReason !== '' ? $nextReason : null;
 
         LeadFollowup::create([
@@ -4282,6 +4390,10 @@ class LeadController extends Controller
         $followupService->syncPendingFollowupAfterAction($lead, $nextAt, $nextReason, $requiresNext);
 
         toastr()->success(translate('Follow_up_rescheduled_successfully'));
+
+        if ($request->expectsJson() || $request->ajax()) {
+            return response()->json(['ok' => true, 'message' => translate('Follow_up_rescheduled_successfully')]);
+        }
 
         return $this->redirectAfterFollowup($request, $lead);
     }
@@ -4442,12 +4554,14 @@ class LeadController extends Controller
 
         $nextReason = trim((string) ($lead->next_followup_reason ?? ''));
         $nextReason = $nextReason !== '' ? $nextReason : null;
+        $lateReason = trim((string) request()->input('late_followup_reason', ''));
+        $lateReason = $lateReason !== '' ? $lateReason : null;
 
         LeadFollowup::create([
             'lead_id' => $lead->id,
             'followup_at' => null,
             'due_followup_at' => $oldDue,
-            'remarks' => null,
+            'remarks' => $lateReason,
             'followup_status' => LeadFollowup::STATUS_RESCHEDULE,
             'urgency' => LeadFollowup::URGENCY_MEDIUM,
             'next_followup_at' => $newNext,
@@ -4648,13 +4762,19 @@ class LeadController extends Controller
         $nextFollowupAt = null;
         $nextFollowupReason = null;
 
+        $leadHasFutureFollowup = $lead->next_followup_at !== null
+            && trim((string) $lead->next_followup_reason) !== ''
+            && $lead->next_followup_at->gt(now());
+        if ($leadIsOpen && $noNewFollowup && ! $leadHasFutureFollowup) {
+            return $this->redirectAfterCallLog($request, $lead)
+                ->withInput()
+                ->withErrors(['no_new_followup' => translate('Open_lead_close_before_skipping_followup')]);
+        }
+
         if ($leadIsOpen && ! $noNewFollowup) {
             $submittedAt = trim((string) ($validated['next_followup_at'] ?? ''));
             $submittedReason = trim((string) ($validated['next_followup_reason'] ?? ''));
             $formSentFollowupFields = $request->has('next_followup_at') || $request->has('next_followup_reason');
-            $leadHasFutureFollowup = $lead->next_followup_at !== null
-                && trim((string) $lead->next_followup_reason) !== ''
-                && $lead->next_followup_at->gt(now());
 
             if ($formSentFollowupFields || ! $leadHasFutureFollowup) {
                 if ($submittedAt === '') {

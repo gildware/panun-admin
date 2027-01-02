@@ -47,12 +47,14 @@ class AdminModuleServiceProvider extends ServiceProvider
                 \Modules\AdminModule\Console\AiManagerAuditCommand::class,
                 \Modules\AdminModule\Console\AiManagerEscalateCommand::class,
                 \Modules\AdminModule\Console\AiManagerDigestCommand::class,
+                \Modules\AdminModule\Console\AiManagerDailyWorkReportCommand::class,
                 \Modules\AdminModule\Console\AssistantBuildCatalogCommand::class,
                 \Modules\AdminModule\Console\BuildLeadQualificationCourseCommand::class,
                 \Modules\AdminModule\Console\BuildServiceProviderAgreementCourseCommand::class,
                 \Modules\AdminModule\Console\SweepStaffPresenceCommand::class,
                 \Modules\AdminModule\Console\RunStaffShiftWatchdogCommand::class,
                 \Modules\AdminModule\Console\AuditSuperfoneCallPanelCommand::class,
+                \Modules\AdminModule\Console\AssignUnownedOpenWorkCommand::class,
             ]);
         }
     }

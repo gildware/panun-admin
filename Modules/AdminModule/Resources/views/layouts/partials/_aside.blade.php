@@ -508,7 +508,7 @@ $logo = getBusinessSettingsImageFullPath(key: 'business_logo', settingType: 'bus
                 </li>
                 <li>
                     <a href="{{ route('admin.ai-manager.my-issues') }}"
-                       class="{{ request()->is('admin/ai-manager*') ? 'active-menu' : '' }}">
+                       class="{{ request()->is('admin/ai-manager*') && ! request()->is('admin/ai-manager/daily-report*') ? 'active-menu' : '' }}">
                         <span class="material-icons" title="My Issues">rule</span>
                         <span class="link-title">My Issues
                             @if(($ai_manager_open_count ?? 0) > 0)
@@ -527,6 +527,13 @@ $logo = getBusinessSettingsImageFullPath(key: 'business_logo', settingType: 'bus
                     </a>
                 </li>
             @endcanany
+            <li>
+                <a href="{{ route('admin.ai-manager.daily-report') }}"
+                   class="{{ request()->is('admin/ai-manager/daily-report*') ? 'active-menu' : '' }}">
+                    <span class="material-icons" title="Daily AI Report">assignment_turned_in</span>
+                    <span class="link-title">Daily AI Report</span>
+                </a>
+            </li>
             @can('analytics_view')
                 <li class="has-sub-item {{ request()->is('admin/analytics/*') ? 'sub-menu-opened' : '' }}">
                     <a href="#" class="{{ request()->is('admin/analytics/*') ? 'active-menu' : '' }}">

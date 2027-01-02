@@ -13,7 +13,7 @@
         var labels = {
             status: @json(translate('Status')),
             taken: @json(translate('Taken')),
-            reschedule: @json(translate('Reschedule')),
+            reschedule: @json(translate('Cannot_take_now')),
             failed: @json(translate('Failed_to_update')),
             deleting: @json(translate('Delete')) + '…',
         };

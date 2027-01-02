@@ -14,7 +14,7 @@
             status: @json(translate('Status')),
             scheduled: @json(translate('Scheduled')),
             taken: @json(translate('Taken')),
-            reschedule: @json(translate('Reschedule')),
+            reschedule: @json(translate('Cannot_take_now')),
             cancelled: @json(translate('Cancelled')),
             failed: @json(translate('Failed_to_update')),
             deleting: @json(translate('Delete')) + '…',

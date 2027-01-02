@@ -84,6 +84,8 @@
                   data-min-remarks="{{ $minRemarks }}"
                   data-can-schedule-followup="{{ $canScheduleFollowup ? '1' : '0' }}"
                   data-followup-required="{{ $followupRequiredByDefault ? '1' : '0' }}"
+                  data-has-future-followup="{{ ! empty($existingFutureFollowup) ? '1' : '0' }}"
+                  data-entity-type="{{ $entityType }}"
                   data-default-no-followup="{{ (! $followupRequiredByDefault && ! empty($existingFutureFollowup)) ? '1' : '0' }}"
                   data-label-add-title="{{ translate('Add_Call_Log') }}"
                   data-label-edit-title="{{ translate('Edit_Call_Log') }}"
@@ -516,9 +518,12 @@
                                 @if($existingFutureFollowup)
                                     Existing follow-up ({{ $existingFutureFollowup }}) will be kept unchanged.
                                 @else
-                                    {{ translate('Finishing_without_new_followup') }}
+                                    {{ translate('Close_record_before_skipping_followup') }}
                                 @endif
                             </p>
+                            <div id="mcl-close-required" class="call-wrapup__followup-close" hidden>
+                                <p>{{ $entityType === 'booking' ? translate('Open_booking_close_before_skipping_followup') : translate('Open_lead_close_before_skipping_followup') }}</p>
+                            </div>
                         </div>
                     @endif
 

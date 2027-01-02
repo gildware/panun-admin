@@ -27,5 +27,7 @@ class LeadCreateJobFillServiceTest extends TestCase
         $this->assertTrue($service->isStubRemarks('Created by staff from a WhatsApp chat (new enquiry).'));
         $this->assertTrue($service->isStubRemarks('No existing lead or booking matched this number, so a new lead was created.'));
         $this->assertFalse($service->isStubRemarks('Geyser not heating at Lal Chowk. Customer wants a technician tomorrow morning.'));
+        $this->assertTrue($service->isStubRemarks("[Image received]\n[Image received]"));
+        $this->assertTrue($service->isPlaceholderText('[System message — WhatsApp API did not deliver content (often Facebook/Meta OTP, poll, GIF, sticker, or business-to-business message)]'));
     }
 }

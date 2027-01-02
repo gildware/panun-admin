@@ -103,6 +103,7 @@ class AiManagerDigestService
 
         return AiManagerDigest::query()
             ->where('user_id', $user->id)
+            ->whereNotIn('kind', [AiManagerDailyWorkReportService::KIND_TEAM, AiManagerDailyWorkReportService::KIND_EMPLOYEE])
             ->orderByDesc('digest_date')
             ->orderByDesc('created_at')
             ->first();

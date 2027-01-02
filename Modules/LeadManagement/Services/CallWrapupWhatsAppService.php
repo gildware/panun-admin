@@ -61,8 +61,42 @@ class CallWrapupWhatsAppService
         'Duplicate / callback in progress',
         'User is a provider',
         'I called a provider for this customer',
+        'WhatsApp cannot be sent',
         'Other',
     ];
+
+    /** @var list<string> */
+    public const MISSED_CALL_SKIP_REASONS = [
+        'Customer has no WhatsApp',
+        'Customer requested no WhatsApp',
+        'User is a provider',
+        'I called a provider for this customer',
+        'WhatsApp cannot be sent',
+    ];
+
+    /**
+     * @param  array<string, mixed>  $ctx
+     * @return list<string>
+     */
+    public static function skipReasonsForContext(array $ctx): array
+    {
+        if (empty($ctx['is_not_picked'])) {
+            return array_values(array_filter(
+                self::SKIP_REASONS,
+                fn (string $reason) => $reason !== 'WhatsApp cannot be sent' || empty($ctx['cloud_configured'])
+            ));
+        }
+
+        $reasons = self::MISSED_CALL_SKIP_REASONS;
+        if (! empty($ctx['cloud_configured']) && trim((string) ($ctx['normalized_phone'] ?? '')) !== '') {
+            $reasons = array_values(array_filter(
+                $reasons,
+                fn (string $reason) => $reason !== 'WhatsApp cannot be sent'
+            ));
+        }
+
+        return $reasons;
+    }
 
     public function __construct(
         private readonly WhatsAppCloudService $cloud,
@@ -144,6 +178,14 @@ class CallWrapupWhatsAppService
 
         if ($category === '' || ! in_array($category, self::SKIP_REASONS, true)) {
             throw new \InvalidArgumentException('Select why you are skipping the WhatsApp update.');
+        }
+
+        if ($category === 'WhatsApp cannot be sent') {
+            if (mb_strlen($details) < self::MIN_OTHER_SKIP_DETAILS) {
+                throw new \InvalidArgumentException('Explain why WhatsApp cannot be sent (at least '.self::MIN_OTHER_SKIP_DETAILS.' characters).');
+            }
+
+            return $category.' — '.$details;
         }
 
         if ($category === 'Other') {
@@ -498,8 +540,12 @@ class CallWrapupWhatsAppService
         }
 
         if ($mode === 'skip') {
+            $category = isset($input['whatsapp_skip_category']) ? (string) $input['whatsapp_skip_category'] : null;
+            if (! empty($ctx['is_not_picked']) && ! in_array(trim((string) $category), self::skipReasonsForContext($ctx), true)) {
+                throw new \InvalidArgumentException('Send a WhatsApp message after this missed or unanswered call, or skip only if WhatsApp cannot be sent.');
+            }
             $reason = self::buildSkipReason(
-                isset($input['whatsapp_skip_category']) ? (string) $input['whatsapp_skip_category'] : null,
+                $category,
                 isset($input['whatsapp_skip_details']) ? (string) $input['whatsapp_skip_details'] : null,
             );
 

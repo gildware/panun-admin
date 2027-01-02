@@ -61,11 +61,23 @@
                 }
             ];
             var generation = 0;
+            var $dropdownParent = $block.closest('.modal');
+
+            function select2Options(extra) {
+                var options = $.extend({ width: '100%', minimumResultsForSearch: 0 }, extra || {});
+                var parentSelector = $block.find('select').first().attr('data-dropdown-parent');
+                if (parentSelector && $(parentSelector).length) {
+                    options.dropdownParent = $(parentSelector);
+                } else if ($dropdownParent.length) {
+                    options.dropdownParent = $dropdownParent;
+                }
+                return options;
+            }
 
             function refresh($el) {
                 if (!$.fn.select2) return;
                 if ($el.hasClass('select2-hidden-accessible')) $el.select2('destroy');
-                $el.select2({ width: '100%' });
+                $el.select2(select2Options());
             }
 
             function reset(level, label) {
@@ -300,7 +312,11 @@
 
             function initArea() {
                 if ($area.hasClass('select2-hidden-accessible')) $area.select2('destroy');
-                $area.select2({ width: '100%', tags: true, allowClear: true, placeholder: $area.data('placeholder') || '' });
+                $area.select2(select2Options({
+                    tags: true,
+                    allowClear: true,
+                    placeholder: $area.data('placeholder') || ''
+                }));
             }
 
             function loadAreas() {
@@ -329,9 +345,10 @@
             }
 
             if (typeof window.initZoneTreeSelect2 === 'function') {
-                window.initZoneTreeSelect2($zone);
+                window.initZoneTreeSelect2($zone, select2Options());
             }
             initArea();
+            refresh($urgency);
 
             var hadZone = !!$zone.val();
             $zone.on('change', function () {

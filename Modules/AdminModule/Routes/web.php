@@ -71,6 +71,15 @@ Route::group(['prefix' => 'admin', 'as' => 'admin.', 'namespace' => 'Web\Admin',
     Route::get('workspace', [WorkspaceController::class, 'choose'])->name('workspace.choose');
     Route::get('workspace/{workspace}', [WorkspaceController::class, 'enter'])->name('workspace.enter');
     Route::get('dashboard', [AdminController::class, 'dashboard'])->name('dashboard');
+    Route::get('followup-lock/pending', [\Modules\AdminModule\Http\Controllers\Web\Admin\FollowupLockController::class, 'pending'])->name('followup-lock.pending');
+    Route::get('followup-lock/modal', [\Modules\AdminModule\Http\Controllers\Web\Admin\FollowupLockController::class, 'modal'])->name('followup-lock.modal');
+    Route::post('followup-lock/snooze', [\Modules\AdminModule\Http\Controllers\Web\Admin\FollowupLockController::class, 'snooze'])->name('followup-lock.snooze');
+    Route::post('followup-lock/resume', [\Modules\AdminModule\Http\Controllers\Web\Admin\FollowupLockController::class, 'resume'])->name('followup-lock.resume');
+    Route::post('followup-lock/call-log', [\Modules\AdminModule\Http\Controllers\Web\Admin\FollowupLockController::class, 'storeCallLog'])->name('followup-lock.call-log');
+    Route::get('callback-lock/pending', [\Modules\AdminModule\Http\Controllers\Web\Admin\CallbackLockController::class, 'pending'])->name('callback-lock.pending');
+    Route::get('callback-lock/modal', [\Modules\AdminModule\Http\Controllers\Web\Admin\CallbackLockController::class, 'modal'])->name('callback-lock.modal');
+    Route::post('callback-lock/snooze', [\Modules\AdminModule\Http\Controllers\Web\Admin\CallbackLockController::class, 'snooze'])->name('callback-lock.snooze');
+    Route::post('callback-lock/resume', [\Modules\AdminModule\Http\Controllers\Web\Admin\CallbackLockController::class, 'resume'])->name('callback-lock.resume');
     Route::get('settings/home-cache', [SettingsHubController::class, 'homeCache'])->name('settings.home-cache');
     Route::get('settings/timesheet', [SettingsHubController::class, 'timesheet'])->name('settings.timesheet');
     Route::post('settings/timesheet', [SettingsHubController::class, 'saveTimesheet'])->name('settings.timesheet.save');
@@ -97,6 +106,8 @@ Route::group(['prefix' => 'admin', 'as' => 'admin.', 'namespace' => 'Web\Admin',
     Route::post('ai-manager/settings/rebuild-catalog', [AiManagerSettingsController::class, 'rebuildCatalog'])->name('ai-manager.settings.rebuild');
     Route::get('ai-manager/digests', [AiManagerController::class, 'digests'])->name('ai-manager.digests');
     Route::get('ai-manager/digests/{digest}', [AiManagerController::class, 'showDigest'])->name('ai-manager.digests.show');
+    Route::get('ai-manager/daily-report', [AiManagerController::class, 'dailyReport'])->name('ai-manager.daily-report');
+    Route::get('ai-manager/daily-report/{digest}', [AiManagerController::class, 'showDailyReport'])->name('ai-manager.daily-report.show');
     Route::post('ai-manager/run', [AiManagerController::class, 'run'])->name('ai-manager.run');
     Route::get('ai-manager/record-findings', [AiManagerController::class, 'recordFindings'])->name('ai-manager.record-findings');
     Route::post('ai-manager/findings/{finding}/snooze', [AiManagerController::class, 'snooze'])->name('ai-manager.findings.snooze');

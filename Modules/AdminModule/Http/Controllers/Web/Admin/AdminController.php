@@ -668,9 +668,11 @@ class AdminController extends Controller
                 $digest = app(\Modules\AdminModule\Services\AiManager\AiManagerDigestService::class)
                     ->fromNotification($n->reference_type, $n->reference_id);
                 $html = $digest
-                    ? '<div class="ai-digest-swal">'.view('adminmodule::admin.ai-manager._digest-points', [
+                    ? '<div class="ai-digest-swal">'.view('adminmodule::admin.ai-manager._digest-body', [
+                        'digest' => $digest,
                         'payload' => $digest->payload ?? [],
                         'kind' => $digest->kind,
+                        'summary' => $digest->summary,
                         'compact' => true,
                         'showFix' => false,
                     ])->render().'</div>'

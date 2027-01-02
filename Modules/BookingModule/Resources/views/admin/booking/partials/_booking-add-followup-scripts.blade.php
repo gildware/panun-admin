@@ -7,10 +7,14 @@
         var labels = {
             saveChanges: @json(translate('Save_changes')),
             nextFollowup: @json(translate('Next_Follow_up_Date')),
-            rescheduleTo: @json(translate('Reschedule_to')),
+            rescheduleTo: @json(translate('New_follow_up_time')),
             thisFollowup: @json(translate('This_Follow_up')),
-            rescheduleDetails: @json(translate('Reschedule_Details')),
-            reschedule: @json(translate('Reschedule')),
+            rescheduleDetails: @json(translate('Cannot_take_now_details')),
+            reschedule: @json(translate('Cannot_take_now')),
+            remarks: @json(translate('Remarks')),
+            reasonForReschedule: @json(translate('Why_I_cannot_take_this_now')),
+            remarksPlaceholder: @json(translate('Add_remarks_from_follow_up')),
+            reschedulePlaceholder: @json(translate('Add_a_note_about_why_you_cannot_take_this_follow_up_now')),
             callChannel: @json(\Modules\BookingModule\Entities\BookingFollowup::CHANNEL_CALL),
         };
 
@@ -111,6 +115,8 @@
                 $('#booking-add-followup-current-section-title').text(labels.rescheduleDetails);
                 $('#booking-add-next-followup-label').html(labels.rescheduleTo + ' <span class="text-danger">*</span>');
                 $('#booking-add-followup-submit-btn').text(labels.reschedule);
+                $('#booking-add-followup-remarks-label').html(labels.reasonForReschedule + ' <span class="text-danger">*</span>');
+                $('#booking-add-followup-remarks-input').attr('placeholder', labels.reschedulePlaceholder).prop('required', true);
                 $('#booking-add-followup-urgency-group').show();
                 $('#booking-add-next-followup-input').prop('required', true);
                 if (!$('#booking-add-next-followup-input').val()) {
@@ -120,8 +126,17 @@
                 $('#booking-add-followup-current-section-title').text(labels.thisFollowup);
                 $('#booking-add-next-followup-label').html(labels.nextFollowup + (mandatoryNext ? ' <span class="text-danger">*</span>' : ''));
                 $('#booking-add-followup-submit-btn').text(labels.saveChanges);
+                $('#booking-add-followup-remarks-label').text(labels.remarks);
+                $('#booking-add-followup-remarks-input').attr('placeholder', labels.remarksPlaceholder).prop('required', false);
                 toggleAddFollowupRecordingField();
                 toggleOptionalNextFields();
+            }
+            if (window.CannotTakeNowReasons) {
+                if (isReschedule) {
+                    window.CannotTakeNowReasons.setVisible('booking-add-followup-remarks-input', true);
+                } else {
+                    window.CannotTakeNowReasons.clearIfPreset('booking-add-followup-remarks-input');
+                }
             }
 
             applyFollowupFutureMin($modal);
@@ -139,6 +154,13 @@
         $('#booking-add-followup-form').on('submit', function (event) {
             var action = $('input[name="followup_action"]:checked', '#booking-add-followup-form').val();
             if (action === '{{ \Modules\BookingModule\Entities\BookingFollowup::ACTION_RESCHEDULE }}') {
+                if (window.CannotTakeNowReasons) {
+                    if (!window.CannotTakeNowReasons.isReady('booking-add-followup-remarks-input')) {
+                        event.preventDefault();
+                        return;
+                    }
+                    window.CannotTakeNowReasons.applyToField('booking-add-followup-remarks-input');
+                }
                 return;
             }
             var takenAtInput = document.getElementById('booking-add-followup-at-input');

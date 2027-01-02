@@ -52,7 +52,7 @@
                                        id="booking-followup-action-reschedule"
                                        value="{{ \Modules\BookingModule\Entities\BookingFollowup::ACTION_RESCHEDULE }}"
                                        {{ $oldFollowupAction === \Modules\BookingModule\Entities\BookingFollowup::ACTION_RESCHEDULE ? 'checked' : '' }}>
-                                <label class="form-check-label" for="booking-followup-action-reschedule">{{ translate('Reschedule') }}</label>
+                                <label class="form-check-label" for="booking-followup-action-reschedule">{{ translate('Cannot_take_now') }}</label>
                             </div>
                         </div>
                     </div>
@@ -66,9 +66,11 @@
                                        name="followup_at"
                                        id="booking-followup-at-input"
                                        class="form-control js-followup-not-future"
-                                       value="{{ $oldFollowupAt }}"
+                                       value="{{ now()->format('Y-m-d\TH:i') }}"
                                        max="{{ now()->format('Y-m-d\TH:i') }}"
+                                       readonly
                                        required>
+                                <div class="form-text">{{ translate('Follow_up_taken_at_recorded_now') }}</div>
                                 @error('followup_at')
                                 <div class="text-danger small mt-1">{{ $message }}</div>
                                 @enderror
@@ -92,10 +94,20 @@
                                    accept="audio/*,video/mp4,.mp3,.wav,.webm,.ogg,.m4a,.aac,.mp4">
                             <div class="form-text">{{ translate('Upload_call_recording_optional_max_10MB') }}</div>
                         </div>
+                        <div class="mb-3 d-none" id="booking-followup-proof-group">
+                            <label class="form-label">{{ translate('WhatsApp_proof') }} <span class="text-danger">*</span></label>
+                            <input type="file"
+                                   name="proof"
+                                   id="booking-followup-proof-input"
+                                   class="form-control"
+                                   accept="image/*,.pdf">
+                            <div class="form-text">{{ translate('Upload_whatsapp_screenshot_proof') }}</div>
+                        </div>
                         <div class="mb-0" id="booking-followup-remarks-group">
                             <label class="form-label" id="booking-followup-remarks-label">
                                 {{ translate('Remarks') }} <span class="text-danger">*</span>
                             </label>
+                            @include('adminmodule::admin.followup._cannot-take-now-reasons', ['target' => 'booking-followup-remarks-input', 'dropdownParent' => '#takeFollowupModal'])
                             <textarea name="remarks"
                                       id="booking-followup-remarks-input"
                                       class="form-control"

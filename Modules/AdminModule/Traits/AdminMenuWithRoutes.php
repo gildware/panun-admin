@@ -708,6 +708,15 @@ trait AdminMenuWithRoutes
                 "sorting" => 7,
             ],
             [
+                'route_name' => 'Daily_AI_Report',
+                'uri' => 'admin/ai-manager/daily-report',
+                'full_route' => url('admin/ai-manager/daily-report'),
+                "page_title" => 'Daily_AI_Report',
+                "keywords" => 'Daily AI Report, end of day, employee work, leads, bookings, calls, WhatsApp',
+                "type" => 'menu',
+                "sorting" => 8,
+            ],
+            [
                 'route_name' => 'Keyword_Search',
                 'uri' => 'admin/analytics/search/keyword',
                 'full_route' => url('admin/analytics/search/keyword'),

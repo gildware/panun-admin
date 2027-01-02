@@ -7,6 +7,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Routing\Controller;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -89,6 +90,7 @@ class AiManagerController extends Controller
             'areas' => array_keys(self::AREAS),
             'activeFilterCount' => $this->activeFilterCount($filters),
             'latestDigest' => $this->digests->latestFor($user),
+            'latestDailyWork' => $this->latestDailyWork($user),
         ]);
     }
 
@@ -100,6 +102,11 @@ class AiManagerController extends Controller
         $query = AiManagerDigest::query()->orderByDesc('digest_date')->orderByDesc('created_at');
         if ($user->user_type !== 'super-admin') {
             $query->where('user_id', $user->id);
+        } else {
+            $query->where(function ($inner) use ($user) {
+                $inner->where('kind', '!=', \Modules\AdminModule\Services\AiManager\AiManagerDailyWorkReportService::KIND_EMPLOYEE)
+                    ->orWhere('user_id', $user->id);
+            });
         }
 
         return view('adminmodule::admin.ai-manager.digests', [
@@ -108,16 +115,122 @@ class AiManagerController extends Controller
         ]);
     }
 
-    public function showDigest(string $digest): Renderable
+    private function latestDailyWork(User $user): ?AiManagerDigest
+    {
+        if (! Schema::hasTable('ai_manager_digests')) {
+            return null;
+        }
+
+        return $this->dailyWorkReports()->getCollection()->first();
+    }
+
+    public function dailyReport(): Renderable
+    {
+        /** @var User $user */
+        $user = auth()->user();
+        $this->assertDailyReportAccess($user);
+        abort_unless(Schema::hasTable('ai_manager_digests'), 404);
+
+        $reports = $this->dailyWorkReports();
+        $latest = $reports->getCollection()->first();
+
+        return view('adminmodule::admin.ai-manager.daily-report', [
+            'digest' => $latest,
+            'reports' => $reports,
+            'isTeam' => true,
+        ]);
+    }
+
+    public function showDailyReport(string $digest): Renderable|RedirectResponse
+    {
+        /** @var User $user */
+        $user = auth()->user();
+        $this->assertDailyReportAccess($user);
+        abort_unless(Schema::hasTable('ai_manager_digests'), 404);
+        $row = AiManagerDigest::query()->with('user:id,first_name,last_name')->findOrFail($digest);
+        abort_unless(in_array($row->kind, [
+            \Modules\AdminModule\Services\AiManager\AiManagerDailyWorkReportService::KIND_TEAM,
+            \Modules\AdminModule\Services\AiManager\AiManagerDailyWorkReportService::KIND_EMPLOYEE,
+        ], true), 404);
+
+        if ($row->kind === \Modules\AdminModule\Services\AiManager\AiManagerDailyWorkReportService::KIND_EMPLOYEE) {
+            $team = $this->teamReportForDate($row->digest_date?->toDateString());
+
+            return redirect()->route(
+                $team ? 'admin.ai-manager.daily-report.show' : 'admin.ai-manager.daily-report',
+                $team ? [$team->id] : []
+            );
+        }
+
+        $reports = $this->dailyWorkReports();
+
+        return view('adminmodule::admin.ai-manager.daily-report', [
+            'digest' => $row,
+            'reports' => $reports,
+            'isTeam' => true,
+        ]);
+    }
+
+    public function showDigest(string $digest): Renderable|RedirectResponse
     {
         /** @var User $user */
         $user = auth()->user();
         $row = AiManagerDigest::query()->with('user:id,first_name,last_name')->findOrFail($digest);
+
+        if (in_array($row->kind, [
+            \Modules\AdminModule\Services\AiManager\AiManagerDailyWorkReportService::KIND_TEAM,
+            \Modules\AdminModule\Services\AiManager\AiManagerDailyWorkReportService::KIND_EMPLOYEE,
+        ], true)) {
+            $this->assertDailyReportAccess($user);
+
+            return redirect()->route('admin.ai-manager.daily-report.show', $row->id);
+        }
+
         abort_unless($user->user_type === 'super-admin' || (string) $row->user_id === (string) $user->id, 403);
 
         return view('adminmodule::admin.ai-manager.digest-show', [
             'digest' => $row,
         ]);
+    }
+
+    private function assertDailyReportAccess(?User $user): void
+    {
+        abort_unless($user && in_array($user->user_type, ['super-admin', 'admin-employee'], true), 403);
+    }
+
+    private function dailyWorkReports(): LengthAwarePaginator
+    {
+        $rows = AiManagerDigest::query()
+            ->where('kind', \Modules\AdminModule\Services\AiManager\AiManagerDailyWorkReportService::KIND_TEAM)
+            ->orderByDesc('digest_date')
+            ->orderByDesc('created_at')
+            ->get()
+            ->unique(fn (AiManagerDigest $row) => optional($row->digest_date)->toDateString())
+            ->values();
+
+        $page = max(1, (int) request('page', 1));
+        $perPage = 14;
+
+        return new LengthAwarePaginator(
+            $rows->forPage($page, $perPage)->values(),
+            $rows->count(),
+            $perPage,
+            $page,
+            ['path' => request()->url(), 'query' => request()->query()]
+        );
+    }
+
+    private function teamReportForDate(?string $date): ?AiManagerDigest
+    {
+        if (! $date) {
+            return null;
+        }
+
+        return AiManagerDigest::query()
+            ->where('kind', \Modules\AdminModule\Services\AiManager\AiManagerDailyWorkReportService::KIND_TEAM)
+            ->whereDate('digest_date', $date)
+            ->orderByDesc('created_at')
+            ->first();
     }
 
     public function dashboard(AiManagerDashboardService $dashboard): Renderable

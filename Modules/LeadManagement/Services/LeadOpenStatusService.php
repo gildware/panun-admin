@@ -532,6 +532,44 @@ class LeadOpenStatusService
     }
 
     /**
+     * Open bookings tied to this phone through the customer account, alternate phone, or a matching lead.
+     *
+     * @return Collection<int, Booking>
+     */
+    public function openBookingsForPhoneDigits(string $phoneDigits): Collection
+    {
+        $suffix = PartyPhoneDirectory::normalizeDigits($phoneDigits);
+        if ($suffix === null) {
+            return collect();
+        }
+
+        $bookings = collect();
+        $customerIds = $this->customerIdsForPhone($suffix);
+        if ($customerIds !== []) {
+            $bookings = $bookings->merge(
+                Booking::query()
+                    ->whereIn('customer_id', $customerIds)
+                    ->whereNotIn('booking_status', Booking::CLOSED_STATUSES_FOR_INBOUND_LEAD_MATCH)
+                    ->orderByDesc('created_at')
+                    ->get()
+            );
+        }
+
+        $leadIds = $this->leadIdsForPhone($suffix);
+        if ($leadIds !== []) {
+            $bookings = $bookings->merge(
+                Booking::query()
+                    ->whereIn('lead_id', $leadIds)
+                    ->whereNotIn('booking_status', Booking::CLOSED_STATUSES_FOR_INBOUND_LEAD_MATCH)
+                    ->orderByDesc('created_at')
+                    ->get()
+            );
+        }
+
+        return $bookings->unique('id')->values();
+    }
+
+    /**
      * @param  bool  $openOnly  When true, ignore terminal/closed booking statuses.
      */
     private function phoneHasBooking(string $phoneDigits, bool $openOnly): bool

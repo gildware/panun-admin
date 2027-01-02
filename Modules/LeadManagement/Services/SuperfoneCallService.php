@@ -7,9 +7,11 @@ use App\Support\StoragePathPrefix;
 use Modules\AdminModule\Entities\UserNotification;
 use Carbon\Carbon;
 use Illuminate\Database\UniqueConstraintViolationException;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Collection;
 use Modules\BookingModule\Entities\Booking;
@@ -666,14 +668,8 @@ class SuperfoneCallService
     public function unmatch(SuperfoneCall $call): SuperfoneCall
     {
         return DB::transaction(function () use ($call) {
-            $this->deleteManagedLeadFollowup($call->lead_followup_id ? (int) $call->lead_followup_id : null);
-
-            if ($call->booking_followup_id) {
-                $followup = BookingFollowup::query()->find($call->booking_followup_id);
-                if ($followup && ($followup->reason === 'Superfone call' || $this->remarksAreManaged($followup->remarks))) {
-                    $followup->delete();
-                }
-            }
+            app(WrapupFollowupCloseService::class)->releaseFromCurrentLink($call);
+            $call->refresh();
 
             $call->lead_id = null;
             $call->lead_followup_id = null;
@@ -684,6 +680,93 @@ class SuperfoneCallService
 
             return $call->fresh();
         });
+    }
+
+    /**
+     * A deleted lead can no longer keep its calls matched or wrapped.
+     * Pre-rollout calls stay wrap-up not required.
+     */
+    public function releaseCallsAfterLeadDeleted(int $leadId): void
+    {
+        if ($leadId <= 0 || ! Schema::hasTable('superfone_calls')) {
+            return;
+        }
+
+        SuperfoneCall::query()
+            ->where('lead_id', $leadId)
+            ->orderBy('id')
+            ->get()
+            ->each(fn (SuperfoneCall $call) => $this->releaseCallFromMissingLead($call));
+    }
+
+    /**
+     * Repair calls whose lead row is gone or soft-deleted.
+     */
+    public function releaseCallsWithMissingLeads(): int
+    {
+        if (! Schema::hasTable('superfone_calls') || ! Schema::hasTable('leads')) {
+            return 0;
+        }
+
+        $released = 0;
+        SuperfoneCall::query()
+            ->whereNotNull('lead_id')
+            ->whereDoesntHave('lead')
+            ->orderBy('id')
+            ->get()
+            ->each(function (SuperfoneCall $call) use (&$released) {
+                $this->releaseCallFromMissingLead($call);
+                $released++;
+            });
+
+        return $released;
+    }
+
+    private function releaseCallFromMissingLead(SuperfoneCall $call): void
+    {
+        $call->loadMissing('booking');
+        $previousLeadId = $call->lead_id ? (int) $call->lead_id : null;
+        $hasLiveBooking = (bool) $call->booking;
+
+        $call->lead_id = null;
+        $call->lead_followup_id = null;
+
+        if (! $hasLiveBooking) {
+            $call->booking_id = null;
+            $call->booking_followup_id = null;
+            $call->manual_unmatched = false;
+
+            // Only reopen wrap-up when this call was already in the wrap-up set.
+            if ($call->wrapup_required_at) {
+                $call->wrapup_completed_at = null;
+                $call->wrapup_completed_by = null;
+                $call->wrapup_skip_reason = null;
+                $call->wrapup_remarks = null;
+                if (Schema::hasColumn('superfone_calls', 'wrapup_call_status')) {
+                    $call->wrapup_call_status = null;
+                }
+            }
+        }
+
+        $call->save();
+
+        if (! $hasLiveBooking && $call->wrapup_required_at && ! $call->employee_user_id) {
+            app(CallWrapupService::class)->assignFallbackOwner($call);
+            if ($call->isDirty('employee_user_id')) {
+                $call->save();
+            }
+        }
+
+        app(SuperfoneCallChangeLogService::class)->record(
+            (int) $call->id,
+            \Modules\LeadManagement\Entities\SuperfoneCallChangeLog::ACTION_UNMATCHED,
+            translate('Call_unlinked'),
+            [
+                'from' => $previousLeadId ? 'Lead #'.$previousLeadId : null,
+                'reason' => 'lead_deleted',
+                'wrapup_reset' => ! $hasLiveBooking && $call->wrapup_required_at ? true : null,
+            ]
+        );
     }
 
     public function delete(SuperfoneCall $call, ?string $deletedBy = null): void
@@ -820,11 +903,22 @@ class SuperfoneCallService
             return;
         }
 
-        if ($call->lead_id || $call->provider_id || $call->customer_user_id) {
-            if (! $call->booking_id && ($call->lead_id || $call->customer_user_id)) {
-                $this->attachBookingIfSingle($call);
-            }
+        $call->load(['lead', 'booking']);
+        if ($call->lead || $call->booking) {
+            return;
+        }
 
+        // A later webhook may rematch only while the call still has no live lead or booking.
+        if ($call->lead_id && ! $call->lead) {
+            $call->lead_id = null;
+            $call->lead_followup_id = null;
+        }
+        if ($call->booking_id && ! $call->booking) {
+            $call->booking_id = null;
+            $call->booking_followup_id = null;
+        }
+
+        if ($call->wrapup_completed_at && filled($call->wrapup_skip_reason)) {
             return;
         }
 
@@ -834,53 +928,30 @@ class SuperfoneCallService
         }
 
         $provider = $this->findProviderByDigits($digits);
-        $leadMatches = $provider ? collect() : $this->allLeadsByDigits($digits);
-        $openStatus = app(LeadOpenStatusService::class);
-        $customer = $provider ? null : $this->findUserByPhoneDigits($digits, CUSTOMER_USER_TYPES);
-        $resolved = $provider
-            ? [
-                'action' => 'existing',
-                'lead' => null,
-                'has_open_lead' => false,
-                'has_open_booking' => false,
-                'has_any_lead' => false,
-                'has_any_booking' => false,
-            ]
-            : $openStatus->resolveInboundLead($leadMatches, $digits);
-        $openBookings = $customer
-            ? $this->openBookingsForCustomer((string) $customer->id)->count()
-            : 0;
-        if ($openBookings === 0 && ($resolved['has_open_booking'] ?? false)) {
-            $openBookings = 1;
-        }
-
-        // Only open leads / open-booking leads are auto-attached. Closed history stays unmatched
-        // so staff can manually attach or create a new lead.
-        $lead = in_array($resolved['action'] ?? null, ['open', 'booking'], true)
-            ? ($resolved['lead'] ?? null)
-            : null;
-
-        $mintUnknown = ($resolved['action'] ?? null) === 'mint'
-            && self::shouldMintUnknownLead(
-                (bool) ($resolved['has_any_lead'] ?? false),
-                (($resolved['has_any_booking'] ?? false) || $openBookings > 0) ? 1 : 0
-            );
-        $decision = self::decideLink(
-            $provider !== null,
-            $lead !== null,
-            $customer !== null,
-            $call->direction,
-            $openBookings
-        );
-
-        if ($decision['party'] === self::LINK_PROVIDER && $provider) {
+        if ($provider) {
+            // Registered provider calls stay unmatched until wrap-up. Staff choose
+            // a booking, a customer lead, or not relevant / general enquiry.
             $call->provider_id = $provider->id;
             $call->called_party_type = LeadFollowup::CALLED_PARTY_PROVIDER;
+            $call->lead_id = null;
+            $call->booking_id = null;
 
             return;
         }
 
-        if ($lead && in_array($decision['party'], [self::LINK_LEAD, self::LINK_CUSTOMER, self::LINK_UNKNOWN], true)) {
+        $openStatus = app(LeadOpenStatusService::class);
+        $leadMatches = $this->allLeadsByDigits($digits);
+        $openLeads = $leadMatches
+            ->filter(fn (Lead $lead) => $openStatus->isLeadOpen($lead))
+            ->values();
+        $openBookings = $openStatus->openBookingsForPhoneDigits($digits);
+        $customer = $this->findUserByPhoneDigits($digits, CUSTOMER_USER_TYPES);
+        $openCount = $openLeads->count() + $openBookings->count();
+
+        // Auto-attach only when exactly one lead or booking is open.
+        // Closed records, and any mix of two or more open records, wait for wrap-up.
+        if ($openCount === 1 && $openLeads->count() === 1) {
+            $lead = $openLeads->first();
             $call->lead_id = $lead->id;
             $call->called_party_type = in_array($lead->lead_type, [Lead::TYPE_PROVIDER, Lead::TYPE_FUTURE_PROVIDER], true)
                 ? LeadFollowup::CALLED_PARTY_PROVIDER
@@ -888,21 +959,41 @@ class SuperfoneCallService
             if ($customer) {
                 $call->customer_user_id = $customer->id;
             }
-            $this->attachBookingIfSingle($call);
 
             return;
         }
 
-        if ($decision['party'] === self::LINK_CUSTOMER && $customer && ! $mintUnknown) {
+        if ($openCount === 1 && $openBookings->count() === 1) {
+            $booking = $openBookings->first();
+            $call->booking_id = $booking->id;
+            $call->called_party_type = LeadFollowup::CALLED_PARTY_CUSTOMER;
+            if (! $call->customer_user_id && $booking->customer_id) {
+                $call->customer_user_id = $booking->customer_id;
+            } elseif ($customer) {
+                $call->customer_user_id = $customer->id;
+            }
+
+            return;
+        }
+
+        if ($customer) {
             $call->customer_user_id = $customer->id;
             $call->called_party_type = LeadFollowup::CALLED_PARTY_CUSTOMER;
-            $this->attachBookingIfSingle($call);
+        }
 
+        if ($openCount >= 2) {
             return;
         }
 
+        $resolved = $openStatus->resolveInboundLead($leadMatches, $digits);
+        $mintUnknown = ($resolved['action'] ?? null) === 'mint'
+            && self::shouldMintUnknownLead(
+                (bool) ($resolved['has_any_lead'] ?? false),
+                ($resolved['has_any_booking'] ?? false) ? 1 : 0
+            );
+
         // Auto-mint only for a true no-match number (staff may still create manually otherwise).
-        if ($mintUnknown && $openBookings === 0) {
+        if ($mintUnknown) {
             $created = $this->createUnknownLead($call);
             $call->lead_id = $created->id;
             $call->called_party_type = LeadFollowup::CALLED_PARTY_CUSTOMER;
@@ -910,6 +1001,11 @@ class SuperfoneCallService
                 $call->customer_user_id = $customer->id;
             }
         }
+    }
+
+    public static function shouldAutoAttachSingleOpenRecord(int $openLeadCount, int $openBookingCount): bool
+    {
+        return ($openLeadCount + $openBookingCount) === 1;
     }
 
     /**
@@ -936,11 +1032,9 @@ class SuperfoneCallService
             }
 
             if ($call->lead_id && (int) $call->lead_id !== (int) $lead->id) {
-                $this->deleteManagedLeadFollowup($call->lead_followup_id ? (int) $call->lead_followup_id : null);
-                $call->lead_followup_id = null;
-            }
-
-            if ($call->booking_followup_id) {
+                app(WrapupFollowupCloseService::class)->releaseFromCurrentLink($call);
+                $call->refresh();
+            } elseif ($call->booking_followup_id && ! $call->lead_id) {
                 $this->deleteManagedBookingFollowup((int) $call->booking_followup_id);
                 $call->booking_followup_id = null;
             }
@@ -996,11 +1090,21 @@ class SuperfoneCallService
      */
     public function createLeadFromCall(SuperfoneCall $call): SuperfoneCall
     {
+        $digits = (string) ($call->customer_phone_digits ?: '');
+        if ($call->provider_id || (strlen($digits) >= 8 && $this->findProviderByDigits($digits))) {
+            throw new \InvalidArgumentException('This number belongs to a registered provider. Link a booking or customer lead, or mark the call not relevant.');
+        }
+
         return DB::transaction(function () use ($call) {
             $created = $this->createUnknownLead($call, 'Created by staff from a Superfone call (new enquiry).');
 
             return $this->linkToLead($call->fresh() ?? $call, $created);
         });
+    }
+
+    public function matchParty(SuperfoneCall $call): void
+    {
+        $this->matchLead($call);
     }
 
     /**
@@ -1017,13 +1121,14 @@ class SuperfoneCallService
         $linkReason = trim((string) ($linkOptions['link_reason'] ?? ($guard['default_reason'] ?? '')));
 
         return DB::transaction(function () use ($call, $booking, $guard, $linkReason, $linkOptions) {
-            if ($call->booking_id && (string) $call->booking_id !== (string) $booking->id) {
-                $this->deleteManagedBookingFollowup($call->booking_followup_id ? (int) $call->booking_followup_id : null);
-                $call->booking_followup_id = null;
+            $bookingChanged = $call->booking_id && (string) $call->booking_id !== (string) $booking->id;
+            $leadWillDrop = $call->lead_id && ! $this->leadMatchesBooking((int) $call->lead_id, $booking);
+            if ($bookingChanged || $leadWillDrop) {
+                app(WrapupFollowupCloseService::class)->releaseFromCurrentLink($call);
+                $call->refresh();
             }
 
-            if ($call->lead_id && ! $this->leadMatchesBooking((int) $call->lead_id, $booking)) {
-                $this->deleteManagedLeadFollowup($call->lead_followup_id ? (int) $call->lead_followup_id : null);
+            if ($leadWillDrop) {
                 $call->lead_id = null;
                 $call->lead_followup_id = null;
             }
@@ -1096,6 +1201,12 @@ class SuperfoneCallService
         $providerId = $call->provider_id;
         if (! $providerId && strlen($digits) >= 8) {
             $providerId = $this->findProviderByDigits($digits)?->id;
+        }
+
+        if ($providerId) {
+            $leads = $leads
+                ->reject(fn (Lead $lead) => in_array($lead->lead_type, [Lead::TYPE_PROVIDER, Lead::TYPE_FUTURE_PROVIDER], true))
+                ->values();
         }
 
         $customerId = strlen($digits) >= 8
@@ -1308,6 +1419,9 @@ class SuperfoneCallService
     private function createUnknownLead(SuperfoneCall $call, ?string $remarks = null): Lead
     {
         $note = $remarks ?: 'Created from an unmatched Superfone call.';
+        $createdBy = $call->employee_user_id
+            ? (string) $call->employee_user_id
+            : (Auth::id() ? (string) Auth::id() : null);
         $lead = Lead::query()->create([
             'name' => 'Unknown',
             'phone_number' => $call->customer_phone ?: $call->customer_phone_digits,
@@ -1316,12 +1430,12 @@ class SuperfoneCallService
             'date_time_of_lead_received' => $call->started_at ?? now(),
             'remarks' => $note,
             'next_followup_at' => app(LeadFollowupService::class)->defaultNextFollowupAt(),
-            'created_by' => null,
+            'created_by' => $createdBy,
         ]);
 
         LeadChangeLog::query()->create([
             'lead_id' => $lead->id,
-            'changed_by' => null,
+            'changed_by' => $createdBy,
             'changes' => [
                 'lead_added' => [
                     'label' => 'Lead_Added',
@@ -1389,7 +1503,8 @@ class SuperfoneCallService
      */
     public function linkUnmatchedCall(SuperfoneCall $call): SuperfoneCall
     {
-        if ($call->lead_id) {
+        $call->loadMissing(['lead', 'booking']);
+        if ($call->lead || $call->booking) {
             return $call;
         }
 
@@ -1604,6 +1719,9 @@ class SuperfoneCallService
     public function assignEmployee(SuperfoneCall $call): void
     {
         $this->matchEmployee($call);
+        if (! $call->employee_user_id) {
+            app(CallWrapupService::class)->assignFallbackOwner($call);
+        }
     }
 
     private function matchEmployee(SuperfoneCall $call): void

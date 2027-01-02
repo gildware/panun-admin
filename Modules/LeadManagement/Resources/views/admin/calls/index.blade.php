@@ -1095,7 +1095,7 @@
                     </div>
                     <div class="modal-body">
                         <p id="call-contact-phone" class="fw-bold mb-1">{{ session('contact_modal_phone') }}</p>
-                        <p class="text-muted small">{{ translate('Earlier_missed_calls_from_this_number_will_be_cleared') }}</p>
+                        <p class="text-muted small">{{ translate('Picked_up_or_chat_contact_clears_earlier_missed_calls') }}</p>
                         <div class="mb-3">
                             <div class="form-label">{{ translate('Contacted_through') }}</div>
                             <div class="call-contact-channels">
@@ -1126,14 +1126,14 @@
                             @enderror
                         </div>
                         <div class="mb-3" data-contact-file="phone">
-                            <label class="form-label" for="call-contact-recording">{{ translate('Recording') }} <span class="text-muted">({{ translate('Optional') }})</span></label>
+                            <label class="form-label" for="call-contact-recording">{{ translate('Recording') }} <span class="text-muted" data-recording-required>({{ translate('Required_when_customer_picked_up') }})</span></label>
                             <input id="call-contact-recording" type="file" name="recording" class="form-control" accept="audio/*,.mp3,.wav,.m4a,.aac,.ogg,.webm,.mp4">
                             @error('recording')
                                 <div class="text-danger small mt-1">{{ $message }}</div>
                             @enderror
                         </div>
                         <div class="mb-3" data-contact-file="chat">
-                            <label class="form-label" for="call-contact-screenshot">{{ translate('Screenshot') }} <span class="text-muted">({{ translate('Optional') }})</span></label>
+                            <label class="form-label" for="call-contact-screenshot">{{ translate('Screenshot') }} <span class="text-muted">({{ translate('Required') }})</span></label>
                             <input id="call-contact-screenshot" type="file" name="screenshot" class="form-control" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp">
                             @error('screenshot')
                                 <div class="text-danger small mt-1">{{ $message }}</div>
@@ -1550,7 +1550,7 @@
                 refreshList();
             };
             form.addEventListener('change', applyFilterChange);
-            // Select2 updates the hidden <select> through jQuery, which does not
+            // Select2 updates the hidden select through jQuery, which does not
             // fire the native change listener above. Bind both so dropdown
             // filters still refresh the list.
             if (window.jQuery) {
@@ -1625,16 +1625,24 @@
                         input.disabled = channel !== 'phone';
                     });
                 }
+                var picked = form.querySelector('[name="phone_result"]:checked');
+                var needsRecording = channel === 'phone' && (!picked || picked.value !== 'not_picked');
                 form.querySelectorAll('[data-contact-file]').forEach(function (block) {
                     var active = block.getAttribute('data-contact-file') === channel;
                     block.hidden = !active;
                     block.querySelectorAll('input').forEach(function (input) {
                         input.disabled = !active;
+                        if (input.name === 'recording') {
+                            input.required = active && needsRecording;
+                        }
+                        if (input.name === 'screenshot') {
+                            input.required = active;
+                        }
                     });
                 });
             };
 
-            form.querySelectorAll('[name="channel"]').forEach(function (input) {
+            form.querySelectorAll('[name="channel"], [name="phone_result"]').forEach(function (input) {
                 input.addEventListener('change', syncChannel);
             });
             syncChannel();

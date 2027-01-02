@@ -1146,7 +1146,14 @@ class WhatsAppLeadLifecycleService
         $service = trim((string) ($booking->service ?? ''));
         $serviceDesc = trim((string) ($booking->service_description ?? ''));
         $address = trim((string) ($booking->address ?? ''));
-        $jobText = $serviceDesc !== '' ? $serviceDesc : $service;
+        $jobFill = app(\Modules\LeadManagement\Services\LeadCreateJobFillService::class);
+        if ($jobFill->isPlaceholderText($newData['service_description'] ?? null)) {
+            $newData['service_description'] = null;
+        }
+        $jobText = $serviceDesc !== '' && ! $jobFill->isPlaceholderText($serviceDesc) ? $serviceDesc : $service;
+        if ($jobFill->isPlaceholderText($jobText)) {
+            $jobText = '';
+        }
         if ($address !== '' && $jobText !== '' && stripos($jobText, $address) === false) {
             $jobText = $jobText."\nAddress: ".$address;
         } elseif ($address !== '' && $jobText === '') {

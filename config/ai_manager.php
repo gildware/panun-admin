@@ -106,6 +106,8 @@ return [
         'super_admin_enabled' => true,
         'employee_at' => '09:30',
         'leaders_at' => '10:00',
+        'daily_work_enabled' => true,
+        'daily_work_at' => '22:30',
         'whatsapp' => false,
         'whatsapp_template' => env('AI_MANAGER_DIGEST_WHATSAPP_TEMPLATE', ''),
         'whatsapp_language' => env('AI_MANAGER_DIGEST_WHATSAPP_LANGUAGE', 'en'),

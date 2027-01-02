@@ -250,7 +250,7 @@ class OpenWorkService
             ?? $now;
         $ageHours = max(0, (int) $openedAt->diffInHours($now));
         $dueAt = $lead->next_followup_at;
-        $isOverdue = $dueAt !== null && $dueAt->lt($today->copy()->startOfDay());
+        $isOverdue = $dueAt !== null && $dueAt->lt($now);
 
         $urgency = $lead->latestFollowup?->urgency
             ?? ($isOverdue || $ageHours >= 48
@@ -345,7 +345,7 @@ class OpenWorkService
             $nonResponsive = $booking->isCustomerNonResponsive();
             $followup = $nonResponsive ? null : $booking->followups->first();
             $dueAt = $followup?->date;
-            $isOverdue = $dueAt !== null && Carbon::parse($dueAt)->lt($today->copy()->startOfDay());
+            $isOverdue = $dueAt !== null && Carbon::parse($dueAt)->lt($now);
 
             $ownerId = $booking->assignee_id ? (string) $booking->assignee_id : 'unassigned';
             $ownerLabel = $ownerId === 'unassigned'

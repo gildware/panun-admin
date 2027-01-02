@@ -113,7 +113,9 @@
                             @if($followup->contactChannelLabel())
                                 <span class="chip chip--primary">{{ $followup->contactChannelLabel() }}</span>
                             @endif
-                            @if($followup->hasRecording() && $followup->recording_url)
+                            @if($followup->hasWhatsappProof() && $followup->recording_url)
+                                <a class="chip chip--primary" href="{{ $followup->recording_url }}" target="_blank" rel="noopener noreferrer">{{ translate('WhatsApp_proof') }}</a>
+                            @elseif($followup->hasRecording() && $followup->recording_url)
                                 <span class="chip chip--primary">{{ translate('Recording') }}</span>
                             @endif
                         </div>
@@ -508,7 +510,7 @@
                                 } else {
                                     $statusLabel = match ($callLogFollowup->followup_status) {
                                         \Modules\LeadManagement\Entities\LeadFollowup::STATUS_TAKEN => translate('Taken'),
-                                        \Modules\LeadManagement\Entities\LeadFollowup::STATUS_RESCHEDULE => translate('Reschedule'),
+                                        \Modules\LeadManagement\Entities\LeadFollowup::STATUS_RESCHEDULE => translate('Cannot_take_now'),
                                         default => null,
                                     };
                                     $statusClass = $callLogFollowup->followup_status === \Modules\LeadManagement\Entities\LeadFollowup::STATUS_RESCHEDULE

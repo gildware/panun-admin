@@ -47,6 +47,8 @@ $app = Application::configure(basePath: dirname(__DIR__))
             ->everyFiveMinutes()
             ->withoutOverlapping(15);
         $schedule->command('leads:progress --only=track')->everyFiveMinutes()->withoutOverlapping(15);
+        $schedule->command('work:assign-unowned')->everyFiveMinutes()->withoutOverlapping();
+        $schedule->command('superfone:reconcile-webhooks')->everyFiveMinutes()->withoutOverlapping();
         $schedule->command('leads:progress --only=ai')->everyFiveMinutes()->withoutOverlapping(30)->runInBackground();
         $fastMinutes = max(1, (int) config('ai_manager.audit.fast_minutes', 5));
         $standardMinutes = max(1, (int) config('ai_manager.audit.standard_minutes', 30));
@@ -56,6 +58,7 @@ $app = Application::configure(basePath: dirname(__DIR__))
         $schedule->command('ai-manager:escalate')->everyFifteenMinutes()->withoutOverlapping();
         $schedule->command('ai-manager:digest --kind=employee')->dailyAt((string) config('ai_manager.digest.employee_at', '09:30'))->timezone((string) config('ai_manager.timezone', 'Asia/Kolkata'))->withoutOverlapping();
         $schedule->command('ai-manager:digest --kind=leaders')->dailyAt((string) config('ai_manager.digest.leaders_at', '10:00'))->timezone((string) config('ai_manager.timezone', 'Asia/Kolkata'))->withoutOverlapping();
+        $schedule->command('ai-manager:daily-work-report')->dailyAt((string) config('ai_manager.digest.daily_work_at', '22:30'))->timezone((string) config('ai_manager.timezone', 'Asia/Kolkata'))->withoutOverlapping();
     })
     ->withMiddleware(function (Middleware $middleware) {
         // Traefik/Dokploy terminates TLS; trust forwarded proto/host.

@@ -10,6 +10,9 @@ use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
+use Modules\AdminModule\Entities\PeopleLeaveRequest;
+use Modules\AdminModule\Entities\StaffPresencePeriod;
+use Modules\AdminModule\Services\EmployeeShiftService;
 use Modules\AdminModule\Services\StaffPresenceService;
 use Modules\BookingModule\Entities\Booking;
 use Modules\BookingModule\Entities\BookingFollowup;
@@ -32,7 +35,7 @@ class CallWrapupService
 
     public const LOCK_SNOOZE_MINUTES = 5;
 
-    public const LOCK_SNOOZE_LIMIT = 2;
+    public const LOCK_SNOOZE_LIMIT = 1;
 
     public const LOCK_SNOOZE_MAX_MINUTES = 10;
 
@@ -735,8 +738,14 @@ class CallWrapupService
             return;
         }
 
+        if (! $call->employee_user_id) {
+            $this->assignFallbackOwner($call);
+        }
+
         if (! $call->wrapup_required_at) {
             $call->wrapup_required_at = now();
+            $call->save();
+        } elseif ($call->isDirty('employee_user_id')) {
             $call->save();
         }
 
@@ -781,7 +790,7 @@ class CallWrapupService
 
     /**
      * Pause the blocking wrap-up modal for one call so the employee can check details.
-     * Each call may be snoozed twice. Duration and concurrent cap come from admin settings.
+     * Each call may be snoozed once. Duration and concurrent cap come from admin settings.
      * Other unfinished calls stay visible and can open their own wrap-up.
      */
     public function lockSnoozeMinutes(): int
@@ -877,7 +886,7 @@ class CallWrapupService
     public function lockSnoozeDeniedMessageFor(User $user, int $callId): string
     {
         if ($this->lockSnoozeCountFor($user, $callId) >= self::LOCK_SNOOZE_LIMIT) {
-            return 'This call has already been snoozed twice.';
+            return 'This call can only be snoozed once.';
         }
 
         $maxConcurrent = $this->lockSnoozeMaxConcurrent();
@@ -1189,6 +1198,358 @@ class CallWrapupService
     }
 
     /**
+     * Assign a finished call that Superfone left without staff.
+     * Incoming calls move to an active employee when the guessed owner cannot handle them now.
+     */
+    public function assignFallbackOwner(SuperfoneCall $call): void
+    {
+        if ($call->employee_user_id || $call->trashed() || ! self::callIsFinished($call)) {
+            return;
+        }
+
+        if (! Schema::hasTable('users')) {
+            return;
+        }
+
+        $resolved = $this->resolveSuggestedOwner($call);
+        $ownerId = $resolved['employee_id'] ?? null;
+        $owner = $ownerId ? User::query()->find($ownerId) : null;
+
+        $assignee = $owner instanceof User ? $owner : null;
+        if ($owner instanceof User && $this->callIsIncoming($call) && $this->ownerIsUnavailableForWrapup($owner)) {
+            $assignee = $this->pickNextActiveWrapupEmployee($call, (string) $owner->id);
+        } elseif (! $owner instanceof User) {
+            $assignee = $this->pickNextActiveWrapupEmployee($call);
+        }
+
+        if (! $assignee instanceof User) {
+            return;
+        }
+
+        $call->employee_user_id = (string) $assignee->id;
+        $this->rememberTriedWrapupOwner((int) $call->id, (string) $assignee->id);
+    }
+
+    public function ownerIsUnavailableForWrapup(User $user): bool
+    {
+        if ((int) ($user->is_active ?? 1) === 0) {
+            return true;
+        }
+
+        if ($this->ownerIsOnApprovedLeave($user)) {
+            return true;
+        }
+
+        $presence = (string) ($user->staff_presence_status ?? '');
+        if ($presence === StaffPresenceService::STATUS_OFFLINE) {
+            return true;
+        }
+
+        if ($presence === StaffPresenceService::STATUS_ON_BREAK) {
+            return $this->ownerBreakExceedsAllowance($user);
+        }
+
+        return false;
+    }
+
+    public function pickActiveWrapupEmployee(string|array|null $excludeUserIds = null): ?User
+    {
+        if (! Schema::hasTable('users')) {
+            return null;
+        }
+
+        $exclude = collect(is_array($excludeUserIds) ? $excludeUserIds : [$excludeUserIds])
+            ->filter(fn ($id) => filled($id))
+            ->map(fn ($id) => (string) $id)
+            ->unique()
+            ->values()
+            ->all();
+
+        $query = User::query()->where('user_type', 'admin-employee');
+        if (Schema::hasColumn('users', 'is_active')) {
+            $query->where('is_active', 1);
+        }
+
+        if (Schema::hasColumn('users', 'staff_presence_status')) {
+            $query->where(function (Builder $inner) {
+                $inner->whereNull('staff_presence_status')
+                    ->orWhereIn('staff_presence_status', [
+                        StaffPresenceService::STATUS_ONLINE,
+                        StaffPresenceService::STATUS_IDLE,
+                        StaffPresenceService::STATUS_BACKGROUND,
+                    ]);
+            });
+        }
+
+        if ($exclude !== []) {
+            $query->whereNotIn('id', $exclude);
+        }
+
+        $columns = ['id', 'first_name', 'last_name', 'user_type'];
+        if (Schema::hasColumn('users', 'is_active')) {
+            $columns[] = 'is_active';
+        }
+        if (Schema::hasColumn('users', 'staff_presence_status')) {
+            $columns[] = 'staff_presence_status';
+        }
+
+        $candidates = $query->get($columns);
+        $onShift = $candidates->filter(fn (User $user) => $this->employeeIsOnShiftNow($user))->values();
+        $pool = $onShift->isNotEmpty() ? $onShift : $candidates;
+        if ($pool->isEmpty()) {
+            return null;
+        }
+
+        $pendingCounts = [];
+        if (Schema::hasTable('superfone_calls') && Schema::hasColumn('superfone_calls', 'wrapup_required_at')) {
+            $pendingCounts = SuperfoneCall::query()
+                ->selectRaw('employee_user_id, COUNT(*) as pending_count')
+                ->whereIn('employee_user_id', $pool->pluck('id')->all())
+                ->whereNotNull('wrapup_required_at')
+                ->whereNull('wrapup_completed_at')
+                ->groupBy('employee_user_id')
+                ->pluck('pending_count', 'employee_user_id')
+                ->all();
+        }
+
+        return $pool
+            ->sortBy(function (User $user) use ($pendingCounts) {
+                $pending = (int) ($pendingCounts[(string) $user->id] ?? 0);
+
+                return sprintf('%08d-%s', $pending, (string) $user->id);
+            })
+            ->first();
+    }
+
+    private function callIsIncoming(SuperfoneCall $call): bool
+    {
+        return strtoupper((string) $call->direction) !== 'OUTBOUND';
+    }
+
+    private function ownerIsOnApprovedLeave(User $user): bool
+    {
+        if (! Schema::hasTable('people_leave_requests')) {
+            return false;
+        }
+
+        $today = now(EmployeeShiftService::TIMEZONE)->toDateString();
+
+        return PeopleLeaveRequest::query()
+            ->where('user_id', (string) $user->id)
+            ->where('status', 'approved')
+            ->whereDate('starts_on', '<=', $today)
+            ->whereDate('ends_on', '>=', $today)
+            ->exists();
+    }
+
+    private function ownerBreakExceedsAllowance(User $user): bool
+    {
+        $allowed = 45;
+        if (class_exists(EmployeeShiftService::class)) {
+            try {
+                $shift = app(EmployeeShiftService::class)->resolveShiftForUser($user);
+                $allowed = max(0, (int) ($shift['max_break_minutes'] ?? 45));
+            } catch (\Throwable) {
+                $allowed = 45;
+            }
+        }
+
+        if ($allowed <= 0 || ! Schema::hasTable('staff_presence_periods')) {
+            return false;
+        }
+
+        $period = StaffPresencePeriod::query()
+            ->where('user_id', (string) $user->id)
+            ->where('status', StaffPresenceService::STATUS_ON_BREAK)
+            ->whereNull('ended_at')
+            ->orderByDesc('started_at')
+            ->first();
+
+        if (! $period?->started_at) {
+            return false;
+        }
+
+        return $period->started_at->diffInMinutes(now()) > $allowed;
+    }
+
+    private function employeeIsOnShiftNow(User $user): bool
+    {
+        if (! class_exists(EmployeeShiftService::class)) {
+            return true;
+        }
+
+        try {
+            $shift = app(EmployeeShiftService::class)->resolveShiftForUser($user);
+        } catch (\Throwable) {
+            return true;
+        }
+
+        if (empty($shift['is_scheduled'])) {
+            return false;
+        }
+
+        $now = now(EmployeeShiftService::TIMEZONE);
+        foreach (EmployeeShiftService::shiftWindows($shift) as $window) {
+            $start = $window['start'] ?? null;
+            $end = $window['end'] ?? null;
+            if ($start && $end && $now->betweenIncluded($start, $end)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    public function pickNextActiveWrapupEmployee(SuperfoneCall $call, ?string $excludeUserId = null): ?User
+    {
+        $exclude = $this->triedWrapupOwners((int) $call->id);
+        if ($excludeUserId) {
+            $exclude[] = $excludeUserId;
+        }
+
+        $next = $this->pickActiveWrapupEmployee($exclude);
+        if ($next instanceof User) {
+            return $next;
+        }
+
+        $this->clearTriedWrapupOwners((int) $call->id);
+
+        return $this->pickActiveWrapupEmployee($excludeUserId);
+    }
+
+    public function ensurePendingCallOwnersCached(int $limit = 150): int
+    {
+        $key = 'superfone.wrapup.remap';
+        if (Cache::get($key)) {
+            return 0;
+        }
+
+        Cache::put($key, 1, 60);
+
+        return $this->ensurePendingCallOwners($limit);
+    }
+
+    public function ensurePendingCallOwners(int $limit = 200): int
+    {
+        $changed = $this->remapUnmappedEmployees($limit);
+        if (! $this->tablesReady()) {
+            return $changed;
+        }
+
+        $pending = SuperfoneCall::query()
+            ->whereNotNull('wrapup_required_at')
+            ->whereNull('wrapup_completed_at')
+            ->orderBy('wrapup_required_at')
+            ->orderBy('id')
+            ->limit($limit)
+            ->get();
+
+        foreach ($pending as $call) {
+            if (! self::callIsFinished($call) || $call->wrapup_completed_at) {
+                continue;
+            }
+
+            $before = (string) ($call->employee_user_id ?? '');
+            if ($before === '') {
+                $this->assignFallbackOwner($call);
+            } else {
+                $this->reassignPendingCallIfNeeded($call);
+            }
+
+            if ((string) ($call->employee_user_id ?? '') !== $before) {
+                $call->save();
+                $changed++;
+            }
+        }
+
+        return $changed;
+    }
+
+    public function passDismissedWrapupCall(SuperfoneCall $call, User $user): void
+    {
+        if ($call->wrapup_completed_at || ! $call->wrapup_required_at) {
+            return;
+        }
+
+        $this->rememberTriedWrapupOwner((int) $call->id, (string) $user->id);
+        $this->snoozeFor($user, $call, self::SNOOZE_MINUTES);
+
+        if ((string) $call->employee_user_id === (string) $user->id || ! $call->employee_user_id) {
+            $next = $this->pickNextActiveWrapupEmployee($call, (string) $user->id);
+            if ($next instanceof User) {
+                $call->employee_user_id = (string) $next->id;
+                $call->save();
+                $this->rememberTriedWrapupOwner((int) $call->id, (string) $next->id);
+                $this->clearLockSnoozeFor($user, (int) $call->id);
+            }
+        }
+    }
+
+    private function reassignPendingCallIfNeeded(SuperfoneCall $call): void
+    {
+        $assigneeId = (string) ($call->employee_user_id ?? '');
+        if ($assigneeId === '') {
+            return;
+        }
+
+        $assignee = User::query()->find($assigneeId);
+        $unavailable = $this->callIsIncoming($call)
+            && (! $assignee instanceof User || $this->ownerIsUnavailableForWrapup($assignee));
+        $exhausted = $assignee instanceof User
+            && $this->lockSnoozeCountFor($assignee, (int) $call->id) >= self::LOCK_SNOOZE_LIMIT
+            && $this->lockSnoozeRemainingFor($assignee, (int) $call->id) === 0;
+
+        if (! $unavailable && ! $exhausted) {
+            return;
+        }
+
+        $this->rememberTriedWrapupOwner((int) $call->id, $assigneeId);
+        $next = $this->pickNextActiveWrapupEmployee($call, $assigneeId);
+        if (! $next instanceof User) {
+            return;
+        }
+
+        $call->employee_user_id = (string) $next->id;
+        $this->rememberTriedWrapupOwner((int) $call->id, (string) $next->id);
+        if ($assignee instanceof User) {
+            $this->clearLockSnoozeFor($assignee, (int) $call->id);
+        }
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function triedWrapupOwners(int $callId): array
+    {
+        $raw = Cache::get($this->triedWrapupOwnersKey($callId), []);
+
+        return is_array($raw)
+            ? array_values(array_unique(array_map('strval', $raw)))
+            : [];
+    }
+
+    private function rememberTriedWrapupOwner(int $callId, string $userId): void
+    {
+        if ($callId <= 0 || $userId === '') {
+            return;
+        }
+
+        $tried = $this->triedWrapupOwners($callId);
+        $tried[] = $userId;
+        Cache::put($this->triedWrapupOwnersKey($callId), array_values(array_unique($tried)), now()->addDays(7));
+    }
+
+    private function clearTriedWrapupOwners(int $callId): void
+    {
+        Cache::forget($this->triedWrapupOwnersKey($callId));
+    }
+
+    private function triedWrapupOwnersKey(int $callId): string
+    {
+        return 'superfone.wrapup.tried-owners.'.$callId;
+    }
+
+    /**
      * Find the highest-priority unassigned unfinished call to show as a non-blocking
      * floating popup for this employee (either matched via last link, or unowned for active staff).
      *
@@ -1281,6 +1642,41 @@ class CallWrapupService
             'dismiss_url' => route('admin.calls.wrap-up.dismiss', $call),
             'snooze_minutes' => self::SNOOZE_MINUTES,
         ];
+    }
+
+    /**
+     * After staff link a pending call, claim it for the linker if it has no owner.
+     * Wrap-up stays required until remarks and follow-up are saved.
+     */
+    public function claimLinkerForPendingWrapup(SuperfoneCall $call, User $user): SuperfoneCall
+    {
+        if (! $this->tablesReady() || $call->trashed() || ! self::callIsFinished($call)) {
+            return $call;
+        }
+
+        $call = $this->refreshCompletion($call);
+        if ($call->wrapup_completed_at || ! $call->wrapup_required_at) {
+            return $call;
+        }
+
+        if (! $call->employee_user_id) {
+            $claimed = $this->claimUnassigned($call, $user);
+            if (! empty($claimed['ok']) && ($claimed['call'] ?? null) instanceof SuperfoneCall) {
+                $call = $claimed['call'];
+            } else {
+                $call = $call->fresh() ?? $call;
+            }
+        }
+
+        if ((string) $call->employee_user_id === (string) $user->id) {
+            Cache::forget($this->snoozeKey($user, (int) $call->id));
+            if ($this->lockSnoozeIsHiddenFor($user, (int) $call->id)) {
+                $this->openLockSnoozeFor($user, (int) $call->id);
+            }
+            $this->rememberTriedWrapupOwner((int) $call->id, (string) $user->id);
+        }
+
+        return $call;
     }
 
     /**
@@ -1422,8 +1818,12 @@ class CallWrapupService
         $lead = $call->lead;
         $needsClassification = false;
         $needsFollowup = false;
-        if ($linked && $lead && $this->openLeads->isLeadOpen($lead)) {
-            $needsFollowup = ! $this->leadHasValidFutureFollowup($lead);
+        $close = app(WrapupFollowupCloseService::class);
+        if ($linked && $lead && $close->leadWrapupNeedsNextFollowup($call)) {
+            $needsFollowup = true;
+        }
+        if ($linked && $call->booking && $close->bookingWrapupNeedsNextFollowup($call)) {
+            $needsFollowup = true;
         }
 
         $missing = [];
@@ -1453,6 +1853,7 @@ class CallWrapupService
     {
         $call->loadMissing(['lead', 'booking']);
 
+        // A registered provider match alone is not a finished link.
         return (bool) ($call->lead || $call->booking);
     }
 
@@ -1480,9 +1881,10 @@ class CallWrapupService
         $callerLabel = (string) ($callerCtx['caller_label'] ?? '');
 
         $openLead = null;
+        $registeredProviderUnlinked = $callerKind === CallLinkGuardService::CALLER_PROVIDER && ! $this->isLinked($call);
         if ($call->lead && $this->openLeads->isLeadOpen($call->lead)) {
             $openLead = $call->lead;
-        } else {
+        } elseif (! $registeredProviderUnlinked) {
             $phoneCandidates = array_values(array_unique(array_filter(array_merge(
                 [$callerCtx['digits'] ?? null],
                 is_array($callerCtx['owned_phones'] ?? null) ? $callerCtx['owned_phones'] : []
@@ -1504,7 +1906,7 @@ class CallWrapupService
         $openBooking = null;
         if ($call->booking && ! in_array((string) $call->booking->booking_status, Booking::CLOSED_STATUSES_FOR_INBOUND_LEAD_MATCH, true)) {
             $openBooking = $call->booking;
-        } else {
+        } elseif (! $registeredProviderUnlinked) {
             $customerId = ! empty($callerCtx['customer_id']) ? (string) $callerCtx['customer_id'] : null;
             $providerId = ! empty($callerCtx['provider_id']) ? (string) $callerCtx['provider_id'] : null;
             if ($customerId || $providerId) {
@@ -1685,6 +2087,8 @@ class CallWrapupService
         $completed = DB::transaction(function () use ($call, $user, $input, $whatsapp, &$whatsappPlan, &$editingWrapup) {
             $call = SuperfoneCall::query()->lockForUpdate()->findOrFail($call->id);
             $editingWrapup = $call->wrapup_completed_at !== null && blank($call->wrapup_skip_reason);
+            $previousLeadId = $call->lead_id ? (int) $call->lead_id : null;
+            $previousBookingId = $call->booking_id ? (string) $call->booking_id : null;
 
             if (! empty($input['not_relevant'])) {
                 $guard = $this->evaluateNotRelevant($call, $user);
@@ -1757,6 +2161,11 @@ class CallWrapupService
             }
 
             $call->load(['lead', 'booking', 'followup']);
+            $linkChanged = ($previousLeadId !== ($call->lead_id ? (int) $call->lead_id : null))
+                || ($previousBookingId !== ($call->booking_id ? (string) $call->booking_id : null));
+            if ($linkChanged) {
+                $editingWrapup = $call->wrapup_completed_at !== null && blank($call->wrapup_skip_reason);
+            }
             if (! $this->isLinked($call)) {
                 throw new \InvalidArgumentException(translate('Link_this_call_before_finishing'));
             }
@@ -1789,26 +2198,22 @@ class CallWrapupService
                 $call->refresh()->load(['lead', 'booking', 'followup']);
             }
 
+            $call->refresh()->load(['lead', 'booking', 'followup']);
             $noNewFollowup = ! empty($input['no_new_followup']);
-            if ($call->lead && $this->openLeads->isLeadOpen($call->lead) && ! $noNewFollowup) {
-                $submittedFollowupAt = trim((string) ($input['next_followup_at'] ?? ''));
-                $followupReason = trim((string) ($input['next_followup_reason'] ?? ''));
-                $formSentFollowupFields = array_key_exists('next_followup_at', $input) || array_key_exists('next_followup_reason', $input);
-                $leadHasValidFollowup = $this->leadHasValidFutureFollowup($call->lead);
-
-                if ($formSentFollowupFields || ! $leadHasValidFollowup) {
-                    if ($submittedFollowupAt === '') {
-                        throw new \InvalidArgumentException(translate('Set_the_next_follow_up'));
-                    }
-                    $this->saveNextFollowup($call->lead, $submittedFollowupAt, $followupReason);
-                    $call->refresh()->load(['lead', 'booking', 'followup']);
-                }
+            $bookingNoNewFollowup = ! empty($input['booking_no_new_followup']) || ($noNewFollowup && ! $call->lead);
+            if (! $editingWrapup) {
+                app(WrapupFollowupCloseService::class)->applyOnWrapup(
+                    $call,
+                    $input,
+                    $noNewFollowup,
+                    $bookingNoNewFollowup,
+                    $callStatus
+                );
+                $call->refresh()->load(['lead', 'booking', 'followup']);
             }
 
             $requirements = $this->requirements($call);
-            $blockingMissing = $noNewFollowup
-                ? array_values(array_diff($requirements['missing'], ['followup']))
-                : $requirements['missing'];
+            $blockingMissing = $requirements['missing'];
             if ($blockingMissing !== []) {
                 throw new \InvalidArgumentException($this->missingMessage($blockingMissing));
             }
@@ -1847,12 +2252,20 @@ class CallWrapupService
         });
 
         $this->clearLockSnoozeFor($user, (int) $completed->id);
+        $this->clearTriedWrapupOwners((int) $completed->id);
 
         if (is_array($whatsappPlan)) {
             $result = $whatsapp->executePlan($completed, $user, $whatsappPlan);
             $this->lastWhatsAppStatus = $result['status'];
             $this->lastWhatsAppWarning = $result['warning'];
             $completed = $completed->fresh() ?? $completed;
+        }
+
+        if (! $completed->employee_user_id) {
+            $this->assignFallbackOwner($completed);
+            if ($completed->isDirty('employee_user_id')) {
+                $completed->save();
+            }
         }
 
         if (empty($input['not_relevant'])) {
@@ -2120,6 +2533,7 @@ class CallWrapupService
             'admin.calls.wrap-up.store',
             'admin.calls.wrap-up.pending',
             'admin.calls.wrap-up.modal',
+            'admin.calls.wrap-up.followup-state',
             'admin.calls.wrap-up.pick',
             'admin.calls.wrap-up.dismiss',
             'admin.calls.wrap-up.dismiss-all',
@@ -2154,26 +2568,85 @@ class CallWrapupService
         }
 
         $bookingId = (string) ($call->booking_id ?? '');
-        if ($bookingId !== '' && $request->routeIs('admin.booking.details')) {
-            $routeBooking = $request->route('id') ?? $request->route('booking');
-            $routeBookingId = is_object($routeBooking) ? (string) ($routeBooking->id ?? '') : (string) $routeBooking;
-
-            return $routeBookingId === $bookingId;
+        if ($bookingId !== '' && $this->bookingCloseRequestMatches($request, $bookingId)) {
+            return true;
         }
 
         return false;
     }
 
-    public function remapUnmappedEmployeesCached(int $limit = 150): int
+    public function bookingCloseAllowed(Request $request, string $bookingId): bool
     {
-        $key = 'superfone.wrapup.remap';
-        if (\Illuminate\Support\Facades\Cache::get($key)) {
-            return 0;
+        return $this->bookingCloseRequestMatches($request, $bookingId);
+    }
+
+    /**
+     * Booking close / status actions for the linked booking stay available while wrap-up is locked.
+     */
+    private function bookingCloseRequestMatches(Request $request, string $bookingId): bool
+    {
+        $closeRoutes = [
+            'admin.booking.details',
+            'admin.booking.status_update',
+            'admin.booking.customer_non_responsive.mark',
+            'admin.booking.customer_non_responsive.reopen',
+            'admin.booking.complete_await_payment',
+            'admin.booking.resume_from_await_payment',
+            'admin.booking.financial_settlement.preview',
+            'admin.booking.financial_settlement.save',
+            'admin.booking.financial_settlement.save_and_cancel',
+            'admin.booking.financial_settlement.save_and_complete',
+            'admin.booking.financial_settlement.revert_modal_partials',
+            'admin.booking.up_coming_booking_cancel',
+            'admin.booking.comments.store',
+        ];
+
+        if (! $request->routeIs($closeRoutes)) {
+            return false;
         }
 
-        \Illuminate\Support\Facades\Cache::put($key, 1, 60);
+        $routeBooking = $request->route('id') ?? $request->route('booking');
+        $routeBookingId = is_object($routeBooking) ? (string) ($routeBooking->id ?? '') : (string) $routeBooking;
 
-        return $this->remapUnmappedEmployees($limit);
+        return $routeBookingId === $bookingId;
+    }
+
+    /**
+     * @return array{
+     *     lead_open: bool,
+     *     booking_open: bool,
+     *     lead_has_future_followup: bool,
+     *     booking_has_future_followup: bool,
+     *     needs_followup: bool,
+     *     close_required: bool
+     * }
+     */
+    public function followupState(SuperfoneCall $call): array
+    {
+        $call->loadMissing(['lead', 'booking']);
+        $lead = $call->lead;
+        $booking = $call->booking;
+        $leadOpen = $lead ? $this->openLeads->isLeadOpen($lead) : false;
+        $bookingOpen = $booking ? $booking->requiresMandatoryNextFollowup() : false;
+        $leadHasFuture = $lead ? $this->leadHasValidFutureFollowup($lead) : false;
+        $party = $this->bookingFollowupParty($call);
+        $bookingHasFuture = $booking ? $this->bookingHasValidFutureFollowup($booking, $party) : false;
+        $close = app(WrapupFollowupCloseService::class);
+        $needsFollowup = $close->leadWrapupNeedsNextFollowup($call) || $close->bookingWrapupNeedsNextFollowup($call);
+
+        return [
+            'lead_open' => $leadOpen,
+            'booking_open' => $bookingOpen,
+            'lead_has_future_followup' => $leadHasFuture,
+            'booking_has_future_followup' => $bookingHasFuture,
+            'needs_followup' => $needsFollowup,
+            'close_required' => $needsFollowup,
+        ];
+    }
+
+    public function remapUnmappedEmployeesCached(int $limit = 150): int
+    {
+        return $this->ensurePendingCallOwnersCached($limit);
     }
 
     public function remapUnmappedEmployees(int $limit = 200): int
@@ -2185,9 +2658,6 @@ class CallWrapupService
         $mapped = 0;
         $calls = SuperfoneCall::query()
             ->whereNull('employee_user_id')
-            ->where(function (Builder $q) {
-                $q->whereNotNull('staff_phone')->orWhereNotNull('staff_name');
-            })
             ->orderByDesc('id')
             ->limit($limit)
             ->get();
@@ -2372,7 +2842,7 @@ class CallWrapupService
         return $existing."\n\n".$human;
     }
 
-    private function leadHasValidFutureFollowup(Lead $lead): bool
+    public function leadHasValidFutureFollowup(Lead $lead): bool
     {
         if ($lead->next_followup_at === null || trim((string) $lead->next_followup_reason) === '') {
             return false;
@@ -2383,6 +2853,157 @@ class CallWrapupService
 
         return ($asIst !== false && $asIst->gt(now('Asia/Kolkata')))
             || $lead->next_followup_at->gt(now());
+    }
+
+    public function bookingFollowupParty(SuperfoneCall $call): string
+    {
+        if ($call->provider_id || $call->called_party_type === BookingFollowup::CALLED_PARTY_PROVIDER) {
+            return 'provider';
+        }
+
+        return 'customer';
+    }
+
+    public function bookingHasValidFutureFollowup(Booking $booking, string $party): bool
+    {
+        if (! $booking->requiresMandatoryNextFollowup()) {
+            return true;
+        }
+
+        return BookingFollowup::query()
+            ->where('booking_id', $booking->id)
+            ->where('for', $party)
+            ->where('status', 'scheduled')
+            ->where('date', '>', now())
+            ->exists();
+    }
+
+    private function bookingNeedsWrapupFollowup(SuperfoneCall $call): bool
+    {
+        $booking = $call->booking;
+        if (! $booking || ! $booking->requiresMandatoryNextFollowup()) {
+            return false;
+        }
+
+        return ! $this->bookingHasValidFutureFollowup($booking, $this->bookingFollowupParty($call));
+    }
+
+    /**
+     * @param  array<string, mixed>  $input
+     */
+    private function applyLeadFollowupOnWrapup(SuperfoneCall $call, array $input, bool $noNewFollowup): void
+    {
+        $lead = $call->lead;
+        if (! $lead || ! $this->openLeads->isLeadOpen($lead)) {
+            return;
+        }
+
+        $leadHasValidFollowup = $this->leadHasValidFutureFollowup($lead);
+        if ($noNewFollowup) {
+            if (! $leadHasValidFollowup) {
+                throw new \InvalidArgumentException(translate('Open_lead_close_before_skipping_followup'));
+            }
+
+            return;
+        }
+
+        $submittedFollowupAt = trim((string) ($input['next_followup_at'] ?? ''));
+        $followupReason = trim((string) ($input['next_followup_reason'] ?? ''));
+        $formSentFollowupFields = array_key_exists('next_followup_at', $input) || array_key_exists('next_followup_reason', $input);
+
+        if ($formSentFollowupFields || ! $leadHasValidFollowup) {
+            if ($submittedFollowupAt === '') {
+                throw new \InvalidArgumentException(translate('Set_the_next_follow_up'));
+            }
+            $this->saveNextFollowup($lead, $submittedFollowupAt, $followupReason);
+        }
+    }
+
+    /**
+     * @param  array<string, mixed>  $input
+     */
+    private function applyBookingFollowupOnWrapup(SuperfoneCall $call, array $input, bool $noNewFollowup): void
+    {
+        $booking = $call->booking;
+        if (! $booking) {
+            return;
+        }
+
+        $party = $this->bookingFollowupParty($call);
+        $this->completeOverdueBookingFollowup($booking, $party, $call);
+
+        $booking->refresh();
+        if (! $booking->requiresMandatoryNextFollowup()) {
+            return;
+        }
+
+        $hasFuture = $this->bookingHasValidFutureFollowup($booking, $party);
+        if ($noNewFollowup) {
+            if (! $hasFuture) {
+                throw new \InvalidArgumentException(translate('Open_booking_close_before_skipping_followup'));
+            }
+
+            return;
+        }
+
+        $submittedFollowupAt = trim((string) ($input['booking_next_followup_at'] ?? $input['next_followup_at'] ?? ''));
+        $followupReason = trim((string) ($input['booking_next_followup_reason'] ?? $input['next_followup_reason'] ?? ''));
+        if ($call->lead && $this->openLeads->isLeadOpen($call->lead)) {
+            $submittedFollowupAt = trim((string) ($input['booking_next_followup_at'] ?? ''));
+            $followupReason = trim((string) ($input['booking_next_followup_reason'] ?? ''));
+        }
+
+        if ($submittedFollowupAt === '' && $hasFuture) {
+            return;
+        }
+
+        if ($submittedFollowupAt === '') {
+            throw new \InvalidArgumentException(translate('Set_the_next_follow_up'));
+        }
+        if ($followupReason === '') {
+            throw new \InvalidArgumentException(translate('Next_follow_up_reason_is_required'));
+        }
+
+        $at = Carbon::parse($submittedFollowupAt, 'Asia/Kolkata');
+        if ($at->lte(now('Asia/Kolkata'))) {
+            throw new \InvalidArgumentException(translate('Reschedule_date_must_be_in_the_future'));
+        }
+
+        app(\Modules\BookingModule\Services\BookingFollowupService::class)->schedule(
+            $booking,
+            $at,
+            $party,
+            $followupReason,
+            auth()->id() ? (string) auth()->id() : null,
+            BookingFollowup::URGENCY_MEDIUM
+        );
+    }
+
+    private function completeOverdueBookingFollowup(Booking $booking, string $party, SuperfoneCall $call): void
+    {
+        $pending = BookingFollowup::query()
+            ->where('booking_id', $booking->id)
+            ->where('for', $party)
+            ->where('status', 'scheduled')
+            ->orderBy('date')
+            ->first();
+
+        if (! $pending || ! $pending->date || $pending->date->gt(now())) {
+            return;
+        }
+
+        $pending->status = 'completed';
+        $pending->followup_at = now();
+        $pending->due_followup_at = $pending->date;
+        if (trim((string) $pending->remarks) === '' && filled($call->wrapup_remarks)) {
+            $pending->remarks = $call->wrapup_remarks;
+        }
+        $pending->save();
+    }
+
+    public function saveNextFollowupFromWrapup(Lead $lead, string $when, string $reason): void
+    {
+        $this->saveNextFollowup($lead, $when, $reason);
     }
 
     private function saveNextFollowup(Lead $lead, string $when, string $reason): void

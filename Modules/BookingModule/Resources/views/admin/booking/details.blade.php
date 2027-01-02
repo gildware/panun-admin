@@ -455,6 +455,38 @@
                             'aiReviewCardClass' => 'record-ai-review-card',
                         ])
                         @include('bookingmodule::admin.booking.partials._booking-detail-compact-topbar', ['booking' => $booking])
+                        @if(request()->boolean('in_modal') || request()->boolean('inModal'))
+                            @php
+                                $modalAssigneeName = $booking->assignee
+                                    ? (trim(($booking->assignee->first_name ?? '').' '.($booking->assignee->last_name ?? '')) ?: ($booking->assignee->email ?: translate('Unassigned')))
+                                    : translate('Unassigned');
+                                $modalCategory = trim((string) ($booking->category?->name ?? ''));
+                                $modalSubCategory = trim((string) ($booking->subCategory?->name ?? ''));
+                                $modalService = trim($modalCategory.($modalCategory !== '' && $modalSubCategory !== '' ? ' · ' : '').$modalSubCategory) ?: '—';
+                                $modalZone = trim((string) ($booking->zone?->name ?? ''));
+                                $modalArea = trim((string) ($booking->area?->name ?? ''));
+                                $modalLocation = trim($modalZone.($modalZone !== '' && $modalArea !== '' ? ' · ' : '').$modalArea);
+                                if ($modalLocation === '') {
+                                    $modalLocation = trim((string) ($booking->service_address?->address ?? '')) ?: '—';
+                                }
+                                $modalCustomer = trim((string) (($booking->customer->first_name ?? '').' '.($booking->customer->last_name ?? ''))) ?: '—';
+                                $modalProvider = trim((string) ($booking->provider?->company_name ?? '')) ?: '—';
+                            @endphp
+                            <div class="booking-modal-summary" id="booking-modal-summary">
+                                <dl class="booking-modal-summary__details">
+                                    <div><dt>{{ translate('Booking_Status') }}</dt><dd>{{ ucwords(str_replace('_', ' ', (string) ($booking->booking_status ?: '—'))) }}</dd></div>
+                                    <div><dt>{{ translate('Customer') }}</dt><dd>{{ $modalCustomer }}</dd></div>
+                                    <div><dt>{{ translate('Provider') }}</dt><dd>{{ $modalProvider }}</dd></div>
+                                    <div><dt>{{ translate('Service') }}</dt><dd>{{ $modalService }}</dd></div>
+                                    <div><dt>{{ translate('Location') }}</dt><dd>{{ $modalLocation }}</dd></div>
+                                    <div><dt>{{ translate('Schedule') }}</dt><dd>{{ $booking->service_schedule ? \Carbon\Carbon::parse($booking->service_schedule)->format('d M Y, h:i A') : '—' }}</dd></div>
+                                </dl>
+                                <div class="booking-modal-summary__assignee">
+                                    <span>{{ translate('Assigned_To') }}</span>
+                                    <strong>{{ $modalAssigneeName }}</strong>
+                                </div>
+                            </div>
+                        @endif
 
             @php
                 $__overviewMaxBa = (float) (business_config('max_booking_amount', 'booking_setup')->live_values ?? 0);

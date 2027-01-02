@@ -151,6 +151,21 @@ class CallLinkGuardServiceTest extends TestCase
 
         $this->assertSame(CallLinkGuardService::STATUS_BLOCKED, $otherProviderLead['status']);
 
+        $ownProviderLead = CallLinkGuardService::evaluateLeadDecision([
+            'caller_kind' => CallLinkGuardService::CALLER_PROVIDER,
+            'caller_label' => 'Kashmir Electricals',
+            'call_phone' => '+919777777777',
+            'lead_id' => 402,
+            'lead_type' => Lead::TYPE_PROVIDER,
+            'lead_phone' => '+919777777777',
+            'lead_trashed' => false,
+            'lead_is_open' => true,
+            'lead_is_non_responsive' => false,
+            'phone_matches' => true,
+        ]);
+
+        $this->assertSame(CallLinkGuardService::STATUS_BLOCKED, $ownProviderLead['status']);
+
         $closedBooking = CallLinkGuardService::evaluateBookingDecision([
             'caller_kind' => CallLinkGuardService::CALLER_PROVIDER,
             'caller_label' => 'Kashmir Electricals',

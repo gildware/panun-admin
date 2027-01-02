@@ -921,7 +921,9 @@
                                             </div>
 
                                             <div class="col-12">
-                                                @include('leadmanagement::admin.leads.partials._create-customer-details')
+                                                @include('leadmanagement::admin.leads.partials._create-customer-details', [
+                                                    'leadCreateDropdownParent' => '#leadCreateModal',
+                                                ])
                                             </div>
 
                                             <div class="col-12 lcc-stack">

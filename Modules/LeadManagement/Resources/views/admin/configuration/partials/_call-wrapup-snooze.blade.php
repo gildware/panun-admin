@@ -1,7 +1,7 @@
 <div class="card">
     <div class="card-body py-2 px-3">
         <h3 class="c1 mb-1">Call wrap-up snooze</h3>
-        <p class="text-muted small mb-2">These limits apply to assigned unfinished calls. Each call can still be snoozed twice.</p>
+        <p class="text-muted small mb-2">These limits apply to assigned unfinished calls. Each call can be snoozed once.</p>
         <form method="post" action="{{ route('admin.lead.configuration.call-wrapup-snooze') }}" class="row g-2 align-items-end">
             @csrf
             <input type="hidden" name="return_tab" value="general-tab-pane">

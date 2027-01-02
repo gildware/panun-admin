@@ -213,6 +213,7 @@ Route::group([
         Route::post('wrap-up/{call}/resume', [\Modules\LeadManagement\Http\Controllers\Web\Admin\CallWrapupController::class, 'resume'])->name('wrap-up.resume');
         Route::post('wrap-up/{call}/snooze', [\Modules\LeadManagement\Http\Controllers\Web\Admin\CallWrapupController::class, 'snooze'])->name('wrap-up.snooze');
         Route::get('wrap-up/{call}/modal', [\Modules\LeadManagement\Http\Controllers\Web\Admin\CallWrapupController::class, 'modal'])->name('wrap-up.modal');
+        Route::get('wrap-up/{call}/followup-state', [\Modules\LeadManagement\Http\Controllers\Web\Admin\CallWrapupController::class, 'followupState'])->name('wrap-up.followup-state');
         Route::post('wrap-up/{call}/whatsapp-draft', [\Modules\LeadManagement\Http\Controllers\Web\Admin\CallWrapupController::class, 'whatsappDraft'])->name('wrap-up.whatsapp-draft');
         Route::get('wrap-up/{call}/whatsapp-recipient', [\Modules\LeadManagement\Http\Controllers\Web\Admin\CallWrapupController::class, 'whatsappRecipient'])->name('wrap-up.whatsapp-recipient');
         Route::post('wrap-up/{call}/pick', [\Modules\LeadManagement\Http\Controllers\Web\Admin\CallWrapupController::class, 'pick'])->name('wrap-up.pick');

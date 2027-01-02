@@ -25,7 +25,15 @@
                         </div>
                     </div>
                     <div class="card-body voice-call-recording-box">
-                        @if($hasRecording)
+                        @if($hasRecording && $followup->hasWhatsappProof())
+                            @if(str_starts_with((string) $followup->recording_mime, 'image/'))
+                                <a href="{{ $followup->recording_url }}" target="_blank" rel="noopener noreferrer">
+                                    <img src="{{ $followup->recording_url }}" alt="{{ translate('WhatsApp_proof') }}" class="img-fluid rounded">
+                                </a>
+                            @else
+                                <a href="{{ $followup->recording_url }}" target="_blank" rel="noopener noreferrer">{{ translate('WhatsApp_proof') }}</a>
+                            @endif
+                        @elseif($hasRecording)
                             <audio controls preload="metadata" class="w-100 voice-call-audio-player" src="{{ $followup->recording_url }}">
                                 <source src="{{ $followup->recording_url }}" type="{{ $followup->recording_mime ?: 'audio/mpeg' }}">
                             </audio>

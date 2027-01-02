@@ -22,12 +22,15 @@ class Kernel extends ConsoleKernel
         $schedule->command('staff-presence:sweep')->everyMinute()->withoutOverlapping();
         $schedule->command('staff-shift:watchdog')->everyFiveMinutes()->withoutOverlapping();
         $schedule->command('staff-calls:audit-panel --hours=6')->everyFiveMinutes()->withoutOverlapping();
+        $schedule->command('work:assign-unowned')->everyFiveMinutes()->withoutOverlapping();
+        $schedule->command('superfone:reconcile-webhooks')->everyFiveMinutes()->withoutOverlapping();
         $schedule->command('ai-manager:audit --tier=fast')->everyFiveMinutes()->withoutOverlapping();
         $schedule->command('ai-manager:audit --tier=standard')->everyThirtyMinutes()->withoutOverlapping();
         $schedule->command('ai-manager:audit --tier=deep')->dailyAt('02:00')->timezone('Asia/Kolkata')->withoutOverlapping();
         $schedule->command('ai-manager:escalate')->everyFifteenMinutes()->withoutOverlapping();
         $schedule->command('ai-manager:digest --kind=employee')->dailyAt('09:30')->timezone('Asia/Kolkata')->withoutOverlapping();
         $schedule->command('ai-manager:digest --kind=leaders')->dailyAt('10:00')->timezone('Asia/Kolkata')->withoutOverlapping();
+        $schedule->command('ai-manager:daily-work-report')->dailyAt('22:30')->timezone('Asia/Kolkata')->withoutOverlapping();
         // Read-only check; logs a warning when provider phones drift (wrong format / duplicates).
         $schedule->command('providers:audit-phones')->weeklyOn(1, '09:00');
         $schedule->command('customers:audit-phones')->weeklyOn(1, '09:05');

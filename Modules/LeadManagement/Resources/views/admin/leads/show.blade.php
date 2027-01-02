@@ -956,7 +956,7 @@
                                                            id="followup-action-reschedule"
                                                            value="{{ \Modules\LeadManagement\Entities\LeadFollowup::STATUS_RESCHEDULE }}"
                                                            {{ old('followup_action') === \Modules\LeadManagement\Entities\LeadFollowup::STATUS_RESCHEDULE ? 'checked' : '' }}>
-                                                    <label class="form-check-label" for="followup-action-reschedule">{{ translate('Reschedule') }}</label>
+                                                    <label class="form-check-label" for="followup-action-reschedule">{{ translate('Cannot_take_now') }}</label>
                                                 </div>
                                             </div>
                                         </div>
@@ -970,8 +970,9 @@
                                                            name="followup_at"
                                                            id="followup-at-input"
                                                            class="form-control"
-                                                           value="{{ old('followup_at', now()->format('Y-m-d\TH:i')) }}"
-                                                           required>
+                                                           value="{{ now()->format('Y-m-d\TH:i') }}"
+                                                           readonly>
+                                                    <div class="form-text">{{ translate('Follow_up_taken_at_recorded_now') }}</div>
                                                 </div>
                                                 <div class="col-sm-6" id="followup-channel-group">
                                                     <label class="form-label">{{ translate('Follow_up_Taken_on') }}</label>
@@ -1002,8 +1003,21 @@
                                                 <div class="text-danger small mt-1">{{ $message }}</div>
                                                 @enderror
                                             </div>
+                                            <div class="mb-3 d-none" id="followup-proof-group">
+                                                <label class="form-label">{{ translate('WhatsApp_proof') }} <span class="text-danger">*</span></label>
+                                                <input type="file"
+                                                       name="proof"
+                                                       id="followup-proof-input"
+                                                       class="form-control"
+                                                       accept="image/*,.pdf">
+                                                <div class="form-text">{{ translate('Upload_whatsapp_screenshot_proof') }}</div>
+                                                @error('proof')
+                                                <div class="text-danger small mt-1">{{ $message }}</div>
+                                                @enderror
+                                            </div>
                                             <div class="mb-3" id="followup-remarks-group">
                                                 <label class="form-label" id="followup-remarks-label">{{ translate('Remarks') }}</label>
+                                                @include('adminmodule::admin.followup._cannot-take-now-reasons', ['target' => 'followup-remarks-input', 'dropdownParent' => '#addFollowupModal'])
                                                 <textarea name="remarks"
                                                           id="followup-remarks-input"
                                                           class="form-control"
@@ -1776,6 +1790,42 @@
                     if ($(this).data('select2')) $(this).select2('destroy');
                     $(this).select2({ width: '100%' });
                 });
+                evaluateLateFollowupCard($card.find('.lead-card-form'));
+            });
+
+            function evaluateLateFollowupCard($form) {
+                if (!$form || !$form.length) {
+                    return true;
+                }
+                var $reason = $form.find('[name="late_followup_reason"]');
+                var $btn = $form.find('button[type="submit"]');
+                if (!$reason.length || !$btn.length) {
+                    $btn.prop('disabled', false);
+                    return true;
+                }
+                var $at = $form.find('[name="next_followup_at"]');
+                var min = $at.attr('min') || '';
+                var nextVal = ($at.val() || '').trim();
+                var reasonReady = window.CannotTakeNowReasons
+                    ? window.CannotTakeNowReasons.isReady('late-followup-reason')
+                    : (($reason.val() || '').trim().length >= 12);
+                var ready = reasonReady
+                    && (!$at.length || !$at.prop('required') || (nextVal !== '' && (!min || nextVal >= min)));
+                $btn.prop('disabled', !ready);
+                return ready;
+            }
+
+            $(document).on('input change', '.lead-card-form [name="late_followup_reason"], .lead-card-form [name="next_followup_at"], .lead-card-form [data-cannot-take-select]', function () {
+                evaluateLateFollowupCard($(this).closest('.lead-card-form'));
+            });
+            $(document).on('submit', '.lead-card-form', function (event) {
+                if (window.CannotTakeNowReasons && $(this).find('#late-followup-reason').length) {
+                    window.CannotTakeNowReasons.applyToField('late-followup-reason');
+                }
+                if (!evaluateLateFollowupCard($(this))) {
+                    event.preventDefault();
+                    return false;
+                }
             });
             $(document).on('click', '.lead-card-cancel', function () {
                 var $card = $(this).closest('.panel, .card, .action-card');
@@ -1930,12 +1980,18 @@
                 take: @json(translate('Take_Follow_up')),
                 add: @json(translate('Add_Follow_up')),
                 nextFollowup: @json(translate('Next_Follow_up_Date')),
-                rescheduleTo: @json(translate('Reschedule_to')),
+                rescheduleTo: @json(translate('New_follow_up_time')),
                 saveChanges: @json(translate('Save_changes')),
-                reschedule: @json(translate('Reschedule')),
+                reschedule: @json(translate('Cannot_take_now')),
                 callChannel: @json(\Modules\LeadManagement\Entities\LeadFollowup::CHANNEL_CALL),
+                whatsappChannel: @json(\Modules\LeadManagement\Entities\LeadFollowup::CHANNEL_WHATSAPP),
                 thisFollowup: @json(translate('This_Follow_up')),
-                rescheduleDetails: @json(translate('Reschedule_Details'))
+                rescheduleDetails: @json(translate('Cannot_take_now_details')),
+                remarks: @json(translate('Remarks')),
+                reasonForReschedule: @json(translate('Why_I_cannot_take_this_now')),
+                remarksPlaceholder: @json(translate('Add_remarks_from_follow_up')),
+                reschedulePlaceholder: @json(translate('Add_a_note_about_why_you_cannot_take_this_follow_up_now')),
+                whatNeedsToBeDone: @json(translate('What_needs_to_be_done'))
             };
 
             function toggleFollowupRecordingField() {
@@ -1950,6 +2006,18 @@
                 } else {
                     $group.addClass('d-none');
                     $input.val('');
+                }
+
+                var $proofGroup = $('#followup-proof-group');
+                var $proofInput = $('#followup-proof-input');
+                var showProof = channel === followupModalLabels.whatsappChannel
+                    && !$('#followup-datetime-group').hasClass('d-none');
+                if (showProof) {
+                    $proofGroup.removeClass('d-none');
+                    $proofInput.prop('required', true);
+                } else {
+                    $proofGroup.addClass('d-none');
+                    $proofInput.val('').prop('required', false);
                 }
             }
 
@@ -1982,19 +2050,23 @@
             function toggleFollowupRemarksRequired() {
                 var mode = $('#followup-mode-input').val() || 'add';
                 var action = $('input[name="followup_action"]:checked').val() || '{{ \Modules\LeadManagement\Entities\LeadFollowup::STATUS_TAKEN }}';
-                var isTakeTaken = mode === 'take'
-                    && action !== '{{ \Modules\LeadManagement\Entities\LeadFollowup::STATUS_RESCHEDULE }}';
+                var isTake = mode === 'take';
+                var isReschedule = isTake && action === '{{ \Modules\LeadManagement\Entities\LeadFollowup::STATUS_RESCHEDULE }}';
+                var isTakeTaken = isTake && !isReschedule;
                 var $label = $('#followup-remarks-label');
                 var $input = $('#followup-remarks-input');
+                var required = isTakeTaken;
 
-                $input.prop('required', isTakeTaken);
-                if (isTakeTaken) {
-                    if (!$label.find('.text-danger').length) {
-                        $label.append(' <span class="text-danger">*</span>');
-                    }
-                } else {
-                    $label.find('.text-danger').remove();
+                $input.prop('required', required);
+                $label.contents().filter(function () {
+                    return this.nodeType === 3;
+                }).remove();
+                $label.find('.text-danger').remove();
+                $label.prepend(document.createTextNode((isReschedule ? followupModalLabels.reasonForReschedule : followupModalLabels.remarks) + ' '));
+                if (required) {
+                    $label.append('<span class="text-danger">*</span>');
                 }
+                $input.attr('placeholder', isReschedule ? followupModalLabels.reschedulePlaceholder : followupModalLabels.remarksPlaceholder);
             }
 
             function toggleFollowupActionFields() {
@@ -2004,10 +2076,14 @@
 
                 $('#followup-datetime-group, #followup-channel-group').toggleClass('d-none', isReschedule);
                 $('#followup-at-input').prop('required', !isReschedule);
+                $('#next-followup-reason-group').toggleClass('d-none', isReschedule);
+                $('#next-followup-reason-input').prop('required', !isReschedule);
 
                 if (isReschedule) {
                     $('#followup-recording-input').val('');
                     $('#followup-recording-group').addClass('d-none');
+                    $('#followup-proof-input').val('').prop('required', false);
+                    $('#followup-proof-group').addClass('d-none');
                     $('#followup-current-section-title').text(followupModalLabels.rescheduleDetails);
                     $('#next-followup-label').html(followupModalLabels.rescheduleTo + ' <span class="text-danger">*</span>');
                     $('#followup-submit-btn').text(followupModalLabels.reschedule);
@@ -2019,7 +2095,38 @@
                 }
 
                 toggleFollowupRemarksRequired();
+                if (window.CannotTakeNowReasons) {
+                    if (isReschedule) {
+                        window.CannotTakeNowReasons.setVisible('followup-remarks-input', true);
+                    } else {
+                        window.CannotTakeNowReasons.clearIfPreset('followup-remarks-input');
+                    }
+                }
                 applyFollowupFutureMin($('#addFollowupModal'));
+                evaluateLeadFollowupSubmit();
+            }
+
+            function evaluateLeadFollowupSubmit() {
+                var mode = $('#followup-mode-input').val() || 'add';
+                var action = $('input[name="followup_action"]:checked').val() || '';
+                var $btn = $('#followup-submit-btn');
+                if (!$btn.length) {
+                    return true;
+                }
+                if (mode !== 'take' || action !== '{{ \Modules\LeadManagement\Entities\LeadFollowup::STATUS_RESCHEDULE }}') {
+                    $btn.prop('disabled', false);
+                    return true;
+                }
+                var reasonReady = window.CannotTakeNowReasons
+                    ? window.CannotTakeNowReasons.isReady('followup-remarks-input')
+                    : (($('#followup-remarks-input').val() || '').trim().length >= 12);
+                var $next = $('#next-followup-input');
+                var nextVal = ($next.val() || '').trim();
+                var min = $next.attr('min') || '';
+                var nextReady = !$next.length || (nextVal !== '' && (!min || nextVal >= min));
+                var ready = reasonReady && nextReady;
+                $btn.prop('disabled', !ready);
+                return ready;
             }
 
             function localFollowupScheduleMin() {
@@ -2052,10 +2159,29 @@
                     var mode = $trigger.data('followup-mode') || 'add';
                     configureFollowupModal(mode);
                     applyFollowupFutureMin($modal);
+                    evaluateLeadFollowupSubmit();
                 });
 
                 $(document).on('change', '#followup-contact-channel', toggleFollowupRecordingField);
                 $(document).on('change', 'input[name="followup_action"]', toggleFollowupActionFields);
+                $('#add-followup-form').on('input change', '#followup-remarks-input, #next-followup-input, [data-cannot-take-select]', evaluateLeadFollowupSubmit);
+                $('#add-followup-form').on('submit', function (event) {
+                    var mode = $('#followup-mode-input').val() || 'add';
+                    var action = $('input[name="followup_action"]:checked').val() || '';
+                    if (mode === 'take' && action === '{{ \Modules\LeadManagement\Entities\LeadFollowup::STATUS_RESCHEDULE }}') {
+                        var $nextReason = $('#next-followup-reason-input');
+                        if (!($nextReason.val() || '').trim()) {
+                            $nextReason.val(@json($lead->next_followup_reason ?: 'Continue this follow-up'));
+                        }
+                        if (window.CannotTakeNowReasons) {
+                            window.CannotTakeNowReasons.applyToField('followup-remarks-input');
+                        }
+                        if (!evaluateLeadFollowupSubmit()) {
+                            event.preventDefault();
+                            return false;
+                        }
+                    }
+                });
 
                 @if($errors->any() && !old('call_log_form') && (old('followup_mode') || $errors->has('contact_channel') || $errors->has('recording') || $errors->has('next_followup_at')))
                 configureFollowupModal(@json(old('followup_mode', 'add')));

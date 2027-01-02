@@ -120,7 +120,75 @@
                 </span>
             @endif
         </div>
+        @if(!empty($inModal))
+            <div class="lead-hero__assignee" id="lead-hero-assignee">
+                <span class="lead-hero__assignee-kicker">{{ translate('Assigned_To') }}</span>
+                <strong>{{ $handledByName ?: '—' }}</strong>
+            </div>
+        @endif
     </div>
+
+    @if(!empty($inModal))
+        @php
+            $modalDetailRows = [];
+            $historyValue = function (string $label) use ($typeHistoryDisplay): string {
+                $historyRows = array_merge(
+                    is_array($typeHistoryDisplay['rows'] ?? null) ? $typeHistoryDisplay['rows'] : [],
+                    is_array($typeHistoryDisplay['basic'] ?? null) ? $typeHistoryDisplay['basic'] : [],
+                    is_array($typeHistoryDisplay['service'] ?? null) ? $typeHistoryDisplay['service'] : []
+                );
+                foreach ($historyRows as $row) {
+                    if (!is_array($row) || ($row['label'] ?? '') !== $label) {
+                        continue;
+                    }
+                    $value = $row['value'] ?? '';
+                    if (!empty($row['raw'])) {
+                        $value = html_entity_decode(strip_tags((string) $value));
+                    }
+                    $value = trim((string) $value);
+                    return ($value !== '' && $value !== '—') ? $value : '';
+                }
+                return '';
+            };
+            $pushDetail = function (string $label, string $value) use (&$modalDetailRows): void {
+                $value = trim($value);
+                if ($value === '' || $value === '—') {
+                    return;
+                }
+                $modalDetailRows[] = ['label' => $label, 'value' => $value];
+            };
+            $serviceParts = array_values(array_filter([
+                $historyValue(translate('Category')),
+                $historyValue(translate('Sub_Category')),
+                $historyValue(translate('Service')),
+                $historyValue(translate('Service_Category')),
+            ]));
+            $locationParts = array_values(array_filter([
+                $historyValue(translate('Zone')),
+                $historyValue(translate('Area')),
+                $historyValue(translate('District')),
+            ]));
+            $modalDetailRows[] = ['label' => translate('Source'), 'value' => trim((string) ($lead->source?->name ?? '')) ?: '—'];
+            $modalDetailRows[] = ['label' => translate('Service'), 'value' => $serviceParts !== [] ? implode(' · ', $serviceParts) : '—'];
+            $modalDetailRows[] = ['label' => translate('Location'), 'value' => $locationParts !== [] ? implode(' · ', $locationParts) : '—'];
+            $createdByDetail = trim((string) ($createdByName ?? '')) ?: '—';
+            if (!empty($createdByOriginLabel)) {
+                $createdByDetail .= ' · '.$createdByOriginLabel;
+            }
+            $modalDetailRows[] = ['label' => translate('Created_By'), 'value' => $createdByDetail];
+            $modalDetailRows[] = ['label' => translate('Recieved_On'), 'value' => $lead->date_time_of_lead_received?->format('d M Y, h:i A') ?? '—'];
+            $pushDetail(translate('Details'), $historyValue(translate('Service_Additional_Details_(Optional)')) ?: $historyValue(translate('Service_Details')) ?: $historyValue(translate('Remarks')));
+            $pushDetail(translate('Estimated_Date_Time_of_Service'), $historyValue(translate('Estimated_Date_Time_of_Service')));
+        @endphp
+        <dl class="lead-hero__details" id="lead-hero-details">
+            @foreach($modalDetailRows as $row)
+                <div>
+                    <dt>{{ $row['label'] }}</dt>
+                    <dd>{{ $row['value'] }}</dd>
+                </div>
+            @endforeach
+        </dl>
+    @endif
 
     @if($lead->lead_type === \Modules\LeadManagement\Entities\Lead::TYPE_UNKNOWN && $lead->isNonResponsive())
         <div class="alert alert-secondary py-2 px-3 mt-2 mb-0">

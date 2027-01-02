@@ -37,7 +37,7 @@ class CallWrapupController extends Controller
     public function pending(): JsonResponse
     {
         $user = Auth::user();
-        $this->wrapup->remapUnmappedEmployeesCached();
+        $this->wrapup->ensurePendingCallOwnersCached();
         $snoozes = $user instanceof User ? $this->wrapup->lockSnoozeStatesFor($user) : [];
         $call = $user instanceof User ? $this->wrapup->pendingLockFor($user) : null;
         $alert = ($user instanceof User && $call === null)
@@ -136,7 +136,7 @@ class CallWrapupController extends Controller
             abort(403);
         }
 
-        $this->wrapup->snoozeFor($user, $call, CallWrapupService::SNOOZE_MINUTES);
+        $this->wrapup->passDismissedWrapupCall($call, $user);
 
         return response()->json([
             'ok' => true,
@@ -156,7 +156,18 @@ class CallWrapupController extends Controller
             $callIds = [];
         }
 
-        $count = $this->wrapup->snoozeManyFor($user, $callIds, CallWrapupService::SNOOZE_MINUTES);
+        $count = 0;
+        foreach (array_unique(array_map('intval', $callIds)) as $callId) {
+            if ($callId <= 0) {
+                continue;
+            }
+            $call = SuperfoneCall::query()->find($callId);
+            if (! $call) {
+                continue;
+            }
+            $this->wrapup->passDismissedWrapupCall($call, $user);
+            $count++;
+        }
 
         return response()->json([
             'ok' => true,
@@ -173,6 +184,18 @@ class CallWrapupController extends Controller
     public function show(SuperfoneCall $call): RedirectResponse
     {
         return redirect()->back(302, [], route('admin.dashboard'));
+    }
+
+    public function followupState(SuperfoneCall $call): JsonResponse
+    {
+        $user = Auth::user();
+        if (! $user instanceof User) {
+            abort(403);
+        }
+
+        $call->loadMissing(['lead', 'booking']);
+
+        return response()->json($this->wrapup->followupState($call));
     }
 
     public function modal(SuperfoneCall $call): View
@@ -226,9 +249,13 @@ class CallWrapupController extends Controller
         $digits = (string) ($call->customer_phone_digits ?: '');
         $openStatus = app(LeadOpenStatusService::class);
         if (strlen($digits) >= 8) {
-            $reopenLead = $openStatus->firstReopenableNonResponsiveLead(
-                $openStatus->leadsForPhoneDigits($digits)
-            );
+            $reopenCandidates = $openStatus->leadsForPhoneDigits($digits);
+            if (filled($call->provider_id)) {
+                $reopenCandidates = $reopenCandidates
+                    ->reject(fn (Lead $lead) => in_array($lead->lead_type, [Lead::TYPE_PROVIDER, Lead::TYPE_FUTURE_PROVIDER], true))
+                    ->values();
+            }
+            $reopenLead = $openStatus->firstReopenableNonResponsiveLead($reopenCandidates);
         }
 
         $existing = (! $call->lead_id && ! $call->booking_id)
@@ -236,9 +263,11 @@ class CallWrapupController extends Controller
             : ['leads' => collect(), 'bookings' => collect()];
 
         $linkGuard = app(CallLinkGuardService::class);
-        $callerCtx = ($existing['leads']->isNotEmpty() || $existing['bookings']->isNotEmpty())
+        $callerCtx = (! $call->lead_id && ! $call->booking_id)
             ? $linkGuard->resolveCallerContext($call)
             : null;
+        $isRegisteredProviderCall = ($callerCtx['caller_kind'] ?? '') === CallLinkGuardService::CALLER_PROVIDER
+            || filled($call->provider_id);
         $directLeads = $callerCtx
             ? $existing['leads']->filter(
                 fn (Lead $l) => ($linkGuard->evaluateLead($call, $l, $callerCtx)['status'] ?? '') === CallLinkGuardService::STATUS_DIRECT
@@ -265,8 +294,29 @@ class CallWrapupController extends Controller
                     && ($guard['default_reason'] ?? '') === CallLinkGuardService::REASON_CLOSED_RECORD;
             })->values()
             : collect();
-        $suggestedLeads = $directLeads->isNotEmpty() ? $directLeads : $closedLeads;
-        $suggestedBookings = $directBookings->isNotEmpty() ? $directBookings : $closedBookings;
+        $providerCustomerLeads = ($callerCtx && $isRegisteredProviderCall)
+            ? $existing['leads']->filter(function (Lead $lead) use ($linkGuard, $call, $callerCtx) {
+                if (in_array($lead->lead_type, [Lead::TYPE_PROVIDER, Lead::TYPE_FUTURE_PROVIDER], true)) {
+                    return false;
+                }
+                $status = $linkGuard->evaluateLead($call, $lead, $callerCtx)['status'] ?? '';
+
+                return in_array($status, [CallLinkGuardService::STATUS_DIRECT, CallLinkGuardService::STATUS_CONFIRM], true);
+            })->values()
+            : collect();
+        $providerBookings = ($callerCtx && $isRegisteredProviderCall)
+            ? $existing['bookings']->filter(function (Booking $booking) use ($linkGuard, $call, $callerCtx) {
+                $status = $linkGuard->evaluateBooking($call, $booking, $callerCtx)['status'] ?? '';
+
+                return in_array($status, [CallLinkGuardService::STATUS_DIRECT, CallLinkGuardService::STATUS_CONFIRM], true);
+            })->values()
+            : collect();
+        $suggestedLeads = $isRegisteredProviderCall
+            ? $providerCustomerLeads
+            : ($directLeads->isNotEmpty() ? $directLeads : $closedLeads);
+        $suggestedBookings = $isRegisteredProviderCall
+            ? $providerBookings
+            : ($directBookings->isNotEmpty() ? $directBookings : $closedBookings);
 
         $callHistory = $this->buildPreviousCalls($call);
 
@@ -277,10 +327,12 @@ class CallWrapupController extends Controller
             'notRelevantReasons' => CallWrapupService::NOT_RELEVANT_REASONS,
             'notRelevantGuard' => $this->wrapup->evaluateNotRelevant($call, $user),
             'whatsappContext' => $this->whatsapp->contextFor($call),
-            'whatsappSkipReasons' => CallWrapupWhatsAppService::SKIP_REASONS,
+            'whatsappSkipReasons' => CallWrapupWhatsAppService::skipReasonsForContext($this->whatsapp->contextFor($call)),
             'whatsappTemplatesUrl' => route('admin.calls.wrap-up.whatsapp-templates'),
             'whatsappDraftUrl' => route('admin.calls.wrap-up.whatsapp-draft', $call),
             'leadIsOpen' => $call->lead ? $openStatus->isLeadOpen($call->lead) : false,
+            'bookingIsOpen' => $call->booking ? $call->booking->requiresMandatoryNextFollowup() : false,
+            'wrapupFollowupState' => $this->wrapup->followupState($call),
             'linkedLeadDetails' => $call->lead ? $this->buildLeadDetails($call->lead) : null,
             'linkedBookingDetails' => $call->booking ? $this->buildBookingDetails($call->booking) : null,
             'previousCalls' => $callHistory['items'],

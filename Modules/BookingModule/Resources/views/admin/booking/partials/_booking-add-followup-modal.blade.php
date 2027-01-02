@@ -45,7 +45,7 @@
                                        name="followup_action"
                                        id="booking-add-followup-action-reschedule"
                                        value="{{ \Modules\BookingModule\Entities\BookingFollowup::ACTION_RESCHEDULE }}">
-                                <label class="form-check-label" for="booking-add-followup-action-reschedule">{{ translate('Reschedule') }}</label>
+                                <label class="form-check-label" for="booking-add-followup-action-reschedule">{{ translate('Cannot_take_now') }}</label>
                             </div>
                         </div>
                     </div>
@@ -86,8 +86,9 @@
                             <div class="form-text">{{ translate('Upload_call_recording_optional_max_10MB') }}</div>
                         </div>
                         <div class="mb-0" id="booking-add-followup-remarks-group">
-                            <label class="form-label">{{ translate('Remarks') }}</label>
-                            <textarea name="remarks" class="form-control" rows="3" placeholder="{{ translate('Add_remarks_from_follow_up') }}"></textarea>
+                            <label class="form-label" id="booking-add-followup-remarks-label">{{ translate('Remarks') }}</label>
+                            @include('adminmodule::admin.followup._cannot-take-now-reasons', ['target' => 'booking-add-followup-remarks-input', 'dropdownParent' => '#addFollowupModal'])
+                            <textarea name="remarks" id="booking-add-followup-remarks-input" class="form-control" rows="3" placeholder="{{ translate('Add_remarks_from_follow_up') }}"></textarea>
                         </div>
                     </div>
 

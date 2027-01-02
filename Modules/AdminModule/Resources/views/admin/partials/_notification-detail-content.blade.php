@@ -22,10 +22,12 @@
 @if(!empty($digest))
     <div class="mb-4">
         <h5 class="mb-2">{{ translate('Description') }}</h5>
-        @include('adminmodule::admin.ai-manager._digest-points', [
+        @include('adminmodule::admin.ai-manager._digest-body', [
+            'digest' => $digest,
             'payload' => $digest->payload ?? [],
             'kind' => $digest->kind,
-            'compact' => false,
+            'summary' => $digest->summary,
+            'compact' => in_array($digest->kind ?? '', ['daily_work', 'eod_self'], true),
             'showFix' => false,
         ])
     </div>

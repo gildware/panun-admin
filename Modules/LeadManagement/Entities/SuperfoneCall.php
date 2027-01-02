@@ -51,6 +51,7 @@ class SuperfoneCall extends Model
         'wrapup_completed_by',
         'wrapup_remarks',
         'wrapup_call_status',
+        'wrapup_followup_snapshot',
         'wrapup_skip_reason',
         'wrapup_reverted_at',
         'wrapup_reverted_by',
@@ -94,6 +95,7 @@ class SuperfoneCall extends Model
         'wrapup_completed_at' => 'datetime',
         'wrapup_reverted_at' => 'datetime',
         'wrapup_whatsapp_sent_at' => 'datetime',
+        'wrapup_followup_snapshot' => 'array',
     ];
 
     public function lead(): BelongsTo
@@ -225,14 +227,14 @@ class SuperfoneCall extends Model
 
     /**
      * Inbound calls that still raise the Calls badge: misses, and calls Superfone
-     * never assigned to an agent. One later outbound call, one later answered call
-     * (e.g. the customer rang again and an agent picked up), or a manual
-     * "mark contacted", clears every earlier one from that number.
+     * never assigned to an agent. A later answered call, a wrap-up WhatsApp that
+     * was sent, or a picked-up / chat contact mark clears every earlier one from
+     * that number. An unanswered outbound attempt does not clear the queue.
      * The call rows keep their own result.
      */
     public function scopeAwaitingCallback($query)
     {
-        return $query->where(function ($candidate) {
+        $query->where(function ($candidate) {
             $candidate->where('outcome', 'missed')
                 ->orWhere(function ($unallocated) {
                     $unallocated->where('disposition', 'UNALLOCATED')
@@ -242,7 +244,16 @@ class SuperfoneCall extends Model
                 });
         })->where(function ($inbound) {
             $inbound->whereNull('direction')->orWhere('direction', '!=', 'OUTBOUND');
-        })->where(function ($open) {
+        });
+
+        if (\Illuminate\Support\Facades\Schema::hasColumn('superfone_calls', 'wrapup_whatsapp_status')) {
+            $query->where(function ($whatsapp) {
+                $whatsapp->whereNull('superfone_calls.wrapup_whatsapp_status')
+                    ->orWhereNotIn('superfone_calls.wrapup_whatsapp_status', ['sent', 'already_sent']);
+            });
+        }
+
+        return $query->where(function ($open) {
             $open->where(function ($withoutNumber) {
                 $withoutNumber->where(function ($blank) {
                     $blank->whereNull('superfone_calls.customer_phone_digits')
@@ -250,7 +261,8 @@ class SuperfoneCall extends Model
                 })->whereNotExists(function ($contact) {
                     $contact->selectRaw('1')
                         ->from('superfone_call_contacts')
-                        ->whereColumn('superfone_call_contacts.superfone_call_id', 'superfone_calls.id');
+                        ->whereColumn('superfone_call_contacts.superfone_call_id', 'superfone_calls.id')
+                        ->whereIn('superfone_call_contacts.channel', ['phone', 'chat']);
                 });
             })->orWhere(function ($withNumber) {
                 $withNumber->whereNotNull('superfone_calls.customer_phone_digits')
@@ -260,16 +272,31 @@ class SuperfoneCall extends Model
                             ->from('superfone_calls as callbacks')
                             ->whereColumn('callbacks.customer_phone_digits', 'superfone_calls.customer_phone_digits')
                             ->where('callbacks.customer_phone_digits', '!=', '')
-                            ->where(function ($reached) {
-                                $reached->where('callbacks.direction', 'OUTBOUND')
-                                    ->orWhere('callbacks.outcome', 'answered');
-                            })
-                            ->whereNull('callbacks.deleted_at')
+                            ->where('callbacks.outcome', 'answered')
+                            ->when(
+                                \Illuminate\Support\Facades\Schema::hasColumn('superfone_calls', 'deleted_at'),
+                                fn ($query) => $query->whereNull('callbacks.deleted_at')
+                            )
                             ->whereRaw('COALESCE(callbacks.started_at, callbacks.created_at) >= COALESCE(superfone_calls.started_at, superfone_calls.created_at)');
-                    })
-                    ->whereNotExists(function ($contact) {
+                    });
+                if (\Illuminate\Support\Facades\Schema::hasColumn('superfone_calls', 'wrapup_whatsapp_status')) {
+                    $withNumber->whereNotExists(function ($whatsapp) {
+                        $whatsapp->selectRaw('1')
+                            ->from('superfone_calls as wa_calls')
+                            ->whereColumn('wa_calls.customer_phone_digits', 'superfone_calls.customer_phone_digits')
+                            ->where('wa_calls.customer_phone_digits', '!=', '')
+                            ->whereIn('wa_calls.wrapup_whatsapp_status', ['sent', 'already_sent'])
+                            ->when(
+                                \Illuminate\Support\Facades\Schema::hasColumn('superfone_calls', 'deleted_at'),
+                                fn ($query) => $query->whereNull('wa_calls.deleted_at')
+                            )
+                            ->whereRaw('COALESCE(wa_calls.started_at, wa_calls.created_at) >= COALESCE(superfone_calls.started_at, superfone_calls.created_at)');
+                    });
+                }
+                $withNumber->whereNotExists(function ($contact) {
                         $contact->selectRaw('1')
                             ->from('superfone_call_contacts')
+                            ->whereIn('superfone_call_contacts.channel', ['phone', 'chat'])
                             ->where(function ($match) {
                                 $match->whereColumn('superfone_call_contacts.superfone_call_id', 'superfone_calls.id')
                                     ->orWhere(function ($later) {
@@ -292,12 +319,14 @@ class SuperfoneCall extends Model
             $marked->whereExists(function ($contact) {
                 $contact->selectRaw('1')
                     ->from('superfone_call_contacts')
-                    ->whereColumn('superfone_call_contacts.superfone_call_id', 'superfone_calls.id');
+                    ->whereColumn('superfone_call_contacts.superfone_call_id', 'superfone_calls.id')
+                    ->whereIn('superfone_call_contacts.channel', ['phone', 'chat']);
             })->orWhereExists(function ($contact) {
                 $contact->selectRaw('1')
                     ->from('superfone_call_contacts')
                     ->whereColumn('superfone_call_contacts.customer_phone_digits', 'superfone_calls.customer_phone_digits')
                     ->where('superfone_call_contacts.customer_phone_digits', '!=', '')
+                    ->whereIn('superfone_call_contacts.channel', ['phone', 'chat'])
                     ->whereRaw('superfone_call_contacts.contacted_at >= COALESCE(superfone_calls.started_at, superfone_calls.created_at)');
             });
         });

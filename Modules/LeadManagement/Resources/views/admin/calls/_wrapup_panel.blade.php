@@ -24,10 +24,17 @@
         default => 'is-other',
     };
     $leadTypes = \Modules\LeadManagement\Entities\Lead::leadTypes();
-    $canCreateLead = auth()->user()?->can('lead_add') && strlen((string) ($call->customer_phone_digits ?: '')) >= 8;
+    $canCreateLead = auth()->user()?->can('lead_add')
+        && strlen((string) ($call->customer_phone_digits ?: '')) >= 8
+        && ! $call->provider_id;
     $formMissing = array_values(array_diff($missing, ['link', 'classification']));
     $needsRemarks = !empty($requirements['needs_remarks']);
     $leadIsOpen = (bool) ($leadIsOpen ?? ($lead && $lead->lead_type !== 'invalid'));
+    $bookingIsOpen = (bool) ($bookingIsOpen ?? ($call->booking && $call->booking->requiresMandatoryNextFollowup()));
+    $wrapupFollowupState = is_array($wrapupFollowupState ?? null) ? $wrapupFollowupState : [];
+    $leadHasFutureFollowup = (bool) ($wrapupFollowupState['lead_has_future_followup'] ?? ($lead && $lead->next_followup_at && $lead->next_followup_at->isFuture()));
+    $bookingHasFutureFollowup = (bool) ($wrapupFollowupState['booking_has_future_followup'] ?? false);
+    $bookingFollowupParty = $call->booking ? app(\Modules\LeadManagement\Services\CallWrapupService::class)->bookingFollowupParty($call) : 'customer';
     $previousCalls = $previousCalls ?? [];
     $previousCallsTotal = (int) ($previousCallsTotal ?? count($previousCalls));
     $latestPrevCall = $previousCalls[0] ?? null;
@@ -245,7 +252,9 @@
             @if(!$isLinked)
                 <div class="call-wrapup__suggest-bar">
                     <div class="call-wrapup__suggest-label">
-                        {{ $hasSuggestions ? translate('Suggested_match_for_this_number') : translate('Link_call') }}
+                        {{ $call->provider_id
+                            ? 'Link a booking or customer lead, or mark not relevant for a general enquiry'
+                            : ($hasSuggestions ? translate('Suggested_match_for_this_number') : translate('Link_call')) }}
                     </div>
                     <div class="call-wrapup__actions">
                         <button type="button"
@@ -304,6 +313,9 @@
                                 $mTemp = $matchLead->lead_temperature ? \Modules\LeadManagement\Entities\Lead::leadTemperatureShortLabel($matchLead->lead_temperature) : null;
                                 $mClosed = ! app(\Modules\LeadManagement\Services\LeadOpenStatusService::class)->isLeadOpen($matchLead);
                                 $mNr = $matchLead->isNonResponsive();
+                                $mGuard = app(\Modules\LeadManagement\Services\CallLinkGuardService::class)->evaluateLead($call, $matchLead);
+                                $mNeedsConfirm = ($mGuard['status'] ?? '') === \Modules\LeadManagement\Services\CallLinkGuardService::STATUS_CONFIRM;
+                                $mLinkReason = (string) ($mGuard['default_reason'] ?? \Modules\LeadManagement\Services\CallLinkGuardService::REASON_CLOSED_RECORD);
                                 $mMeta = array_filter([
                                     $mTemp,
                                     $matchLead->source?->name,
@@ -311,7 +323,9 @@
                                 ]);
                                 $mConfirmWarning = $mNr
                                     ? translate('This_lead_is_closed_as_non_responsive_linking_will_reopen_it')
-                                    : translate('This_lead_is_closed_confirm_you_want_to_attach_this_call');
+                                    : ($mClosed
+                                        ? translate('This_lead_is_closed_confirm_you_want_to_attach_this_call')
+                                        : (string) (($mGuard['warnings'][0] ?? null) ?: 'Confirm this provider call belongs to this customer lead.'));
                                 $mConfirmMeta = implode(' · ', array_filter([
                                     $mTypeLabel,
                                     $mClosed ? ($mNr ? translate('Non_responsive') : translate('Closed')) : null,
@@ -335,19 +349,19 @@
                                     @endif
                                 </div>
                                 <form method="post" action="{{ route('admin.calls.link', $call) }}" data-wrapup-async-link="1" data-allow-duplicate-submit
-                                      @if($mClosed)
+                                      @if($mNeedsConfirm)
                                           data-wrapup-confirm="1"
                                           data-wrapup-confirm-title="{{ translate('Lead') }} #{{ $matchLead->id }} · {{ $matchLead->name ?: translate('Unknown') }}"
                                           data-wrapup-confirm-meta="{{ $mConfirmMeta }}"
                                           data-wrapup-confirm-warning="{{ $mConfirmWarning }}"
-                                          data-wrapup-confirm-reason="{{ translate('Yes_link_this_call_to_this_closed_record') }}"
+                                          data-wrapup-confirm-reason="{{ $mClosed ? translate('Yes_link_this_call_to_this_closed_record') : 'Called a provider / technician for this lead or booking' }}"
                                           data-wrapup-confirm-submit="{{ $mNr ? translate('Reopen_and_link') : translate('Confirm_and_link') }}"
                                       @endif>
                                     @csrf
                                     <input type="hidden" name="lead_id" value="{{ $matchLead->id }}">
-                                    @if($mClosed)
+                                    @if($mNeedsConfirm)
                                         <input type="hidden" name="confirmed" value="1">
-                                        <input type="hidden" name="link_reason" value="{{ \Modules\LeadManagement\Services\CallLinkGuardService::REASON_CLOSED_RECORD }}">
+                                        <input type="hidden" name="link_reason" value="{{ $mLinkReason }}">
                                     @endif
                                     <div class="call-wrapup__match-actions">
                                         <button type="button"
@@ -360,7 +374,7 @@
                                             <span class="material-icons" aria-hidden="true">vertical_split</span>
                                             <span data-wrapup-split-label>{{ translate('View_side_by_side') }}</span>
                                         </button>
-                                        <button type="{{ $mClosed ? 'button' : 'submit' }}" class="btn btn--primary call-wrapup__match-btn" data-no-loading @if($mClosed) data-wrapup-async-link-btn @endif>
+                                        <button type="{{ $mNeedsConfirm ? 'button' : 'submit' }}" class="btn btn--primary call-wrapup__match-btn" data-no-loading @if($mNeedsConfirm) data-wrapup-async-link-btn @endif>
                                             <span class="material-icons" aria-hidden="true">link</span>
                                             {{ translate('Link') }}
                                         </button>
@@ -372,6 +386,9 @@
                             @php
                                 $bStatus = ucfirst(str_replace('_', ' ', (string) $matchBooking->booking_status));
                                 $bClosed = in_array((string) $matchBooking->booking_status, \Modules\BookingModule\Entities\Booking::CLOSED_STATUSES_FOR_INBOUND_LEAD_MATCH, true);
+                                $bGuard = app(\Modules\LeadManagement\Services\CallLinkGuardService::class)->evaluateBooking($call, $matchBooking);
+                                $bNeedsConfirm = ($bGuard['status'] ?? '') === \Modules\LeadManagement\Services\CallLinkGuardService::STATUS_CONFIRM;
+                                $bLinkReason = (string) ($bGuard['default_reason'] ?? \Modules\LeadManagement\Services\CallLinkGuardService::REASON_PROVIDER_FOR_CUSTOMER);
                                 $bService = trim(implode(' · ', array_filter([
                                     $matchBooking->category?->name,
                                     $matchBooking->subCategory?->name,
@@ -404,19 +421,21 @@
                                     @endif
                                 </div>
                                 <form method="post" action="{{ route('admin.calls.booking', $call) }}" data-wrapup-async-link="1" data-allow-duplicate-submit
-                                      @if($bClosed)
+                                      @if($bNeedsConfirm)
                                           data-wrapup-confirm="1"
                                           data-wrapup-confirm-title="{{ $matchBooking->readable_id ?: $matchBooking->id }} · {{ $bStatus }}"
                                           data-wrapup-confirm-meta="{{ implode(' · ', $bMeta) }}"
-                                          data-wrapup-confirm-warning="{{ translate('This_booking_is_closed_confirm_you_want_to_link_this_call') }}{{ $bStatus !== '' ? ' ('.$bStatus.')' : '' }}."
-                                          data-wrapup-confirm-reason="{{ translate('Yes_link_this_call_to_this_closed_record') }}"
+                                          data-wrapup-confirm-warning="{{ $bClosed
+                                              ? translate('This_booking_is_closed_confirm_you_want_to_link_this_call').($bStatus !== '' ? ' ('.$bStatus.')' : '').'.'
+                                              : (string) (($bGuard['warnings'][0] ?? null) ?: 'Confirm this provider call belongs to this booking.') }}"
+                                          data-wrapup-confirm-reason="{{ $bClosed ? translate('Yes_link_this_call_to_this_closed_record') : 'Called a provider / technician for this lead or booking' }}"
                                           data-wrapup-confirm-submit="{{ translate('Confirm_and_link') }}"
                                       @endif>
                                     @csrf
                                     <input type="hidden" name="booking_id" value="{{ $matchBooking->id }}">
-                                    @if($bClosed)
+                                    @if($bNeedsConfirm)
                                         <input type="hidden" name="confirmed" value="1">
-                                        <input type="hidden" name="link_reason" value="{{ \Modules\LeadManagement\Services\CallLinkGuardService::REASON_CLOSED_RECORD }}">
+                                        <input type="hidden" name="link_reason" value="{{ $bLinkReason }}">
                                     @endif
                                     <div class="call-wrapup__match-actions">
                                         <button type="button"
@@ -429,7 +448,7 @@
                                             <span class="material-icons" aria-hidden="true">vertical_split</span>
                                             <span data-wrapup-split-label>{{ translate('View_side_by_side') }}</span>
                                         </button>
-                                        <button type="{{ $bClosed ? 'button' : 'submit' }}" class="btn btn--primary call-wrapup__match-btn" data-no-loading @if($bClosed) data-wrapup-async-link-btn @endif>
+                                        <button type="{{ $bNeedsConfirm ? 'button' : 'submit' }}" class="btn btn--primary call-wrapup__match-btn" data-no-loading @if($bNeedsConfirm) data-wrapup-async-link-btn @endif>
                                             <span class="material-icons" aria-hidden="true">link</span>
                                             {{ translate('Link') }}
                                         </button>
@@ -441,7 +460,9 @@
                 @else
                     <div class="call-wrapup__unlinked-note">
                         <span class="material-icons" aria-hidden="true">link_off</span>
-                        <span>{{ translate('Not_linked_to_any_lead_or_booking_yet') }}</span>
+                        <span>{{ $call->provider_id
+                            ? 'This registered provider call is not linked yet. Choose a booking or customer lead, or mark it not relevant.'
+                            : translate('Not_linked_to_any_lead_or_booking_yet') }}</span>
                     </div>
                 @endif
             @else
@@ -534,6 +555,11 @@
                   data-min-remarks="{{ \Modules\LeadManagement\Services\CallWrapupService::MIN_REMARKS }}"
                   data-has-lead="{{ $lead ? '1' : '0' }}"
                   data-lead-open="{{ $leadIsOpen ? '1' : '0' }}"
+                  data-lead-future-followup="{{ $leadHasFutureFollowup ? '1' : '0' }}"
+                  data-has-booking="{{ $call->booking ? '1' : '0' }}"
+                  data-booking-open="{{ $bookingIsOpen ? '1' : '0' }}"
+                  data-booking-future-followup="{{ $bookingHasFutureFollowup ? '1' : '0' }}"
+                  data-followup-state-url="{{ route('admin.calls.wrap-up.followup-state', $call) }}"
                   data-editing="{{ $editingWrapup ? '1' : '0' }}">
                 @csrf
 
@@ -727,9 +753,102 @@
                             @if($existingFutureFollowup)
                                 Existing follow-up ({{ $existingFutureFollowup }}) will be kept unchanged.
                             @else
-                                {{ translate('Finishing_without_new_followup') }}
+                                {{ translate('Close_record_before_skipping_followup') }}
                             @endif
                         </p>
+                        <div id="wrapup-close-required" class="call-wrapup__followup-close" hidden>
+                            <p>{{ translate('Open_lead_close_before_skipping_followup') }}</p>
+                            <button type="button" class="btn btn-sm btn--primary" data-wrapup-split-toggle>
+                                {{ translate('View_side_by_side') }}
+                            </button>
+                        </div>
+                    </div>
+                @endif
+
+                @if($call->booking && $bookingIsOpen)
+                    @php
+                        $existingBookingFutureFollowup = $bookingHasFutureFollowup
+                            ? optional(\Modules\BookingModule\Entities\BookingFollowup::query()
+                                ->where('booking_id', $call->booking_id)
+                                ->where('for', $bookingFollowupParty)
+                                ->where('status', 'scheduled')
+                                ->where('date', '>', now())
+                                ->orderBy('date')
+                                ->first()?->date)?->format('d M, h:i A')
+                            : null;
+                    @endphp
+                    <div class="call-wrapup__followup-box" id="wrapup-booking-followup-box">
+                        <div class="call-wrapup__followup-head">
+                            <span class="call-wrapup__followup-title">
+                                {{ translate('Next_follow_up') }} · {{ translate(ucfirst($bookingFollowupParty)) }}
+                                @if($existingBookingFutureFollowup)
+                                    <span class="call-wrapup__followup-current">Scheduled: {{ $existingBookingFutureFollowup }}</span>
+                                @endif
+                            </span>
+                            <label class="call-wrapup__toggle" for="wrapup-booking-no-followup">
+                                <input type="checkbox"
+                                       id="wrapup-booking-no-followup"
+                                       name="booking_no_new_followup"
+                                       value="1"
+                                       autocomplete="off">
+                                <span>{{ translate('No_new_followup_needed') }}</span>
+                            </label>
+                        </div>
+                        <div class="call-wrapup__followup-fields" id="wrapup-booking-followup-row">
+                            <div class="call-wrapup__field call-wrapup__field--datetime">
+                                <label for="wrapup-booking-followup-date">{{ translate('Date_&_Time') }} <span class="call-wrapup__req">*</span></label>
+                                <input type="hidden" id="wrapup-booking-followup-at" name="booking_next_followup_at" value="{{ old('booking_next_followup_at', '') }}">
+                                <div class="call-wrapup__datetime" id="wrapup-booking-followup-datetime">
+                                    <input id="wrapup-booking-followup-date"
+                                           class="form-control call-wrapup__date-field"
+                                           type="text"
+                                           inputmode="none"
+                                           autocomplete="off"
+                                           placeholder="Select a date"
+                                           readonly>
+                                    <div class="call-wrapup__time-control">
+                                        <input id="wrapup-booking-followup-time-entry"
+                                               class="call-wrapup__time-entry"
+                                               type="text"
+                                               inputmode="text"
+                                               autocomplete="off"
+                                               spellcheck="false"
+                                               placeholder="11:00 AM"
+                                               aria-label="{{ translate('Date_&_Time') }}">
+                                        <button type="button"
+                                                class="call-wrapup__time-btn"
+                                                id="wrapup-booking-followup-time-btn"
+                                                data-time-for="wrapup-booking-followup-time"
+                                                aria-label="Choose time">
+                                            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 8v4.5l3 2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+                                        </button>
+                                    </div>
+                                    <input type="hidden" id="wrapup-booking-followup-time" value="">
+                                </div>
+                            </div>
+                            <div class="call-wrapup__field">
+                                <label for="wrapup-booking-followup-reason">{{ translate('What_needs_to_be_done') }} <span class="call-wrapup__req">*</span></label>
+                                <textarea id="wrapup-booking-followup-reason"
+                                          name="booking_next_followup_reason"
+                                          class="form-control"
+                                          rows="2"
+                                          maxlength="1000"
+                                          placeholder="{{ translate('What_to_do_on_next_follow_up_placeholder') }}">{{ old('booking_next_followup_reason', '') }}</textarea>
+                            </div>
+                        </div>
+                        <p id="wrapup-booking-no-followup-hint" class="call-wrapup__followup-skip-note" hidden>
+                            @if($existingBookingFutureFollowup)
+                                Existing follow-up ({{ $existingBookingFutureFollowup }}) will be kept unchanged.
+                            @else
+                                {{ translate('Close_record_before_skipping_followup') }}
+                            @endif
+                        </p>
+                        <div id="wrapup-booking-close-required" class="call-wrapup__followup-close" hidden>
+                            <p>{{ translate('Open_booking_close_before_skipping_followup') }}</p>
+                            <button type="button" class="btn btn-sm btn--primary" data-wrapup-split-toggle>
+                                {{ translate('View_side_by_side') }}
+                            </button>
+                        </div>
                     </div>
                 @endif
 

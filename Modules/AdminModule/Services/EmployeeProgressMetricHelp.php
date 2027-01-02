@@ -407,8 +407,8 @@ class EmployeeProgressMetricHelp
                 'summary' => 'Follow-ups marked as Taken (completed) during the selected period.',
             ],
             'rescheduled' => [
-                'title' => translate('Reschedule'),
-                'summary' => 'Follow-ups marked as Reschedule during the selected period.',
+                'title' => translate('Cannot_take_now'),
+                'summary' => 'Follow-ups marked as Cannot take now during the selected period.',
             ],
             'on_time' => [
                 'title' => translate('Progress_on_time_followups') ?? translate('Follow_up_accuracy'),

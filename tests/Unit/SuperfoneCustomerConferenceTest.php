@@ -185,6 +185,8 @@ class SuperfoneCustomerConferenceTest extends TestCase
             'phone_number' => '6005408922',
             'lead_type' => Lead::TYPE_CUSTOMER,
             'handled_by' => 'emp-conf-1',
+            'next_followup_at' => now()->addDay(),
+            'next_followup_reason' => 'Confirm booking details',
         ]);
 
         $provider = new Provider;

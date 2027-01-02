@@ -262,24 +262,104 @@
         return pad2(hour) + ':' + pad2(minute);
     }
 
+    var followupPickerActive = null;
+
+    function followupPickerCatalog() {
+        return [
+            {
+                hidden: 'wrapup-followup-at',
+                date: 'wrapup-followup-date',
+                time: 'wrapup-followup-time',
+                timeEntry: 'wrapup-followup-time-entry',
+                timeBtn: 'wrapup-followup-time-btn',
+                host: 'call-wrapup-modal'
+            },
+            {
+                hidden: 'wrapup-booking-followup-at',
+                date: 'wrapup-booking-followup-date',
+                time: 'wrapup-booking-followup-time',
+                timeEntry: 'wrapup-booking-followup-time-entry',
+                timeBtn: 'wrapup-booking-followup-time-btn',
+                host: 'call-wrapup-modal'
+            },
+            {
+                hidden: 'followup-lock-next-at',
+                date: 'followup-lock-next-date',
+                time: 'followup-lock-next-time',
+                timeEntry: 'followup-lock-next-time-entry',
+                timeBtn: 'followup-lock-next-time-btn',
+                host: 'followup-lock-modal'
+            },
+            {
+                hidden: 'followup-lock-call-next-at',
+                date: 'followup-lock-call-next-date',
+                time: 'followup-lock-call-next-time',
+                timeEntry: 'followup-lock-call-next-time-entry',
+                timeBtn: 'followup-lock-call-next-time-btn',
+                host: 'followup-lock-modal'
+            }
+        ];
+    }
+
+    function followupPickerVisible(ids) {
+        var dateEl = document.getElementById(ids.date);
+        return Boolean(dateEl && !dateEl.closest('[hidden]'));
+    }
+
+    function followupPickerIds() {
+        if (followupPickerActive && followupPickerVisible(followupPickerActive)) {
+            return followupPickerActive;
+        }
+        var catalog = followupPickerCatalog();
+        for (var i = 0; i < catalog.length; i++) {
+            if (followupPickerVisible(catalog[i])) {
+                return catalog[i];
+            }
+        }
+        for (var j = 0; j < catalog.length; j++) {
+            if (document.getElementById(catalog[j].date)) {
+                return catalog[j];
+            }
+        }
+        return catalog[0];
+    }
+
+    function matchFollowupPickerFromEvent(event) {
+        if (!event || !event.target) {
+            return followupPickerIds();
+        }
+        var catalog = followupPickerCatalog();
+        for (var i = 0; i < catalog.length; i++) {
+            var ids = catalog[i];
+            if (event.target.closest('#' + ids.date)
+                || event.target.closest('#' + ids.timeBtn)
+                || event.target.id === ids.timeEntry) {
+                followupPickerActive = ids;
+                return ids;
+            }
+        }
+        return followupPickerIds();
+    }
+
     function followupPickerHost() {
-        return document.getElementById('call-wrapup-modal') || document.body;
+        var ids = followupPickerIds();
+        return document.getElementById(ids.host) || document.body;
     }
 
     function followupDateField() {
-        return document.getElementById('wrapup-followup-date');
+        return document.getElementById(followupPickerIds().date);
     }
 
     function followupTimeField() {
-        return document.getElementById('wrapup-followup-time');
+        return document.getElementById(followupPickerIds().time);
     }
 
     function followupTimeEntry() {
-        return document.getElementById('wrapup-followup-time-entry');
+        return document.getElementById(followupPickerIds().timeEntry);
     }
 
     function followupTimeBtn() {
-        return document.getElementById('wrapup-followup-time-btn');
+        return document.getElementById(followupPickerIds().timeBtn);
     }
 
     function closeFollowupDatePop() {
@@ -555,7 +635,7 @@
     }
 
     function writeFollowupFromPicker() {
-        var hidden = document.getElementById('wrapup-followup-at');
+        var hidden = document.getElementById(followupPickerIds().hidden);
         var dateField = followupDateField();
         var timeField = followupTimeField();
         if (!hidden || !dateField || !timeField) {
@@ -569,31 +649,39 @@
     }
 
     function syncFollowupPickerUi() {
-        var hidden = document.getElementById('wrapup-followup-at');
-        var dateField = followupDateField();
-        var timeField = followupTimeField();
-        var timeEntry = followupTimeEntry();
-        var timeBtn = followupTimeBtn();
-        if (!hidden || !dateField || !timeField || !timeEntry) {
-            return;
-        }
-        var parsed = parseFollowupLocal(hidden.value);
-        dateField.setAttribute('data-value', parsed.date);
-        dateField.value = formatFollowupDateLabel(parsed.date);
-        timeField.value = parsed.time;
-        if (document.activeElement !== timeEntry) {
-            timeEntry.value = formatClock(parsed.time);
-        }
-        var disabled = !!hidden.disabled;
-        dateField.disabled = disabled;
-        timeField.disabled = disabled;
-        timeEntry.disabled = disabled;
-        if (timeBtn) {
-            timeBtn.disabled = disabled;
-        }
-        if (disabled) {
-            closeFollowupPickers();
-        }
+        var previous = followupPickerActive;
+        followupPickerCatalog().forEach(function (ids) {
+            if (!document.getElementById(ids.date)) {
+                return;
+            }
+            followupPickerActive = ids;
+            var hidden = document.getElementById(ids.hidden);
+            var dateField = followupDateField();
+            var timeField = followupTimeField();
+            var timeEntry = followupTimeEntry();
+            var timeBtn = followupTimeBtn();
+            if (!hidden || !dateField || !timeField || !timeEntry) {
+                return;
+            }
+            var parsed = parseFollowupLocal(hidden.value);
+            dateField.setAttribute('data-value', parsed.date);
+            dateField.value = formatFollowupDateLabel(parsed.date);
+            timeField.value = parsed.time;
+            if (document.activeElement !== timeEntry) {
+                timeEntry.value = formatClock(parsed.time);
+            }
+            var disabled = !!hidden.disabled;
+            dateField.disabled = disabled;
+            timeField.disabled = disabled;
+            timeEntry.disabled = disabled;
+            if (timeBtn) {
+                timeBtn.disabled = disabled;
+            }
+            if (disabled) {
+                closeFollowupPickers();
+            }
+        });
+        followupPickerActive = previous;
     }
 
     function setFollowupPickerDate(iso) {
@@ -656,7 +744,9 @@
         followupPickerState.bound = true;
 
         document.addEventListener('click', function (event) {
-            var dateField = event.target.closest('#wrapup-followup-date');
+            matchFollowupPickerFromEvent(event);
+            var ids = followupPickerIds();
+            var dateField = event.target.closest('#' + ids.date);
             if (dateField) {
                 event.preventDefault();
                 if (followupPickerState.dateActive && followupPickerState.datePop && !followupPickerState.datePop.hidden) {
@@ -666,7 +756,7 @@
                 openFollowupDatePop();
                 return;
             }
-            var timeBtn = event.target.closest('#wrapup-followup-time-btn');
+            var timeBtn = event.target.closest('#' + ids.timeBtn);
             if (timeBtn) {
                 event.preventDefault();
                 if (followupPickerState.timePop && !followupPickerState.timePop.hidden) {
@@ -686,7 +776,7 @@
                 }
             }
             if (followupPickerState.timePop && !followupPickerState.timePop.hidden) {
-                if (!followupPickerState.timePop.contains(event.target) && event.target.id !== 'wrapup-followup-time-entry') {
+                if (!followupPickerState.timePop.contains(event.target) && event.target.id !== ids.timeEntry) {
                     if (timeDraftValue()) {
                         commitFollowupTimePop();
                     } else {
@@ -773,7 +863,8 @@
                 markFollowupTimeDraft();
                 return;
             }
-            if (event.target && event.target.id === 'wrapup-followup-time-entry') {
+            matchFollowupPickerFromEvent(event);
+            if (event.target && event.target.id === followupPickerIds().timeEntry) {
                 var parsed = parseClock(event.target.value, false);
                 if (parsed) {
                     setFollowupPickerTime(parsed);
@@ -782,7 +873,8 @@
         });
 
         document.addEventListener('focusout', function (event) {
-            if (!event.target || event.target.id !== 'wrapup-followup-time-entry') {
+            matchFollowupPickerFromEvent(event);
+            if (!event.target || event.target.id !== followupPickerIds().timeEntry) {
                 return;
             }
             var parsed = parseClock(event.target.value, false);
@@ -814,7 +906,7 @@
                     commitFollowupTimePop();
                 }
             }
-            if (event.key === 'Enter' && event.target && event.target.id === 'wrapup-followup-time-entry') {
+            if (event.key === 'Enter' && event.target && event.target.id === followupPickerIds().timeEntry) {
                 event.preventDefault();
                 var parsed = parseClock(event.target.value, false);
                 if (parsed) {
@@ -852,13 +944,19 @@
     }
 
     function initFollowupDateTimePicker() {
-        if (!document.getElementById('wrapup-followup-at') || !followupDateField()) {
+        var hasPicker = followupPickerCatalog().some(function (ids) {
+            return document.getElementById(ids.hidden) && document.getElementById(ids.date);
+        });
+        if (!hasPicker) {
             return;
         }
         ensureFollowupPops();
         bindFollowupPickerEvents();
         syncFollowupPickerUi();
     }
+
+    document.addEventListener('followup-lock:shown', initFollowupDateTimePicker);
+    document.addEventListener('followup-lock:action', syncFollowupPickerUi);
 
     function bindWrapupValidation() {
         var mainForm = document.getElementById('wrapup-main-form');
@@ -877,6 +975,13 @@
         var noFollowupEl = document.getElementById('wrapup-no-followup');
         var followupRowEl = document.getElementById('wrapup-followup-row');
         var noFollowupHintEl = document.getElementById('wrapup-no-followup-hint');
+        var closeRequiredEl = document.getElementById('wrapup-close-required');
+        var bookingNoFollowupEl = document.getElementById('wrapup-booking-no-followup');
+        var bookingFollowupRowEl = document.getElementById('wrapup-booking-followup-row');
+        var bookingFollowupAtEl = document.getElementById('wrapup-booking-followup-at');
+        var bookingFollowupReasonEl = document.getElementById('wrapup-booking-followup-reason');
+        var bookingNoFollowupHintEl = document.getElementById('wrapup-booking-no-followup-hint');
+        var bookingCloseRequiredEl = document.getElementById('wrapup-booking-close-required');
 
         function activeCallStatusBtn() {
             if (!callStatusBox || !callStatusInput) return null;
@@ -1925,7 +2030,12 @@
             var minRemarks = parseInt(mainForm.getAttribute('data-min-remarks') || '12', 10) || 12;
             var hasLead = mainForm.getAttribute('data-has-lead') === '1';
             var leadOpen = mainForm.getAttribute('data-lead-open') === '1';
+            var leadHasFuture = mainForm.getAttribute('data-lead-future-followup') === '1';
+            var hasBooking = mainForm.getAttribute('data-has-booking') === '1';
+            var bookingOpen = mainForm.getAttribute('data-booking-open') === '1';
+            var bookingHasFuture = mainForm.getAttribute('data-booking-future-followup') === '1';
             var skipFollowup = Boolean(noFollowupEl && noFollowupEl.checked);
+            var skipBookingFollowup = Boolean(bookingNoFollowupEl && bookingNoFollowupEl.checked);
             var editingWrapup = mainForm.getAttribute('data-editing') === '1';
             var missing = [];
 
@@ -1934,6 +2044,27 @@
             }
             if (noFollowupHintEl) {
                 noFollowupHintEl.hidden = !skipFollowup;
+            }
+            if (closeRequiredEl) {
+                closeRequiredEl.hidden = !(skipFollowup && leadOpen && !leadHasFuture);
+            }
+            if (bookingFollowupRowEl) {
+                bookingFollowupRowEl.hidden = skipBookingFollowup;
+            }
+            if (bookingFollowupAtEl) {
+                bookingFollowupAtEl.disabled = skipBookingFollowup;
+                bookingFollowupAtEl.required = !skipBookingFollowup && bookingOpen && !bookingHasFuture;
+                syncFollowupPickerUi();
+            }
+            if (bookingFollowupReasonEl) {
+                bookingFollowupReasonEl.disabled = skipBookingFollowup;
+                bookingFollowupReasonEl.required = !skipBookingFollowup && bookingOpen && !bookingHasFuture;
+            }
+            if (bookingNoFollowupHintEl) {
+                bookingNoFollowupHintEl.hidden = !skipBookingFollowup;
+            }
+            if (bookingCloseRequiredEl) {
+                bookingCloseRequiredEl.hidden = !(skipBookingFollowup && bookingOpen && !bookingHasFuture);
             }
             if (followupAtEl) {
                 followupAtEl.disabled = skipFollowup;
@@ -1987,6 +2118,9 @@
                 }
             }
 
+            if (hasLead && leadOpen && skipFollowup && !leadHasFuture) {
+                missing.push('This lead is still open. Close the lead, or set the next follow-up.');
+            }
             if (hasLead && leadOpen && !skipFollowup) {
                 var atVal = followupAtEl ? (followupAtEl.value || '').trim() : '';
                 var reasonVal = followupReasonEl ? (followupReasonEl.value || '').trim() : '';
@@ -2000,6 +2134,24 @@
                 }
                 if (!reasonVal) {
                     missing.push('Write the follow-up task');
+                }
+            }
+            if (hasBooking && bookingOpen && skipBookingFollowup && !bookingHasFuture) {
+                missing.push('This booking is still open. Close the booking, or set the next follow-up.');
+            }
+            if (hasBooking && bookingOpen && !skipBookingFollowup && !bookingHasFuture) {
+                var bookingAtVal = bookingFollowupAtEl ? (bookingFollowupAtEl.value || '').trim() : '';
+                var bookingReasonVal = bookingFollowupReasonEl ? (bookingFollowupReasonEl.value || '').trim() : '';
+                var bookingAtValid = false;
+                if (bookingAtVal) {
+                    var bookingParsed = new Date(bookingAtVal);
+                    bookingAtValid = !isNaN(bookingParsed.getTime()) && bookingParsed.getTime() > Date.now();
+                }
+                if (!bookingAtVal || !bookingAtValid) {
+                    missing.push('Set a future booking follow-up date and time');
+                }
+                if (!bookingReasonVal) {
+                    missing.push('Write the booking follow-up task');
                 }
             }
 
@@ -2056,7 +2208,7 @@
                     waActionKind = 'skip';
                     var skipCat = waSkipCategory ? (waSkipCategory.value || '').trim() : '';
                     var skipDet = waSkipDetails ? (waSkipDetails.value || '').trim() : '';
-                    var needDet = skipCat === 'Other';
+                    var needDet = skipCat === 'Other' || skipCat === 'WhatsApp cannot be sent';
                     if (waSkipDetailsReq) waSkipDetailsReq.hidden = !needDet;
                     if (!skipCat) {
                         missing.push('Select why WhatsApp is skipped');
@@ -2091,8 +2243,8 @@
             var ready = missing.length === 0;
             if (currentStatusChip) {
                 var remarksMissing = needsRemarks && humanLen < minRemarks;
-                var followupMissing = hasLead && leadOpen && !skipFollowup && missing.some(function (m) {
-                    return m.indexOf('follow-up') !== -1;
+                var followupMissing = missing.some(function (m) {
+                    return m.indexOf('follow-up') !== -1 || m.indexOf('still open') !== -1;
                 });
                 currentStatusChip.classList.remove('is-ok', 'is-need');
                 if (ready) {
@@ -2668,6 +2820,12 @@
             if (result.payload && result.payload.message) {
                 notify('success', result.payload.message);
             }
+            if (result.payload && result.payload.wrapup_pending
+                && !document.body.classList.contains('call-wrapup-lock')
+                && !document.body.classList.contains('call-wrapup-open')
+                && typeof window.refreshCallWrapupLock === 'function') {
+                window.refreshCallWrapupLock();
+            }
             return reloadModalBody(true);
         }).catch(function () {
             notify('error', 'Could not link this call.');
@@ -3058,6 +3216,52 @@
         }
     }
 
+    function refreshWrapupFollowupState() {
+        var form = document.getElementById('wrapup-main-form');
+        if (!form) {
+            return;
+        }
+        var url = form.getAttribute('data-followup-state-url');
+        if (!url) {
+            return;
+        }
+        fetch(url, {
+            headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+            credentials: 'same-origin'
+        }).then(function (response) {
+            return response.ok ? response.json() : null;
+        }).then(function (state) {
+            if (!state) {
+                return;
+            }
+            form.setAttribute('data-lead-open', state.lead_open ? '1' : '0');
+            form.setAttribute('data-booking-open', state.booking_open ? '1' : '0');
+            form.setAttribute('data-lead-future-followup', state.lead_has_future_followup ? '1' : '0');
+            form.setAttribute('data-booking-future-followup', state.booking_has_future_followup ? '1' : '0');
+            var leadBox = document.querySelector('#wrapup-main-form .call-wrapup__followup-box:not(#wrapup-booking-followup-box)');
+            var bookingBox = document.getElementById('wrapup-booking-followup-box');
+            if (leadBox) {
+                leadBox.hidden = !state.lead_open;
+            }
+            if (bookingBox) {
+                bookingBox.hidden = !state.booking_open;
+            }
+            if (!state.lead_open) {
+                var noLead = document.getElementById('wrapup-no-followup');
+                if (noLead) {
+                    noLead.checked = true;
+                }
+            }
+            if (!state.booking_open) {
+                var noBooking = document.getElementById('wrapup-booking-no-followup');
+                if (noBooking) {
+                    noBooking.checked = true;
+                }
+            }
+            form.dispatchEvent(new Event('change', { bubbles: true }));
+        }).catch(function () {});
+    }
+
     function loadSplitFrame() {
         var frame = document.getElementById('wrapup-split-frame');
         var loadingEl = document.getElementById('wrapup-split-loading');
@@ -3096,6 +3300,7 @@
                         next.searchParams.delete('inModal');
                         tabLink.href = next.href;
                     }
+                    refreshWrapupFollowupState();
                 } catch (e) {}
             });
         }
@@ -3930,6 +4135,7 @@
             check();
         }
     });
+    window.refreshCallWrapupLock = check;
     check();
     window.setInterval(check, 8000);
     document.addEventListener('turbo:load', check);

@@ -21,12 +21,14 @@ use Modules\LeadManagement\Entities\SuperfoneCall;
 use Modules\LeadManagement\Entities\SuperfoneCallChangeLog;
 use Modules\LeadManagement\Entities\SuperfoneCallContact;
 use Modules\LeadManagement\Services\CallLinkGuardService;
+use Modules\LeadManagement\Services\CallWrapupService;
 use Modules\LeadManagement\Services\LeadOpenStatusService;
 use Modules\LeadManagement\Services\SuperfoneCallChangeLogService;
 use Modules\LeadManagement\Services\SuperfoneCallExcelExport;
 use Modules\LeadManagement\Services\SuperfoneCallReport;
 use Modules\LeadManagement\Services\SuperfoneCallService;
 use Modules\LeadManagement\Services\SuperfoneLeadCharts;
+use Modules\UserManagement\Entities\User;
 use Rap2hpoutre\FastExcel\FastExcel;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
 use Symfony\Component\HttpFoundation\StreamedResponse;
@@ -82,9 +84,13 @@ class SuperfoneCallController extends Controller
                 if (strlen($digits) < 8) {
                     continue;
                 }
-                $reopen = $openStatus->firstReopenableNonResponsiveLead(
-                    $openStatus->leadsForPhoneDigits($digits)
-                );
+                $reopenCandidates = $openStatus->leadsForPhoneDigits($digits);
+                if (filled($call->provider_id)) {
+                    $reopenCandidates = $reopenCandidates
+                        ->reject(fn (Lead $lead) => in_array($lead->lead_type, [Lead::TYPE_PROVIDER, Lead::TYPE_FUTURE_PROVIDER], true))
+                        ->values();
+                }
+                $reopen = $openStatus->firstReopenableNonResponsiveLead($reopenCandidates);
                 if ($reopen) {
                     $reopenLeadByCall[$call->id] = $reopen;
                 }
@@ -268,6 +274,12 @@ class SuperfoneCallController extends Controller
             'next_followup_at',
             'remarks',
         ]);
+
+        if ($call && (($callerCtx['caller_kind'] ?? '') === CallLinkGuardService::CALLER_PROVIDER || filled($call->provider_id))) {
+            $leads = $leads
+                ->reject(fn (Lead $lead) => in_array($lead->lead_type, [Lead::TYPE_PROVIDER, Lead::TYPE_FUTURE_PROVIDER], true))
+                ->values();
+        }
 
         $options = $leads->map(function (Lead $lead) use ($call, $callerCtx) {
             $guard = $call ? $this->linkGuard->evaluateLead($call, $lead, $callerCtx) : null;
@@ -570,13 +582,8 @@ class SuperfoneCallController extends Controller
         );
 
         $message = translate('Call_linked_to_lead');
-        if ($request->expectsJson()) {
-            return response()->json(['ok' => true, 'message' => $message]);
-        }
 
-        toastr()->success($message);
-
-        return $this->wrapupRedirect($call->fresh() ?? $call) ?? back();
+        return $this->afterSuccessfulLink($request, $call->fresh() ?? $call, $message);
     }
 
     public function linkBooking(Request $request, SuperfoneCall $call): RedirectResponse|JsonResponse
@@ -621,13 +628,8 @@ class SuperfoneCallController extends Controller
         );
 
         $message = translate('Call_linked_to_booking');
-        if ($request->expectsJson()) {
-            return response()->json(['ok' => true, 'message' => $message]);
-        }
 
-        toastr()->success($message);
-
-        return $this->wrapupRedirect($call->fresh() ?? $call) ?? back();
+        return $this->afterSuccessfulLink($request, $call->fresh() ?? $call, $message);
     }
 
     public function unmatch(Request $request, SuperfoneCall $call): RedirectResponse|JsonResponse
@@ -682,6 +684,13 @@ class SuperfoneCallController extends Controller
 
         try {
             $fresh = $this->calls->createLeadFromCall($call);
+        } catch (\InvalidArgumentException $e) {
+            if ($request->expectsJson()) {
+                return response()->json(['ok' => false, 'message' => $e->getMessage()], 422);
+            }
+            toastr()->error($e->getMessage());
+
+            return back();
         } catch (\Throwable $e) {
             report($e);
             $msg = translate('Something_went_wrong');
@@ -706,14 +715,14 @@ class SuperfoneCallController extends Controller
         );
 
         $message = translate('New_lead_created_from_call');
-        if ($request->expectsJson()) {
-            return response()->json(['ok' => true, 'message' => $message, 'lead_id' => $fresh->lead_id]);
-        }
 
-        toastr()->success($message);
-
-        return $this->wrapupRedirect($fresh)
-            ?? ($fresh->lead_id ? redirect()->route('admin.lead.show', $fresh->lead_id) : back());
+        return $this->afterSuccessfulLink(
+            $request,
+            $fresh,
+            $message,
+            ['lead_id' => $fresh->lead_id],
+            $fresh->lead_id ? redirect()->route('admin.lead.show', $fresh->lead_id) : back()
+        );
     }
 
     /**
@@ -767,14 +776,14 @@ class SuperfoneCallController extends Controller
         );
 
         $message = translate('Lead_reopened_and_call_linked');
-        if ($request->expectsJson()) {
-            return response()->json(['ok' => true, 'message' => $message]);
-        }
 
-        toastr()->success($message);
-
-        return $this->wrapupRedirect($call->fresh() ?? $call)
-            ?? redirect()->route('admin.lead.show', $lead->id);
+        return $this->afterSuccessfulLink(
+            $request,
+            $call->fresh() ?? $call,
+            $message,
+            [],
+            redirect()->route('admin.lead.show', $lead->id)
+        );
     }
 
     public function destroy(SuperfoneCall $call): RedirectResponse
@@ -822,12 +831,25 @@ class SuperfoneCallController extends Controller
             return back();
         }
 
+        $channel = (string) $request->input('channel', '');
+        $phoneResult = (string) $request->input('phone_result', 'picked');
         $validator = Validator::make($request->all(), [
             'channel' => ['required', 'in:phone,chat'],
             'phone_result' => ['nullable', 'in:picked,not_picked'],
             'remarks' => ['required', 'string', 'max:2000'],
-            'recording' => ['nullable', 'file', 'mimes:mp3,wav,m4a,aac,ogg,webm,mp4', 'max:40960'],
-            'screenshot' => ['nullable', 'file', 'image', 'mimes:jpg,jpeg,png,webp', 'max:8192'],
+            'recording' => [
+                $channel === 'phone' && $phoneResult !== 'not_picked' ? 'required' : 'nullable',
+                'file',
+                'mimes:mp3,wav,m4a,aac,ogg,webm,mp4',
+                'max:40960',
+            ],
+            'screenshot' => [
+                $channel === 'chat' ? 'required' : 'nullable',
+                'file',
+                'image',
+                'mimes:jpg,jpeg,png,webp',
+                'max:8192',
+            ],
         ]);
 
         if ($validator->fails()) {
@@ -869,7 +891,11 @@ class SuperfoneCallController extends Controller
         );
         AdminMenuCounts::forget();
 
-        toastr()->success(translate('Marked_as_contacted'));
+        if ($channel === 'not_picked') {
+            toastr()->warning(translate('Call_logged_as_not_picked_callback_still_needed'));
+        } else {
+            toastr()->success(translate('Marked_as_contacted'));
+        }
 
         return back();
     }
@@ -921,9 +947,13 @@ class SuperfoneCallController extends Controller
         $digits = (string) ($model->customer_phone_digits ?: '');
         if (! $model->trashed() && strlen($digits) >= 8) {
             $openStatus = app(LeadOpenStatusService::class);
-            $reopenLead = $openStatus->firstReopenableNonResponsiveLead(
-                $openStatus->leadsForPhoneDigits($digits)
-            );
+            $reopenCandidates = $openStatus->leadsForPhoneDigits($digits);
+            if (filled($model->provider_id)) {
+                $reopenCandidates = $reopenCandidates
+                    ->reject(fn (Lead $lead) => in_array($lead->lead_type, [Lead::TYPE_PROVIDER, Lead::TYPE_FUTURE_PROVIDER], true))
+                    ->values();
+            }
+            $reopenLead = $openStatus->firstReopenableNonResponsiveLead($reopenCandidates);
         }
 
         $contactMarks = SuperfoneCallContact::allForCall($model);
@@ -986,6 +1016,44 @@ class SuperfoneCallController extends Controller
         return redirect()->route('admin.calls.show', $model);
     }
 
+    /**
+     * @param  array<string, mixed>  $jsonExtra
+     */
+    private function afterSuccessfulLink(
+        Request $request,
+        SuperfoneCall $call,
+        string $message,
+        array $jsonExtra = [],
+        ?RedirectResponse $fallback = null,
+    ): RedirectResponse|JsonResponse {
+        $user = Auth::user();
+        $wrapup = app(CallWrapupService::class);
+        if ($user instanceof User) {
+            $call = $wrapup->claimLinkerForPendingWrapup($call, $user);
+        }
+
+        $wrapupPending = $this->wrapupRedirect($call) !== null;
+
+        if ($request->expectsJson()) {
+            $payload = array_merge(['ok' => true, 'message' => $message], $jsonExtra);
+            if ($wrapupPending) {
+                $payload['wrapup_pending'] = true;
+                $payload['call_id'] = (int) $call->id;
+                $payload['modal_url'] = route('admin.calls.wrap-up.modal', $call);
+            }
+
+            return response()->json($payload);
+        }
+
+        toastr()->success($message);
+
+        if ($wrapupPending) {
+            return back();
+        }
+
+        return $fallback ?? back();
+    }
+
     private function wrapupRedirect(SuperfoneCall $call): ?RedirectResponse
     {
         $user = Auth::user();
@@ -993,7 +1061,7 @@ class SuperfoneCallController extends Controller
             return null;
         }
 
-        $wrapup = app(\Modules\LeadManagement\Services\CallWrapupService::class);
+        $wrapup = app(CallWrapupService::class);
         if (! $wrapup->tablesReady()) {
             return null;
         }

@@ -88,6 +88,12 @@
       @if(auth()->check() && Route::has('admin.calls.wrap-up.pending'))
           data-call-wrapup-pending="{{ route('admin.calls.wrap-up.pending') }}"
           data-call-wrapup-url="{{ url('/admin/calls/wrap-up') }}"
+      @endif
+      @if(auth()->check() && Route::has('admin.followup-lock.pending'))
+          data-followup-lock-pending="{{ route('admin.followup-lock.pending') }}"
+      @endif
+      @if(auth()->check() && Route::has('admin.callback-lock.pending'))
+          data-callback-lock-pending="{{ route('admin.callback-lock.pending') }}"
       @endif>
 <script>
     localStorage.theme && document.querySelector('body').setAttribute("data-bs-theme", localStorage.theme);
@@ -838,6 +844,23 @@
     <link rel="stylesheet" href="{{ asset('assets/whatsapp-module/css/wa-template-vars-autofill.css') }}?v={{ @filemtime(public_path('assets/whatsapp-module/css/wa-template-vars-autofill.css')) ?: time() }}">
     <script src="{{ asset('assets/whatsapp-module/js/wa-template-vars-autofill.js') }}?v={{ @filemtime(public_path('assets/whatsapp-module/js/wa-template-vars-autofill.js')) ?: time() }}"></script>
     <script src="{{ asset('assets/admin-module/js/call-wrapup.js') }}?v={{ @filemtime(public_path('assets/admin-module/js/call-wrapup.js')) ?: time() }}"></script>
+@endif
+@if(auth()->check())
+    <script src="{{ asset('assets/admin-module/js/cannot-take-now-reasons.js') }}?v={{ @filemtime(public_path('assets/admin-module/js/cannot-take-now-reasons.js')) ?: time() }}"></script>
+@endif
+@if(auth()->check() && Route::has('admin.followup-lock.pending'))
+    <div id="followup-lock-modal-root"></div>
+    @if(!Route::has('admin.calls.wrap-up.pending'))
+        <link rel="stylesheet" href="{{ asset('assets/admin-module/css/call-wrapup.css') }}?v={{ @filemtime(public_path('assets/admin-module/css/call-wrapup.css')) ?: time() }}">
+    @endif
+    <script src="{{ asset('assets/admin-module/js/followup-lock.js') }}?v={{ @filemtime(public_path('assets/admin-module/js/followup-lock.js')) ?: time() }}"></script>
+@endif
+@if(auth()->check() && Route::has('admin.callback-lock.pending'))
+    <div id="callback-lock-modal-root"></div>
+    @if(!Route::has('admin.calls.wrap-up.pending') && !Route::has('admin.followup-lock.pending'))
+        <link rel="stylesheet" href="{{ asset('assets/admin-module/css/call-wrapup.css') }}?v={{ @filemtime(public_path('assets/admin-module/css/call-wrapup.css')) ?: time() }}">
+    @endif
+    <script src="{{ asset('assets/admin-module/js/callback-lock.js') }}?v={{ @filemtime(public_path('assets/admin-module/js/callback-lock.js')) ?: time() }}"></script>
 @endif
 @include('adminmodule::layouts.partials._ai-assistant-widget')
 @include('adminmodule::partials._quick-phone-lookup-fab')

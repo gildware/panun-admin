@@ -46,4 +46,28 @@ class AiManagerUiControlsTest extends TestCase
             );
         }
     }
+
+    public function test_daily_ai_report_menu_is_available_to_every_employee(): void
+    {
+        $aside = (string) file_get_contents(base_path('Modules/AdminModule/Resources/views/layouts/partials/_aside.blade.php'));
+        $this->assertMatchesRegularExpression(
+            '/@endcanany\s*<li>\s*<a href="\{\{ route\(\'admin\.ai-manager\.daily-report\'\) \}\}"/s',
+            $aside
+        );
+
+        foreach ([
+            'Modules/AdminModule/Resources/views/layouts/partials/_top-nav-menu-employee.blade.php',
+            'Modules/AdminModule/Resources/views/layouts/partials/_top-nav-menu-admin.blade.php',
+        ] as $menu) {
+            $html = (string) file_get_contents(base_path($menu));
+            $this->assertGreaterThanOrEqual(
+                5,
+                substr_count($html, 'group-daily-ai-report'),
+                $menu.' should keep Daily AI Report in every workspace'
+            );
+        }
+
+        $openWork = (string) file_get_contents(base_path('Modules/AdminModule/Resources/views/layouts/partials/top-nav/group-open-work.blade.php'));
+        $this->assertStringContainsString('group-daily-ai-report', $openWork);
+    }
 }

@@ -29,7 +29,7 @@
                         <span data-wrapup-split-label>{{ translate('View_side_by_side') }}</span>
                     </button>
                     @if($isLocked && $canSnooze)
-                        <button type="button" class="call-wrapup-modal__snooze" data-call-wrapup-snooze="{{ route('admin.calls.wrap-up.snooze', $call) }}" title="Hide this so you can check details. Each snooze lasts {{ $snoozeMinutes }} minutes. Each call can be snoozed twice. At most {{ $snoozeMaxConcurrent }} {{ $snoozeMaxConcurrent === 1 ? 'call' : 'calls' }} can be snoozed at a time.">
+                        <button type="button" class="call-wrapup-modal__snooze" data-call-wrapup-snooze="{{ route('admin.calls.wrap-up.snooze', $call) }}" title="Hide this so you can check details. This snooze lasts {{ $snoozeMinutes }} minutes. Each call can be snoozed once. At most {{ $snoozeMaxConcurrent }} {{ $snoozeMaxConcurrent === 1 ? 'call' : 'calls' }} can be snoozed at a time.">
                             <span class="material-icons" aria-hidden="true">snooze</span>
                             <span>
                                 @if($snoozeRemaining > 0)

@@ -25,6 +25,8 @@ class AiManagerSettingsTest extends TestCase
         $this->assertContains('rules', AiManagerSettings::TABS);
         $this->assertContains('kb', AiManagerSettings::TABS);
         $this->assertFalse($defaults['digest']['whatsapp']);
+        $this->assertTrue($defaults['digest']['daily_work_enabled']);
+        $this->assertSame('22:30', $defaults['digest']['daily_work_at']);
     }
 
     public function test_tab_keys_cover_notification_hours(): void
@@ -32,6 +34,7 @@ class AiManagerSettingsTest extends TestCase
         $this->assertContains('assistant_enabled', AiManagerSettings::tabKeys('general'));
         $this->assertContains('assistant_enabled', AiManagerSettings::tabKeys('assistant'));
         $this->assertContains('notifications.working_hours_start', AiManagerSettings::tabKeys('notifications'));
+        $this->assertContains('digest.daily_work_at', AiManagerSettings::tabKeys('notifications'));
         $this->assertContains('escalation.critical_minutes', AiManagerSettings::tabKeys('escalation'));
         $this->assertSame(30, (int) (config('ai_manager.rules')['lead.unassigned']['minutes'] ?? 0));
     }

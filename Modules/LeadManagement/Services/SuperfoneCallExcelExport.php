@@ -269,6 +269,16 @@ class SuperfoneCallExcelExport
             });
         } elseif ($request->input('matched') === 'no') {
             $query->whereDoesntHave('lead')->whereDoesntHave('booking');
+            // Provider-only and other unlinked calls stay unmatched until wrap-up.
+            // After wrap-up marks them not relevant, they leave this list.
+            if (Schema::hasColumn('superfone_calls', 'wrapup_completed_at')
+                && Schema::hasColumn('superfone_calls', 'wrapup_skip_reason')) {
+                $query->where(function ($inner) {
+                    $inner->whereNull('wrapup_completed_at')
+                        ->orWhereNull('wrapup_skip_reason')
+                        ->orWhere('wrapup_skip_reason', '');
+                });
+            }
         }
 
         $wrapupFilter = (string) $request->input('wrapup', '');

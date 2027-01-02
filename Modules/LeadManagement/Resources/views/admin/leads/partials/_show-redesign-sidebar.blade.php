@@ -1,6 +1,5 @@
 @php $leadAllowsPendingFollowup = $leadAllowsPendingFollowup ?? !empty($leadOpenStatus); @endphp
 <aside class="lead-sidebar">
-
     <div class="action-card" id="lead-other-phone-card">
         <div class="action-card__head">
             <span class="action-card__title">
@@ -177,7 +176,7 @@
                         @method('PUT')
                         @if(!empty($inModal))<input type="hidden" name="in_modal" value="1">@endif
                         <label class="form-label small text-muted mb-1" for="lead-assignee-select">{{ translate('Handled_By') }}</label>
-                        <select name="handled_by" id="lead-assignee-select" class="form-select form-select-sm js-select mb-2" data-ai-focus="handled_by">
+                        <select name="handled_by" id="lead-assignee-select" class="form-select form-select-sm js-select mb-2" data-ai-focus="handled_by" @if(!empty($inModal)) data-dropdown-parent="#lead-assignee-card" @endif>
                             <option value="">{{ translate('Select_employee') }}</option>
                             @foreach($employees as $employee)
                                 @php
@@ -197,6 +196,18 @@
                     </form>
                 </div>
             @endcan
+            <div class="assignee assignee--created">
+                <div class="assignee__avatar assignee__avatar--created">{{ $createdByInitials ?? '—' }}</div>
+                <div>
+                    <div class="assignee__name">{{ $createdByName ?? '—' }}</div>
+                    <div class="assignee__role">
+                        {{ translate('Created_By') }}
+                        @if(!empty($createdByOriginLabel))
+                            · {{ $createdByOriginLabel }}
+                        @endif
+                    </div>
+                </div>
+            </div>
         </div>
     </div>
 
@@ -410,6 +421,18 @@
                                value="{{ old('next_followup_at', $lead->next_followup_at?->format('Y-m-d\TH:i')) }}"
                                @if(!empty($leadOpenStatus) || $lead->lead_type === \Modules\LeadManagement\Entities\Lead::TYPE_FUTURE_CUSTOMER) required @endif>
                     </div>
+                    @if(!empty($leadOpenStatus) && $lead->next_followup_at && $lead->next_followup_at->isPast())
+                    <div class="mb-2">
+                        <label class="form-label small mb-1">{{ translate('Why_I_cannot_take_this_now') }}</label>
+                        @include('adminmodule::admin.followup._cannot-take-now-reasons', ['target' => 'late-followup-reason', 'visible' => true])
+                        <textarea name="late_followup_reason"
+                                  id="late-followup-reason"
+                                  class="form-control form-control-sm"
+                                  rows="2"
+                                  maxlength="1000"
+                                  placeholder="{{ translate('Add_a_note_about_why_you_cannot_take_this_follow_up_now') }}">{{ old('late_followup_reason') }}</textarea>
+                    </div>
+                    @endif
                     @endif
                     <div class="d-flex justify-content-end gap-2">
                         <button type="button" class="btn btn--secondary btn-sm lead-card-cancel">{{ translate('Cancel') }}</button>

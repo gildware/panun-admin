@@ -35,6 +35,7 @@ class SuperfoneCallMatchFilterTest extends TestCase
             $table->id();
             $table->string('customer_phone')->nullable();
             $table->string('customer_phone_digits', 20)->nullable();
+            $table->string('provider_id')->nullable();
             $table->unsignedBigInteger('lead_id')->nullable();
             $table->string('booking_id')->nullable();
             $table->dateTime('started_at')->nullable();
@@ -60,6 +61,7 @@ class SuperfoneCallMatchFilterTest extends TestCase
             $this->callRow(4, '9622922905', null, 'booking-gone', now(), null, null),
             $this->callRow(5, '9622922905', null, null, now(), now(), 'Wrong number — Misdialed'),
             $this->callRow(6, '9622922905', 1, null, null, null, null),
+            $this->callRow(7, '9622922905', null, null, now(), null, null, 'provider-1'),
         ]);
     }
 
@@ -67,7 +69,15 @@ class SuperfoneCallMatchFilterTest extends TestCase
     {
         $ids = $this->idsFor(['q' => '9622922905', 'matched' => 'no']);
 
-        $this->assertSame([2, 4, 5], $ids);
+        $this->assertSame([2, 4, 7], $ids);
+    }
+
+    public function test_provider_only_call_stays_unmatched_until_wrapup_is_finished(): void
+    {
+        $this->assertSame([2, 4, 7], $this->idsFor(['q' => '9622922905', 'matched' => 'no']));
+        $this->assertSame([5], $this->idsFor(['q' => '9622922905', 'wrapup' => 'not_relevant']));
+        $this->assertNotContains(5, $this->idsFor(['q' => '9622922905', 'matched' => 'no']));
+        $this->assertNotContains(7, $this->idsFor(['q' => '9622922905', 'matched' => 'yes']));
     }
 
     public function test_matched_filter_keeps_only_calls_with_a_live_lead_or_booking(): void
@@ -79,7 +89,7 @@ class SuperfoneCallMatchFilterTest extends TestCase
 
     public function test_wrapup_filter_splits_pending_wrapped_not_relevant_and_not_required(): void
     {
-        $this->assertSame([2, 4], $this->idsFor(['q' => '9622922905', 'wrapup' => 'pending']));
+        $this->assertSame([2, 4, 7], $this->idsFor(['q' => '9622922905', 'wrapup' => 'pending']));
         $this->assertSame([1, 3], $this->idsFor(['q' => '9622922905', 'wrapup' => 'wrapped']));
         $this->assertSame([5], $this->idsFor(['q' => '9622922905', 'wrapup' => 'not_relevant']));
         $this->assertSame([6], $this->idsFor(['q' => '9622922905', 'wrapup' => 'not_required']));
@@ -111,11 +121,13 @@ class SuperfoneCallMatchFilterTest extends TestCase
         mixed $wrapupRequiredAt = null,
         mixed $wrapupCompletedAt = null,
         ?string $wrapupSkipReason = null,
+        ?string $providerId = null,
     ): array {
         return [
             'id' => $id,
             'customer_phone' => $phone,
             'customer_phone_digits' => $phone,
+            'provider_id' => $providerId,
             'lead_id' => $leadId,
             'booking_id' => $bookingId,
             'started_at' => now(),

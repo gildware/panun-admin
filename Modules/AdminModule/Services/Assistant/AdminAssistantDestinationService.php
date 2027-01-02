@@ -306,6 +306,7 @@ class AdminAssistantDestinationService
         $add('Open Work', 'open work pending work my work', 'Open your open work.', $this->routeUrl('admin.open-work.index'), AdminWorkspace::OPERATIONS);
         $add('Task Board', 'task board tasks tickets', 'Open the task board.', $this->routeUrl('admin.task-board.index'), AdminWorkspace::OPERATIONS);
         $add('My Issues', 'my issues ai issues findings', 'Open your AI Manager issues.', $this->routeUrl('admin.ai-manager.my-issues'), AdminWorkspace::OPERATIONS);
+        $add('Daily AI Report', 'daily ai report end of day work report employee work', 'Open the Daily AI Report.', $this->routeUrl('admin.ai-manager.daily-report'), AdminWorkspace::OPERATIONS);
         $add('Progress Report', 'progress report employee activity my progress', 'Open the progress report.', $this->routeUrl('admin.my-progress'), AdminWorkspace::OPERATIONS);
         $add('All Leads', 'all leads lead list leads', 'Open the lead list.', $this->routeUrl('admin.lead.index'), AdminWorkspace::OPERATIONS, 'lead_view');
         $add('Booking list', 'booking list bookings all bookings', 'Open the booking list.', $this->routeUrl('admin.booking.list', ['booking_status' => 'all', 'service_type' => 'all']), AdminWorkspace::OPERATIONS, 'booking_view');

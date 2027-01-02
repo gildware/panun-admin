@@ -834,9 +834,44 @@ class BookingController extends Controller
             return redirect()->route('admin.whatsapp.conversations.index', ['channel' => 'whatsapp', 'tab' => 'bookings']);
         }
 
-        $customer = User::findByContactPhoneScoped((string) $wa->phone, CUSTOMER_USER_TYPES);
+        $openLeadId = app(\Modules\WhatsAppModule\Services\WhatsAppLeadLifecycleService::class)
+            ->openLeadIdsForBookings([$wa])[(int) $wa->id] ?? null;
+        $leadId = (int) ($openLeadId ?: $wa->lead_id ?: $request->query('lead_id'));
+        $leadModel = $leadId > 0 ? Lead::query()->find($leadId) : null;
+
+        if ($leadModel && $leadModel->lead_type === Lead::TYPE_CUSTOMER) {
+            if ($redirect = $this->redirectIfLeadBookingQuestionsMissing((int) $leadModel->id, $request)) {
+                return $redirect;
+            }
+            if (\Modules\LeadManagement\Support\LeadBookingPhone::needsIndianNumber($leadModel)) {
+                $params = ['id' => $leadModel->id];
+                if ($request->boolean('in_modal') || (string) $request->query('context') === 'lead_modal') {
+                    $params['in_modal'] = 1;
+                }
+
+                return redirect()
+                    ->route('admin.lead.show', $params)
+                    ->with('open_booking_questions', true);
+            }
+        }
+
+        $bookingPhone = $leadModel
+            ? \Modules\LeadManagement\Support\LeadBookingPhone::customerPhone($leadModel)
+            : (string) $wa->phone;
+
+        $customer = User::findByContactPhoneScoped($bookingPhone, CUSTOMER_USER_TYPES);
         if (!$customer) {
-            if (! \App\Support\ProviderPhone::isAcceptableCustomerPhone((string) $wa->phone)) {
+            if (! \App\Support\ProviderPhone::isAcceptableCustomerPhone($bookingPhone)) {
+                if ($leadModel) {
+                    $params = ['id' => $leadModel->id];
+                    if ($request->boolean('in_modal') || (string) $request->query('context') === 'lead_modal') {
+                        $params['in_modal'] = 1;
+                    }
+
+                    return redirect()
+                        ->route('admin.lead.show', $params)
+                        ->with('open_booking_questions', true);
+                }
                 Toastr::error(translate('Please enter a valid 10-digit Indian mobile number, or a foreign number starting with + and the country code.'));
                 return redirect()->route('admin.whatsapp.conversations.index', ['channel' => 'whatsapp', 'tab' => 'bookings']);
             }
@@ -845,7 +880,7 @@ class BookingController extends Controller
             $name = trim((string) ($wa->name ?? ''));
             $customer->first_name = $name !== '' ? $name : 'Customer';
             $customer->last_name = '';
-            $customer->phone = (string) $wa->phone;
+            $customer->phone = $bookingPhone;
             $customer->email = null;
             $customer->profile_image = 'default.png';
             $customer->gender = 'male';
@@ -936,9 +971,9 @@ class BookingController extends Controller
             }
         }
 
-        $openLeadId = app(\Modules\WhatsAppModule\Services\WhatsAppLeadLifecycleService::class)
-            ->openLeadIdsForBookings([$wa])[(int) $wa->id] ?? null;
-        if ($openLeadId || $wa->lead_id) {
+        if ($leadModel) {
+            $prefill['lead_id'] = (string) $leadModel->id;
+        } elseif ($openLeadId || $wa->lead_id) {
             $prefill['lead_id'] = (string) ($openLeadId ?: $wa->lead_id);
         }
 
@@ -3424,6 +3459,9 @@ class BookingController extends Controller
             $bookingQuery = $this->booking->with([
                 'category',
                 'subCategory',
+                'zone',
+                'area',
+                'service_address',
                 'comments.createdBy',
                 'comments.pinnedByUser',
                 'comments.attachments',
@@ -3768,7 +3806,7 @@ class BookingController extends Controller
         return back();
     }
 
-    public function storeFollowup(Request $request, $id): RedirectResponse
+    public function storeFollowup(Request $request, $id): RedirectResponse|\Illuminate\Http\JsonResponse
     {
         $this->authorize('booking_view');
         $booking = $this->booking->findOrFail($id);
@@ -3778,7 +3816,19 @@ class BookingController extends Controller
             return $this->redirectAfterBookingFollowup($request, $booking);
         }
         $requiresNext = $booking->requiresMandatoryNextFollowup();
-        $followupAction = $request->input('followup_action', BookingFollowup::ACTION_TAKEN);
+        $followupMode = (string) $request->input('followup_mode', 'add');
+        $followupAction = (string) $request->input('followup_action', $followupMode === 'take' ? '' : BookingFollowup::ACTION_TAKEN);
+
+        if ($followupMode === 'take' && ! in_array($followupAction, BookingFollowup::FOLLOWUP_ACTIONS, true)) {
+            $message = translate('Select_taken_or_reschedule_first');
+            if ($request->expectsJson() || $request->ajax()) {
+                return response()->json(['ok' => false, 'message' => $message], 422);
+            }
+
+            Toastr::error($message);
+
+            return $this->redirectAfterBookingFollowup($request, $booking);
+        }
 
         if (! in_array($followupAction, BookingFollowup::FOLLOWUP_ACTIONS, true)) {
             $followupAction = BookingFollowup::ACTION_TAKEN;
@@ -3836,13 +3886,16 @@ class BookingController extends Controller
         Request $request,
         Booking $booking,
         bool $requiresNext
-    ): RedirectResponse {
+    ): RedirectResponse|\Illuminate\Http\JsonResponse {
+        $request->merge(['followup_at' => now()->format('Y-m-d H:i:s')]);
+
         $validated = $request->validate([
             'for' => ['required', 'in:customer,provider'],
             'followup_at' => ['required', 'date', $this->bookingFollowupTakenAtRule()],
             'remarks' => ['nullable', 'string', 'max:1000'],
-            'contact_channel' => ['nullable', 'in:'.implode(',', BookingFollowup::CONTACT_CHANNELS)],
+            'contact_channel' => ['required', 'in:'.implode(',', BookingFollowup::CONTACT_CHANNELS)],
             'recording' => voice_recording_file_rules(),
+            'proof' => ['nullable', 'file', 'max:10240'],
             'urgency' => ['nullable', 'in:'.implode(',', BookingFollowup::URGENCIES)],
             'next_followup_at' => [
                 Rule::requiredIf(fn () => $requiresNext),
@@ -3856,6 +3909,34 @@ class BookingController extends Controller
             'recording.mimetypes' => translate('Please_upload_a_valid_audio_recording'),
             'followup_at.required' => translate('Follow_up_taken_at_is_required'),
         ]);
+
+        $lock = app(\Modules\AdminModule\Services\FollowupLockService::class);
+        $channel = (string) ($validated['contact_channel'] ?? '');
+        $pendingForProof = BookingFollowup::query()
+            ->where('booking_id', $booking->id)
+            ->where('for', $validated['for'])
+            ->where('status', 'scheduled')
+            ->orderBy('date')
+            ->first();
+        $dueForProof = $pendingForProof?->date ? Carbon::parse($pendingForProof->date) : now();
+        $hasCall = $lock->bookingHasCallSince($booking, (string) $validated['for'], $dueForProof);
+        $hasProof = $request->hasFile('proof');
+        if ($request->boolean('followup_lock')) {
+            if ($error = $lock->takenContactError($channel, $hasCall, $hasProof)) {
+                if ($request->expectsJson() || $request->ajax()) {
+                    return response()->json(['ok' => false, 'message' => $error], 422);
+                }
+
+                return redirect()->back()->withInput()->withErrors(['contact_channel' => $error]);
+            }
+        } elseif ($channel === BookingFollowup::CHANNEL_WHATSAPP && ! $hasProof) {
+            $error = translate('WhatsApp_follow_up_needs_proof');
+            if ($request->expectsJson() || $request->ajax()) {
+                return response()->json(['ok' => false, 'message' => $error], 422);
+            }
+
+            return redirect()->back()->withInput()->withErrors(['proof' => $error]);
+        }
 
         if (($validated['contact_channel'] ?? null) !== BookingFollowup::CHANNEL_CALL && $request->hasFile('recording')) {
             return redirect()
@@ -3883,6 +3964,18 @@ class BookingController extends Controller
                 'recording_mime' => $recording->getMimeType(),
                 'recording_original_name' => $recording->getClientOriginalName(),
             ];
+        }
+
+        if (($validated['contact_channel'] ?? null) === BookingFollowup::CHANNEL_WHATSAPP && $request->hasFile('proof')) {
+            $proofData = $lock->storeWhatsappProof($request->file('proof'), 'booking-followups/');
+            if (is_string($proofData)) {
+                if ($request->expectsJson() || $request->ajax()) {
+                    return response()->json(['ok' => false, 'message' => $proofData], 422);
+                }
+
+                return redirect()->back()->withInput()->withErrors(['proof' => $proofData]);
+            }
+            $recordingData = $proofData;
         }
 
         $pending = BookingFollowup::query()
@@ -3953,6 +4046,10 @@ class BookingController extends Controller
 
         Toastr::success(translate('Follow_up_added_successfully'));
 
+        if ($request->expectsJson() || $request->ajax()) {
+            return response()->json(['ok' => true, 'message' => translate('Follow_up_added_successfully')]);
+        }
+
         return $this->redirectAfterBookingFollowup($request, $booking);
     }
 
@@ -3960,12 +4057,20 @@ class BookingController extends Controller
         Request $request,
         Booking $booking,
         bool $requiresNext
-    ): RedirectResponse {
+    ): RedirectResponse|\Illuminate\Http\JsonResponse {
         $request->merge(['remarks' => trim((string) $request->input('remarks', ''))]);
+
+        $pendingForLate = BookingFollowup::query()
+            ->where('booking_id', $booking->id)
+            ->where('for', (string) $request->input('for', 'customer'))
+            ->where('status', 'scheduled')
+            ->orderBy('date')
+            ->first();
+        $lateReschedule = $pendingForLate?->date && $pendingForLate->date->isPast();
 
         $validated = $request->validate([
             'for' => ['required', 'in:customer,provider'],
-            'remarks' => ['required', 'string', 'max:1000'],
+            'remarks' => ['required', 'string', 'max:1000', $lateReschedule ? 'min:12' : 'nullable'],
             'urgency' => ['nullable', 'in:'.implode(',', BookingFollowup::URGENCIES)],
             'next_followup_at' => [
                 'required',
@@ -3973,7 +4078,8 @@ class BookingController extends Controller
                 $this->bookingFollowupFutureDateRule(),
             ],
         ], [
-            'remarks.required' => translate('Reschedule_remarks_required'),
+            'remarks.required' => $lateReschedule ? translate('Late_reschedule_reason_required') : translate('Reschedule_remarks_required'),
+            'remarks.min' => translate('Late_reschedule_reason_required'),
             'next_followup_at.required' => translate('Next_follow_up_date_is_required'),
         ]);
 
@@ -4019,12 +4125,16 @@ class BookingController extends Controller
             $booking,
             $validated['next_followup_at'],
             $validated['for'],
-            null,
+            $pending?->reason,
             null,
             $validated['urgency'] ?? BookingFollowup::URGENCY_MEDIUM
         );
 
         Toastr::success(translate('Follow_up_rescheduled_successfully'));
+
+        if ($request->expectsJson() || $request->ajax()) {
+            return response()->json(['ok' => true, 'message' => translate('Follow_up_rescheduled_successfully')]);
+        }
 
         return $this->redirectAfterBookingFollowup($request, $booking);
     }
@@ -4864,7 +4974,7 @@ class BookingController extends Controller
             $booking,
             $validated['next_followup_at'],
             $followup->for,
-            null,
+            $followup->reason,
             null,
             $validated['urgency'] ?? $followup->urgency ?? BookingFollowup::URGENCY_MEDIUM
         );
@@ -4907,6 +5017,7 @@ class BookingController extends Controller
                 'nullable',
                 'string',
                 'max:1000',
+                ($dueChanged && $followup->date && $followup->date->isPast()) ? 'min:12' : 'nullable',
             ],
             'reason' => ['nullable', 'string', 'max:1000'],
             'contact_channel' => ['nullable', 'in:'.implode(',', BookingFollowup::CONTACT_CHANNELS)],
@@ -5049,7 +5160,7 @@ class BookingController extends Controller
             $booking,
             $nextAt,
             $for,
-            null,
+            $followup->reason,
             null,
             $validated['urgency'] ?? $followup->urgency ?? BookingFollowup::URGENCY_MEDIUM
         );
@@ -5516,16 +5627,22 @@ class BookingController extends Controller
         $nextFollowupAt = null;
         $nextFollowupReason = null;
 
+        $hasExistingScheduled = BookingFollowup::query()
+            ->where('booking_id', $booking->id)
+            ->where('for', $for)
+            ->where('status', 'scheduled')
+            ->where('date', '>', now())
+            ->exists();
+        if ($bookingCanScheduleFollowup && $noNewFollowup && $booking->requiresMandatoryNextFollowup() && ! $hasExistingScheduled) {
+            return $this->redirectAfterBookingCallLog($request, $booking)
+                ->withInput()
+                ->withErrors(['no_new_followup' => translate('Open_booking_close_before_skipping_followup')]);
+        }
+
         if ($bookingCanScheduleFollowup && ! $noNewFollowup) {
             $submittedAt = trim((string) ($validated['next_followup_at'] ?? ''));
             $submittedReason = trim((string) ($validated['next_followup_reason'] ?? ''));
             $formSentFollowupFields = $request->has('next_followup_at') || $request->has('next_followup_reason');
-            $hasExistingScheduled = BookingFollowup::query()
-                ->where('booking_id', $booking->id)
-                ->where('for', $for)
-                ->where('status', 'scheduled')
-                ->where('date', '>', now())
-                ->exists();
             $mustSchedule = $booking->requiresMandatoryNextFollowup() && ! $hasExistingScheduled;
 
             if (($formSentFollowupFields && ($submittedAt !== '' || $submittedReason !== '' || $mustSchedule)) || $mustSchedule) {
@@ -5605,6 +5722,20 @@ class BookingController extends Controller
         ], $recordingData));
 
         $followup = BookingFollowup::create($followupAttrs);
+
+        $overdueScheduled = BookingFollowup::query()
+            ->where('booking_id', $booking->id)
+            ->where('for', $for)
+            ->where('status', 'scheduled')
+            ->where('date', '<=', now())
+            ->orderBy('date')
+            ->first();
+        if ($overdueScheduled) {
+            $overdueScheduled->status = 'completed';
+            $overdueScheduled->followup_at = now();
+            $overdueScheduled->due_followup_at = $overdueScheduled->date;
+            $overdueScheduled->save();
+        }
 
         if ($nextFollowupAt !== null) {
             app(BookingFollowupService::class)->schedule(

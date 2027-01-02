@@ -149,6 +149,13 @@ class BookingFollowup extends Model
         return ! empty($this->recording_path);
     }
 
+    public function hasWhatsappProof(): bool
+    {
+        $mime = (string) ($this->recording_mime ?? '');
+
+        return $this->hasRecording() && (str_starts_with($mime, 'image/') || $mime === 'application/pdf');
+    }
+
     public function hasTranscript(): bool
     {
         return ! empty($this->recording_transcript);
@@ -287,7 +294,7 @@ class BookingFollowup extends Model
     public function followupStatusLabel(): string
     {
         return match ($this->status) {
-            'rescheduled' => translate('Reschedule'),
+            'rescheduled' => translate('Cannot_take_now'),
             'completed' => translate('Taken'),
             'scheduled' => translate('Scheduled'),
             'cancelled' => translate('Cancelled'),

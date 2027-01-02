@@ -140,6 +140,13 @@ class LeadFollowup extends Model
         return ! empty($this->recording_path);
     }
 
+    public function hasWhatsappProof(): bool
+    {
+        $mime = (string) ($this->recording_mime ?? '');
+
+        return $this->hasRecording() && (str_starts_with($mime, 'image/') || $mime === 'application/pdf');
+    }
+
     public function hasTranscript(): bool
     {
         return ! empty($this->recording_transcript);
@@ -242,7 +249,7 @@ class LeadFollowup extends Model
     public function followupStatusLabel(): string
     {
         return match ($this->followup_status) {
-            self::STATUS_RESCHEDULE => translate('Reschedule'),
+            self::STATUS_RESCHEDULE => translate('Cannot_take_now'),
             default => translate('Taken'),
         };
     }

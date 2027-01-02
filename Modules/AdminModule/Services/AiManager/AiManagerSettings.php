@@ -217,6 +217,7 @@ class AiManagerSettings
                 'notifications.weekdays', 'notifications.holidays', 'notifications.outside_hours', 'notifications.max_per_hour',
                 'notifications.min_severity', 'notifications.hold_presence', 'notifications.renotify', 'notifications.renotify_hours',
                 'digest.employee_enabled', 'digest.leaders_enabled', 'digest.super_admin_enabled', 'digest.employee_at', 'digest.leaders_at',
+                'digest.daily_work_enabled', 'digest.daily_work_at',
             ],
             'escalation' => [
                 'escalation.enabled', 'escalation.chain', 'escalation.critical_minutes', 'escalation.high_minutes',

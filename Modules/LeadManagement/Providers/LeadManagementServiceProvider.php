@@ -18,6 +18,7 @@ class LeadManagementServiceProvider extends ServiceProvider
         $this->loadMigrationsFrom(module_path($this->moduleName, 'Database/Migrations'));
 
         $this->registerProgressHooks();
+        $this->registerLeadCallHooks();
 
         if ($this->app->runningInConsole()) {
             $this->commands([
@@ -25,8 +26,21 @@ class LeadManagementServiceProvider extends ServiceProvider
                 \Modules\LeadManagement\Console\WhatsAppVoiceFollowupAutoDispatchCommand::class,
                 \Modules\LeadManagement\Console\LeadSanityTestCommand::class,
                 \Modules\LeadManagement\Console\RemapSuperfoneCallEmployeesCommand::class,
+                \Modules\LeadManagement\Console\ReconcileSuperfoneWebhooksCommand::class,
             ]);
         }
+    }
+
+    private function registerLeadCallHooks(): void
+    {
+        \Modules\LeadManagement\Entities\Lead::deleted(function ($lead) {
+            try {
+                app(\Modules\LeadManagement\Services\SuperfoneCallService::class)
+                    ->releaseCallsAfterLeadDeleted((int) $lead->id);
+            } catch (\Throwable $e) {
+                report($e);
+            }
+        });
     }
 
     private function registerProgressHooks(): void
