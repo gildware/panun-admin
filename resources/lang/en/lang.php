@@ -12426,4 +12426,6 @@ _Message' => 'Customer notification for provider bid offer
   'Provider is not subscribed to this category' => 'Provider is not subscribed to this category',
   'Refund is only available for canceled bookings.' => 'Refund is only available for canceled bookings.',
   'This option is only available for ongoing bookings that still have payment pending.' => 'This option is only available for ongoing bookings that still have payment pending.',
+  'Please enter a valid 10-digit Indian mobile number, or a foreign number starting with + and the country code.' => 'Please enter a valid 10-digit Indian mobile number, or a foreign number starting with + and the country code.',
+  'Booking confirmation amount is marked paid on this lead and has been filled in as the advance.' => 'Booking confirmation amount is marked paid on this lead and has been filled in as the advance.',
 );

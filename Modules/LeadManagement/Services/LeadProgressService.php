@@ -19,6 +19,7 @@ use Modules\LeadManagement\Entities\LeadReasonFollowupOption;
 use Modules\LeadManagement\Entities\LeadStepEvent;
 use Modules\LeadManagement\Entities\LeadTypeHistory;
 use Modules\LeadManagement\Entities\SuperfoneCall;
+use Modules\LeadManagement\Support\LeadBookingPhone;
 use Modules\LeadManagement\Support\LeadProgressCatalog as C;
 use Modules\ProviderManagement\Entities\Provider;
 use Modules\UserManagement\Entities\User;
@@ -1452,6 +1453,16 @@ class LeadProgressService
         $hunt = app(LeadHuntingBoardService::class)->huntReadyFlags($data);
         $items = [];
 
+        if (LeadBookingPhone::isForeignLeadPhone($lead->phone_number)) {
+            $items[] = $this->bookedItem(
+                'indian_phone',
+                'Indian mobile number',
+                LeadBookingPhone::indianNumber($lead) !== null,
+                true,
+                C::QUALIFY
+            );
+        }
+
         $items[] = $this->bookedItem('zone', 'Zone', ! empty($data['zone_id']), true, C::QUALIFY);
         $items[] = $this->bookedItem('area', 'Area', ! empty($data['area_id']) || ! empty($hunt['area']), true, C::QUALIFY);
         $items[] = $this->bookedItem('category', 'Category', ! empty($data['service_category']), true, C::QUALIFY);
@@ -1533,6 +1544,9 @@ class LeadProgressService
         }
 
         $missingKeys = array_column($questions['missing'] ?? [], 'key');
+        if ($missingKeys === ['indian_phone']) {
+            return 'This lead uses a foreign number. Enter an Indian mobile number to create the booking.';
+        }
         $priceOnlyMissing = $missingKeys !== [] && array_diff($missingKeys, ['price_quoted', 'quoted_price', 'price_agreed', 'customer_price_note', 'confirmation_amount']) === [];
         if ($priceOnlyMissing && (in_array('price_quoted', $missingKeys, true) || in_array('quoted_price', $missingKeys, true))) {
             return 'The price is not quoted yet. Enter the quote, then ask whether the customer agreed.';
@@ -1588,6 +1602,7 @@ class LeadProgressService
                 'price_quoted' => $this->progressQuoteNotNeeded($progress) || ! empty($progress?->quoted_price)
                     ? '1'
                     : (($this->progressQuotesAfterVisit($progress) || $this->progressHasNoQuote($progress)) ? '0' : '1'),
+                'indian_booking_phone' => (string) ($data['indian_booking_phone'] ?? ''),
             ],
         ];
     }
@@ -1642,6 +1657,10 @@ class LeadProgressService
                     'created_by' => Auth::id(),
                 ]);
             }
+        }
+
+        if (array_key_exists('indian_booking_phone', $input) && trim((string) $input['indian_booking_phone']) !== '') {
+            LeadBookingPhone::saveIndianNumber($lead, (string) $input['indian_booking_phone']);
         }
 
         $progress = $this->ensure($lead);

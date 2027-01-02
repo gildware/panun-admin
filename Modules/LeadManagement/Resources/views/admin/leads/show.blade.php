@@ -3160,6 +3160,35 @@
                 return (questions.missing || []).map(function (item) { return item.key; });
             }
 
+            function indianPhoneMissing() {
+                return missingKeys().indexOf('indian_phone') !== -1;
+            }
+
+            function indianPhoneDigits() {
+                var digits = (($('#lead-booked-indian-phone').val() || '').toString().replace(/\D+/g, ''));
+                if (digits.length === 12 && digits.indexOf('91') === 0) digits = digits.slice(2);
+                if (digits.length === 11 && digits.indexOf('0') === 0) digits = digits.slice(1);
+                return digits;
+            }
+
+            function indianPhoneValid() {
+                return /^[6-9]\d{9}$/.test(indianPhoneDigits());
+            }
+
+            function otherMissingBesidesIndian() {
+                return (questions.missing || []).filter(function (item) {
+                    return item && item.key !== 'indian_phone';
+                });
+            }
+
+            function syncIndianPhoneField() {
+                var show = indianPhoneMissing();
+                $('#lead-booked-indian-wrap').toggleClass('d-none', !show);
+                if (show && values().indian_booking_phone && !$('#lead-booked-indian-phone').val()) {
+                    $('#lead-booked-indian-phone').val(values().indian_booking_phone);
+                }
+            }
+
             function quoteEntered() {
                 return (($('#lead-booked-quote').val() || '').toString().trim() !== '');
             }
@@ -3677,6 +3706,7 @@
                     progress_quoted_price: quotedYes ? (($('#lead-booked-quote').val() || '').toString().trim() || null) : null,
                     progress_price_agreed: quotedYes && priceAgreedYes() ? 1 : 0,
                     progress_customer_price_note: quotedYes && priceAgreedNo() ? (($('#lead-booked-customer-said').val() || '').toString().trim() || null) : null,
+                    indian_booking_phone: indianPhoneMissing() ? (indianPhoneDigits() || null) : null,
                     context: createContext,
                     in_modal: createContext === 'lead_modal' ? 1 : 0
                 };
@@ -3727,11 +3757,16 @@
                 var copy = 'Finish the missing lead steps, then create the booking.';
                 if (!missing.length) {
                     copy = 'This lead is ready for booking.';
+                } else if (missing.length === 1 && missing[0].key === 'indian_phone') {
+                    copy = 'This lead uses a foreign number. Enter an Indian mobile number to create the booking.';
+                } else if (missing.some(function (item) { return item.key === 'indian_phone'; })) {
+                    copy = 'This lead uses a foreign number. Enter an Indian mobile number, then finish the remaining booking details.';
                 } else if (missing.length === 1 && missing[0].key === 'confirmation_amount') {
                     copy = 'Collect the booking confirmation amount, then create the booking.';
                 } else if (missing.some(function (item) { return item.key === 'price_agreed'; })) {
                     copy = 'The customer has not agreed the price yet. Keep negotiating, or cancel the lead.';
                 }
+                syncIndianPhoneField();
                 $('#lead-booking-gate-copy').text(copy);
                 $('#lead-booking-gate-count').text(missing.length ? (missing.length + ' still needed') : 'Ready');
                 var preferred = ['job_text', 'quoted_price', 'discussion_mode', 'datetime', 'urgency', 'available_provider'];
@@ -3748,6 +3783,7 @@
                 $saved.toggleClass('d-none', !saved.length);
                 var grouped = {};
                 missing.forEach(function (item) {
+                    if (item && item.key === 'indian_phone') return;
                     var step = item.step || 'qualify';
                     grouped[step] = grouped[step] || [];
                     grouped[step].push(item);
@@ -3764,8 +3800,15 @@
                     $list.append($group);
                 });
                 var firstStep = missing[0] && missing[0].step ? missing[0].step : '';
+                if (indianPhoneMissing() && !otherMissingBesidesIndian().length) {
+                    $continueBtn.prop('disabled', !indianPhoneValid()).text('Continue to booking');
+                    $continueBtn.data('lp-goto-step', '');
+                    $continueBtn.data('lp-save-indian', '1');
+                    return;
+                }
                 $continueBtn.prop('disabled', false).text(firstStep ? ('Go to ' + bookingStepLabel(firstStep)) : 'Close');
                 $continueBtn.data('lp-goto-step', firstStep);
+                $continueBtn.data('lp-save-indian', indianPhoneMissing() ? '1' : '');
             }
 
             window.openLeadBookingQuestions = function (url, targetTop) {
@@ -3799,24 +3842,46 @@
             });
 
             $continueBtn.on('click', function () {
-                var step = ($continueBtn.data('lp-goto-step') || '').toString();
-                if (typeof window.leadHideModal === 'function') window.leadHideModal($modal);
-                else if (window.bootstrap) bootstrap.Modal.getInstance(document.getElementById('leadCreateBookingModal'))?.hide();
-                if (!step) return;
-                var stepBtn = document.querySelector('#lead-progress [data-lp-step="' + step + '"]');
-                if (stepBtn) stepBtn.click();
-                var panel = document.querySelector('#lead-progress [data-lp-step-panel="' + step + '"]');
-                if (panel) panel.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                if (step === 'qualify') {
-                    var customerModal = document.getElementById('leadCustomerModal');
-                    if (customerModal && window.bootstrap) bootstrap.Modal.getOrCreateInstance(customerModal).show();
+                var goToStep = function () {
+                    var step = ($continueBtn.data('lp-goto-step') || '').toString();
+                    if (typeof window.leadHideModal === 'function') window.leadHideModal($modal);
+                    else if (window.bootstrap) bootstrap.Modal.getInstance(document.getElementById('leadCreateBookingModal'))?.hide();
+                    if (!step) return;
+                    var stepBtn = document.querySelector('#lead-progress [data-lp-step="' + step + '"]');
+                    if (stepBtn) stepBtn.click();
+                    var panel = document.querySelector('#lead-progress [data-lp-step-panel="' + step + '"]');
+                    if (panel) panel.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                    if (step === 'qualify') {
+                        var customerModal = document.getElementById('leadCustomerModal');
+                        if (customerModal && window.bootstrap) bootstrap.Modal.getOrCreateInstance(customerModal).show();
+                    }
+                };
+                if (($continueBtn.data('lp-save-indian') || '').toString() === '1') {
+                    if (!indianPhoneValid()) {
+                        toastError('Enter a valid 10-digit Indian mobile number.');
+                        $('#lead-booked-indian-phone').trigger('focus');
+                        return;
+                    }
+                    saveBookingQuestions(function (res) {
+                        if (res && res.booking_questions && res.booking_questions.ready) {
+                            goToCreate(res.create_url || pendingCreateUrl);
+                            return;
+                        }
+                        renderBookingGate();
+                        goToStep();
+                    }, { allowIncomplete: otherMissingBesidesIndian().length > 0 });
+                    return;
                 }
+                goToStep();
             });
 
             $modal.on('shown.bs.modal', renderBookingGate);
             $modal.on('input change', 'input, textarea, select', function () {
                 if (prefilling) return;
                 renderChecks();
+                if (indianPhoneMissing() && !otherMissingBesidesIndian().length) {
+                    $continueBtn.prop('disabled', !indianPhoneValid());
+                }
             });
             $('#lead-booked-zone').on('change', function () {
                 if (prefilling) return;

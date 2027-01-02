@@ -436,6 +436,58 @@ class LeadBookingQuestionsTest extends TestCase
         $this->assertContains('confirmation_amount', array_column($questions['missing'], 'key'));
     }
 
+    public function test_foreign_lead_requires_an_indian_mobile_before_booking(): void
+    {
+        $lead = $this->customerLead([
+            'zone_id' => 'zone-1',
+            'area_id' => '11',
+            'service_category' => 'cat-1',
+            'service_subcategory' => 'sub-1',
+            'estimated_service_at' => '2026-12-31 10:00:00',
+            'service_description' => 'Kitchen sink is blocked',
+        ]);
+        $lead->update(['phone_number' => '971585788217']);
+
+        LeadProgress::query()->where('lead_id', $lead->id)->update([
+            'urgency' => 'today',
+            'discussion_mode' => 'direct_call',
+            'quoted_price' => 1500,
+            'price_agreed' => 1,
+            'no_quote' => 0,
+            'advance_status' => 'paid',
+        ]);
+        LeadProviderAttempt::query()->create([
+            'lead_id' => $lead->id,
+            'provider_name' => 'Available plumber',
+            'response' => 'available',
+        ]);
+
+        $service = app(LeadProgressService::class);
+        $questions = $service->bookingQuestions($lead->fresh());
+
+        $this->assertFalse($questions['ready']);
+        $this->assertContains('indian_phone', array_column($questions['missing'], 'key'));
+        $this->assertSame(
+            'This lead uses a foreign number. Enter an Indian mobile number to create the booking.',
+            $service->bookingQuestionsMessage($questions)
+        );
+
+        $service->applyBookedDetails($lead->fresh(), ['indian_booking_phone' => '9876543210']);
+        $questions = $service->bookingQuestions($lead->fresh());
+
+        $this->assertTrue($questions['ready']);
+        $this->assertSame('9876543210', $questions['values']['indian_booking_phone']);
+        $this->assertSame('971585788217', $lead->fresh()->phone_number);
+    }
+
+    public function test_indian_lead_does_not_ask_for_another_mobile(): void
+    {
+        $lead = $this->customerLead();
+        $keys = array_column(app(LeadProgressService::class)->bookingQuestions($lead)['items'], 'key');
+
+        $this->assertNotContains('indian_phone', $keys);
+    }
+
     /**
      * @param  array<string, mixed>  $data
      */

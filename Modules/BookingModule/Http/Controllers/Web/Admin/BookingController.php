@@ -679,11 +679,19 @@ class BookingController extends Controller
             return $redirect;
         }
 
+        if (\Modules\LeadManagement\Support\LeadBookingPhone::needsIndianNumber($leadModel)) {
+            return redirect()
+                ->route('admin.lead.show', $leadModel->id)
+                ->with('open_booking_questions', true);
+        }
+
+        $bookingPhone = \Modules\LeadManagement\Support\LeadBookingPhone::customerPhone($leadModel);
+
         // Try to find existing customer by phone; otherwise create one
-        $customer = User::findByContactPhoneScoped((string) $leadModel->phone_number, CUSTOMER_USER_TYPES);
+        $customer = User::findByContactPhoneScoped($bookingPhone, CUSTOMER_USER_TYPES);
 
         if (!$customer) {
-            if (! \App\Support\ProviderPhone::isAcceptableCustomerPhone((string) $leadModel->phone_number)) {
+            if (! \App\Support\ProviderPhone::isAcceptableCustomerPhone($bookingPhone)) {
                 Toastr::error(translate('Please enter a valid 10-digit Indian mobile number, or a foreign number starting with + and the country code.'));
                 return redirect()->route('admin.lead.show', $leadModel->id);
             }
@@ -691,7 +699,7 @@ class BookingController extends Controller
             $customer = new User();
             $customer->first_name = $leadModel->name;
             $customer->last_name = '';
-            $customer->phone = $leadModel->phone_number;
+            $customer->phone = $bookingPhone;
             $customer->email = null;
             $customer->profile_image = 'default.png';
             $customer->gender = 'male';

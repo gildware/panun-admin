@@ -316,20 +316,25 @@ final class PaymentLinkSettlementService
 
     private function customerForLead(Lead $lead): User
     {
-        $customer = User::findByContactPhoneScoped((string) $lead->phone_number, CUSTOMER_USER_TYPES);
+        if (\Modules\LeadManagement\Support\LeadBookingPhone::needsIndianNumber($lead)) {
+            throw ValidationException::withMessages(['lead_id' => translate('This lead uses a foreign number. Enter an Indian mobile number to create the booking.')]);
+        }
+
+        $bookingPhone = \Modules\LeadManagement\Support\LeadBookingPhone::customerPhone($lead);
+        $customer = User::findByContactPhoneScoped($bookingPhone, CUSTOMER_USER_TYPES);
         if ($customer) {
             return $customer;
         }
 
         if (class_exists(\App\Support\ProviderPhone::class)
-            && ! \App\Support\ProviderPhone::isAcceptableCustomerPhone((string) $lead->phone_number)) {
+            && ! \App\Support\ProviderPhone::isAcceptableCustomerPhone($bookingPhone)) {
             throw ValidationException::withMessages(['lead_id' => translate('Please enter a valid 10-digit Indian mobile number, or a foreign number starting with + and the country code.')]);
         }
 
         $customer = new User();
         $customer->first_name = $lead->name ?: translate('Customer');
         $customer->last_name = '';
-        $customer->phone = $lead->phone_number;
+        $customer->phone = $bookingPhone;
         $customer->email = null;
         $customer->profile_image = 'default.png';
         $customer->gender = 'male';

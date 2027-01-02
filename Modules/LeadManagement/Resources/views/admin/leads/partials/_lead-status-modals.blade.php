@@ -107,6 +107,11 @@
                             {{ $statusCurrentName }}
                         </div>
                     </div>
+                    <div class="mb-3 d-none" id="lead-booked-indian-wrap">
+                        <label class="form-label" for="lead-booked-indian-phone">Indian mobile number <span class="text-danger">*</span></label>
+                        <input type="text" id="lead-booked-indian-phone" class="form-control" inputmode="numeric" maxlength="15" autocomplete="tel" placeholder="10-digit Indian mobile" value="{{ $bookedValues['indian_booking_phone'] ?? '' }}">
+                        <div class="lead-status-modal__help">This lead uses a foreign number. Enter an Indian mobile so the booking can be created. The foreign number stays on the lead.</div>
+                    </div>
                     <div class="lead-booking-gate" id="lead-booking-gate">
                         <div class="lead-booking-gate__hero">
                             <div>

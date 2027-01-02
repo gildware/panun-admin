@@ -3593,12 +3593,17 @@ class LeadController extends Controller
             'allow_incomplete' => 'nullable|boolean',
             'context' => 'nullable|string|max:32',
             'in_modal' => 'nullable|boolean',
+            'indian_booking_phone' => 'nullable|string|max:32',
         ]);
 
         $progressService = app(\Modules\LeadManagement\Services\LeadProgressService::class);
         $changeLogService = app(LeadChangeLogService::class);
         $oldData = $this->latestTypeHistoryData($lead->id, Lead::TYPE_CUSTOMER);
-        $progressService->applyBookedDetails($lead, $request->all());
+        try {
+            $progressService->applyBookedDetails($lead, $request->all());
+        } catch (\InvalidArgumentException $e) {
+            return response()->json(['message' => $e->getMessage()], 422);
+        }
         $newData = $this->latestTypeHistoryData($lead->id, Lead::TYPE_CUSTOMER);
         if ($oldData !== $newData) {
             $changeLogService->record(
@@ -3611,7 +3616,7 @@ class LeadController extends Controller
         $questions = $progressService->bookingQuestions($lead);
         if (! $questions['ready'] && ! $request->boolean('allow_incomplete')) {
             return response()->json([
-                'message' => 'Fill the missing booking details.',
+                'message' => $progressService->bookingQuestionsMessage($questions) ?: 'Fill the missing booking details.',
                 'booking_questions_missing' => true,
                 'booking_questions' => $questions,
             ], 422);
