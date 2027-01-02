@@ -41,6 +41,7 @@ use Modules\WhatsAppModule\Support\WhatsAppAdminUnread;
 use Modules\WhatsAppModule\Support\WhatsAppChatHandler;
 use Modules\WhatsAppModule\Support\WhatsAppChatStatusBucket;
 use Modules\WhatsAppModule\Support\WhatsAppMessageTime;
+use Modules\WhatsAppModule\Support\WhatsAppPhoneDisplay;
 use Modules\WhatsAppModule\Support\WhatsAppThreadPhoneKeys;
 
 class WhatsAppController extends Controller
@@ -3301,8 +3302,7 @@ class WhatsAppController extends Controller
      */
     private function formatWhatsappChatDisplayLine(string $rawPhone, ?string $whatsappUserName, array $systemLink): string
     {
-        $digits = preg_replace('/\D+/', '', $rawPhone) ?? '';
-        $phoneDisplay = $digits === '' ? '—' : (strlen($digits) > 10 ? substr($digits, -10) : $digits);
+        $phoneDisplay = WhatsAppPhoneDisplay::format($rawPhone);
         $wa = trim((string) ($whatsappUserName ?? ''));
         $kind = $systemLink['kind'] ?? 'none';
         $cust = $systemLink['customer'] ?? null;

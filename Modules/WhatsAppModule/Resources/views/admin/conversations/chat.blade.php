@@ -5,6 +5,7 @@
 @push('css_or_js')
     @include('whatsappmodule::admin.partials.social-inbox-page-surface-css')
     <link rel="stylesheet" href="{{ asset('assets/whatsapp-module/css/wa-template-picker.css') }}?v={{ @filemtime(public_path('assets/whatsapp-module/css/wa-template-picker.css')) ?: 1 }}"/>
+    <link rel="stylesheet" href="{{ asset('assets/whatsapp-module/css/wa-phone-display.css') }}?v={{ @filemtime(public_path('assets/whatsapp-module/css/wa-phone-display.css')) ?: 1 }}"/>
     <link rel="stylesheet" href="{{ asset('assets/whatsapp-module/css/wa-template-vars-autofill.css') }}?v={{ @filemtime(public_path('assets/whatsapp-module/css/wa-template-vars-autofill.css')) ?: 1 }}"/>
     <style>
         .wa-msg-bubble {
@@ -900,6 +901,7 @@
 @push('script')
     <script src="{{ asset('assets/whatsapp-module/js/wa-template-vars-autofill.js') }}?v={{ @filemtime(public_path('assets/whatsapp-module/js/wa-template-vars-autofill.js')) ?: 1 }}"></script>
     <script src="{{ asset('assets/whatsapp-module/js/wa-template-picker.js') }}?v={{ @filemtime(public_path('assets/whatsapp-module/js/wa-template-picker.js')) ?: 1 }}"></script>
+    <script src="{{ asset('assets/whatsapp-module/js/wa-phone-display.js') }}?v={{ @filemtime(public_path('assets/whatsapp-module/js/wa-phone-display.js')) ?: 1 }}"></script>
     <script>
         (function () {
             var cm = document.querySelector('.wa-chat-standalone-messages');
@@ -1628,11 +1630,14 @@
             }
 
             function formatPhoneDisplay(phone) {
+                if (window.WaPhoneDisplay && typeof window.WaPhoneDisplay.format === 'function') {
+                    return window.WaPhoneDisplay.format(phone);
+                }
                 var digits = String(phone || '').replace(/\D+/g, '');
                 if (!digits) {
                     return '—';
                 }
-                return digits.length > 10 ? digits.slice(-10) : digits;
+                return digits;
             }
 
             function waForwardChatsFilter(items, q) {

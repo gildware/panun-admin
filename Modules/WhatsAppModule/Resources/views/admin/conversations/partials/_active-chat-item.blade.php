@@ -33,7 +33,7 @@
      role="button"
      @if($isSelected) aria-current="true" @endif>
     <div class="d-flex justify-content-between align-items-center gap-2">
-        <strong class="text-truncate min-w-0{{ $hasUnread ? ' text-white' : '' }}" title="{{ e($displayLine) }}">{{ $displayLine }}</strong>
+        <strong class="min-w-0{{ $hasUnread ? ' text-white' : '' }}" title="{{ e($displayLine) }}">{!! \Modules\WhatsAppModule\Support\WhatsAppPhoneDisplay::chatTitleHtml($phone, $displayLine) !!}</strong>
         <div class="flex-shrink-0">
             @include('whatsappmodule::admin.conversations.partials.system-link-pills', [
                 'systemLink' => $chat->system_link ?? [],

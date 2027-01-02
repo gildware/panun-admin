@@ -5,6 +5,7 @@
 @push('css_or_js')
     <link rel="stylesheet" href="{{ asset('assets/admin-module/plugins/select2/select2.min.css') }}"/>
     <link rel="stylesheet" href="{{ asset('assets/whatsapp-module/css/wa-template-picker.css') }}?v={{ @filemtime(public_path('assets/whatsapp-module/css/wa-template-picker.css')) ?: 1 }}"/>
+    <link rel="stylesheet" href="{{ asset('assets/whatsapp-module/css/wa-phone-display.css') }}?v={{ @filemtime(public_path('assets/whatsapp-module/css/wa-phone-display.css')) ?: 1 }}"/>
     <link rel="stylesheet" href="{{ asset('assets/whatsapp-module/css/wa-template-vars-autofill.css') }}?v={{ @filemtime(public_path('assets/whatsapp-module/css/wa-template-vars-autofill.css')) ?: 1 }}"/>
     <style>
         /* WABA template picker when session is closed — custom polished composer + Select2 searchable list + modal full preview */
@@ -1230,17 +1231,16 @@
         $waFsQuery = $waFs ? ['fullscreen' => 1] : [];
         $waExitQ = collect(request()->query())->except('fullscreen')->all();
         $waExitFullscreenUrl = route('admin.whatsapp.conversations.index', array_merge(['channel' => $waCh], $waExitQ));
-        // UI only: show last 10 digits. Full number stays in data-phone / hidden input for send + API.
+        // UI only: clip Indian mobiles to 10 digits; keep full international numbers otherwise.
         $displayPhone = function ($phone) {
-            $digits = preg_replace('/\D+/', '', (string) $phone);
-            if (!$digits) {
-                return '—';
-            }
-            return strlen($digits) > 10 ? substr($digits, -10) : $digits;
+            return \Modules\WhatsAppModule\Support\WhatsAppPhoneDisplay::format($phone);
         };
         $waInboxCh = request()->route('channel') ?? 'whatsapp';
         $socialInboxChannel = $waInboxCh;
     @endphp
+    @push('script')
+        <script src="{{ asset('assets/whatsapp-module/js/wa-phone-display.js') }}?v={{ @filemtime(public_path('assets/whatsapp-module/js/wa-phone-display.js')) ?: 1 }}"></script>
+    @endpush
     <div class="main-content social-inbox-page social-inbox-page--{{ $socialInboxChannel }} {{ $waFs ? 'wa-social-inbox-fs-page' : '' }} {{ in_array(($tab ?? ''), ['chats', 'human_support'], true) ? 'wa-whatsapp-chats-split-page' : '' }}">
         <div class="container-fluid {{ $waFs ? 'py-2' : '' }}">
             @php
@@ -1940,6 +1940,7 @@
                 @push('script')
                 <script src="{{ asset('assets/whatsapp-module/js/wa-template-vars-autofill.js') }}?v={{ @filemtime(public_path('assets/whatsapp-module/js/wa-template-vars-autofill.js')) ?: 1 }}"></script>
                 <script src="{{ asset('assets/whatsapp-module/js/wa-template-picker.js') }}?v={{ @filemtime(public_path('assets/whatsapp-module/js/wa-template-picker.js')) ?: 1 }}"></script>
+                <script src="{{ asset('assets/whatsapp-module/js/wa-phone-display.js') }}?v={{ @filemtime(public_path('assets/whatsapp-module/js/wa-phone-display.js')) ?: 1 }}"></script>
                 <script>
 (function() {
     if (typeof window.__waDestroyChatsInbox === 'function') {
@@ -2843,9 +2844,12 @@
     }
 
     function formatPhoneDisplay(phone) {
+        if (window.WaPhoneDisplay && typeof window.WaPhoneDisplay.format === 'function') {
+            return window.WaPhoneDisplay.format(phone);
+        }
         var digits = String(phone || '').replace(/\D+/g, '');
         if (!digits) return '—';
-        return digits.length > 10 ? digits.slice(-10) : digits;
+        return digits;
     }
 
     function waNormalizeWaDigits(p) {
@@ -2971,8 +2975,12 @@
             '<div class="wa-chat-preview fz-12 flex-grow-1 min-w-0 text-muted"></div></div>';
         var titleEl = el.querySelector('strong');
         if (titleEl) {
-            titleEl.textContent = line;
-            titleEl.setAttribute('title', line);
+            if (window.WaPhoneDisplay && typeof window.WaPhoneDisplay.setChatTitle === 'function') {
+                window.WaPhoneDisplay.setChatTitle(titleEl, phone, line);
+            } else {
+                titleEl.textContent = line;
+            }
+            titleEl.setAttribute('title', phone);
         }
         itemsEl.insertBefore(el, itemsEl.firstChild);
         bindActiveChatListClicks(itemsEl);
@@ -3148,14 +3156,19 @@
         stickyFocusMessageId = !isNaN(parsedFocus) ? parsedFocus : null;
         waClearReplyTarget();
 
-        // Always store full DB phone for POST; header is display-only (last 10 digits).
+        // Always store full DB phone for POST; header is display-only.
         var replyPhoneEl = document.getElementById('whatsapp-reply-phone');
         if (replyPhoneEl) replyPhoneEl.value = phone;
         var headerLine = document.getElementById('whatsapp-chat-phone-line');
         var listItem = waFindChatListItem(phone);
         var displayLine = listItem ? (listItem.getAttribute('data-wa-display-line') || '') : '';
         if (headerLine) {
-            headerLine.textContent = displayLine || formatPhoneDisplay(phone);
+            var headerText = displayLine || formatPhoneDisplay(phone);
+            if (window.WaPhoneDisplay && typeof window.WaPhoneDisplay.setChatTitle === 'function') {
+                window.WaPhoneDisplay.setChatTitle(headerLine, phone, headerText);
+            } else {
+                headerLine.textContent = headerText;
+            }
             headerLine.setAttribute('title', phone);
         }
         var phEl = document.getElementById('whatsapp-chat-placeholder');
@@ -4250,9 +4263,7 @@
     }
 
     function waConvLeadsFormatPhoneDisplay(phoneRaw) {
-        var digits = String(phoneRaw || '').replace(/\D+/g, '');
-        if (!digits) return '—';
-        return digits.length > 10 ? digits.slice(-10) : digits;
+        return formatPhoneDisplay(phoneRaw);
     }
 
     function waConvLeadsRenderTable(leads) {
@@ -4757,7 +4768,11 @@
                     }
                     var headerLineAfter = document.getElementById('whatsapp-chat-phone-line');
                     if (headerLineAfter && res.display_line) {
-                        headerLineAfter.textContent = res.display_line;
+                        if (window.WaPhoneDisplay && typeof window.WaPhoneDisplay.setChatTitle === 'function') {
+                            window.WaPhoneDisplay.setChatTitle(headerLineAfter, currentPhone || '', res.display_line);
+                        } else {
+                            headerLineAfter.textContent = res.display_line;
+                        }
                     }
                     waRenderAdAttribution(res.ad_attribution || null);
                     waCustomerName = (res.customer_name != null && res.customer_name !== undefined)
@@ -6155,9 +6170,9 @@
                                     <td>{{ $lead->lead_id ?? $lead->id ?? '—' }}</td>
                                     <td>
                                         <span class="wa-request-phone">
-                                            {{ $waProviderPhone }}
+                                            @include('whatsappmodule::admin.conversations.partials._phone-display', ['phone' => $lead->phone ?? null, 'text' => $waProviderPhone])
                                             @if($waProviderPhone !== '—')
-                                                @include('adminmodule::partials._copy-phone-btn', ['phone' => $waProviderPhone])
+                                                @include('adminmodule::partials._copy-phone-btn', ['phone' => $lead->phone ?? $waProviderPhone])
                                             @endif
                                         </span>
                                     </td>
@@ -6332,9 +6347,9 @@
                                             $waBookingPhone = $displayPhone($booking->phone ?? null);
                                         @endphp
                                         <span class="wa-request-phone">
-                                            {{ $waBookingPhone }}
+                                            @include('whatsappmodule::admin.conversations.partials._phone-display', ['phone' => $booking->phone ?? null, 'text' => $waBookingPhone])
                                             @if($waBookingPhone !== '—')
-                                                @include('adminmodule::partials._copy-phone-btn', ['phone' => $waBookingPhone])
+                                                @include('adminmodule::partials._copy-phone-btn', ['phone' => $booking->phone ?? $waBookingPhone])
                                             @endif
                                         </span>
                                     </td>
@@ -6514,7 +6529,7 @@
                             <?php if (($users ?? collect())->isNotEmpty()) { ?>
                                 @foreach($users as $waUser)
                                 <tr id="wa-s-u-{{ (int) ($waUser->id ?? 0) }}">
-                                    <td>{{ $displayPhone($waUser->phone ?? null) }}</td>
+                                    <td>@include('whatsappmodule::admin.conversations.partials._phone-display', ['phone' => $waUser->phone ?? null])</td>
                                     <td>{{ $waUser->name ?? '—' }}</td>
                                     <td class="text-break">{{ $waUser->email ?? '—' }}</td>
                                     <td class="align-middle">
@@ -6606,9 +6621,12 @@
     var strWaNoneM = {!! json_encode(translate('whatsapp_not_in_system')) !!};
 
     function formatPhoneDisplay(phone) {
+        if (window.WaPhoneDisplay && typeof window.WaPhoneDisplay.format === 'function') {
+            return window.WaPhoneDisplay.format(phone);
+        }
         var digits = String(phone || '').replace(/\D+/g, '');
         if (!digits) return '—';
-        return digits.length > 10 ? digits.slice(-10) : digits;
+        return digits;
     }
 
     function escapeHtml(value) {
@@ -6715,7 +6733,7 @@
                         var u = data.user || {};
                         var type = (u.type || '').toUpperCase();
                         var html = '<div class="row mb-3">';
-                        html += '<div class="col-md-6"><strong>Phone</strong><br>' + formatPhoneDisplay(u.phone) + '</div>';
+                        html += '<div class="col-md-6"><strong>Phone</strong><br>' + (window.WaPhoneDisplay ? window.WaPhoneDisplay.html(u.phone) : formatPhoneDisplay(u.phone)) + '</div>';
                         html += '<div class="col-md-6"><strong>Name</strong><br>' + (u.name || '—') + '</div>';
                         html += '<div class="col-md-6 mt-2"><strong>{{ translate('Email') }}</strong><br>' + (u.email || '—') + '</div>';
                         html += '<div class="col-12 mt-2"><strong>{{ translate('In system') }}</strong><br>' + renderSystemLinkFromApi(data.system_link) + '</div>';
@@ -6844,11 +6862,14 @@
                     }
 
                     function formatPhoneDisplay(phone) {
+                        if (window.WaPhoneDisplay && typeof window.WaPhoneDisplay.format === 'function') {
+                            return window.WaPhoneDisplay.format(phone);
+                        }
                         var digits = String(phone || '').replace(/\D+/g, '');
                         if (!digits) {
                             return '—';
                         }
-                        return digits.length > 10 ? digits.slice(-10) : digits;
+                        return digits;
                     }
 
                     function waBuildConvUrl(tab, queryObj) {
@@ -6955,7 +6976,7 @@
                                 ph +
                                 '">' +
                                 '<div class="fw-medium text-truncate">' +
-                                escapeHtml(label) +
+                                (window.WaPhoneDisplay ? window.WaPhoneDisplay.html(c.phone, label) : escapeHtml(label)) +
                                 '</div>' +
                                 '<div class="small text-muted text-truncate">' +
                                 prev +

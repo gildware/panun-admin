@@ -1,11 +1,6 @@
 @php
     $displayPhone = $displayPhone ?? function ($phone) {
-        $digits = preg_replace('/\D+/', '', (string) $phone);
-        if (!$digits) {
-            return '—';
-        }
-
-        return strlen($digits) > 10 ? substr($digits, -10) : $digits;
+        return \Modules\WhatsAppModule\Support\WhatsAppPhoneDisplay::format($phone);
     };
 @endphp
 @foreach($chats ?? collect() as $chat)

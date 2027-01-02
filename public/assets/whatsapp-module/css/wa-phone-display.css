@@ -1,0 +1,45 @@
+.wa-phone-flag {
+    display: inline-block;
+    width: 16px;
+    height: 11px;
+    margin-right: 0.35rem;
+    vertical-align: -1px;
+    flex-shrink: 0;
+    box-shadow: 0 0 0 1px rgba(15, 23, 42, 0.08);
+}
+
+.wa-phone-label {
+    min-width: 0;
+}
+
+.whatsapp-chat-item strong,
+.wa-header-title {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    min-width: 0;
+    max-width: 100%;
+}
+
+.wa-phone-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    min-width: 0;
+}
+
+.wa-phone-number {
+    flex-shrink: 0;
+    white-space: nowrap;
+}
+
+.whatsapp-chat-item .wa-phone-flag,
+.wa-header-title .wa-phone-flag,
+.wa-request-phone .wa-phone-flag {
+    margin-top: 1px;
+}
+
+.whatsapp-chat-item.bg-primary .wa-phone-flag,
+.whatsapp-chat-item.text-white .wa-phone-flag {
+    box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.35);
+}
