@@ -2551,6 +2551,7 @@ class CallWrapupService
             'admin.calls.booking-search',
             'admin.calls.recording',
             'admin.calls.recording.download',
+            'admin.staff-presence.heartbeat',
         )) {
             return true;
         }

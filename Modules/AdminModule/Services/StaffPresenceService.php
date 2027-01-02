@@ -29,11 +29,17 @@ class StaffPresenceService
     public const AWAY_SNOOZE_SECONDS = 120;
 
     /**
+     * Ignore a hidden-tab heartbeat that arrives just after a visible heartbeat
+     * from the same browser. Multi-tab work otherwise races into Background.
+     */
+    public const VISIBLE_TAB_GRACE_SECONDS = 10;
+
+    /**
      * Minimum time without a heartbeat before marking a staff member Offline and starting an offline gap.
      */
     public function offlineThresholdSeconds(): int
     {
-        $minutes = (int) ($this->shiftService()->settings()->offline_timeout_minutes ?? 5);
+        $minutes = (int) ($this->shiftService()->settings()->offline_timeout_minutes ?? 10);
 
         return max(60, $minutes * 60);
     }
@@ -293,6 +299,7 @@ class StaffPresenceService
         $deviceType = $resolvedDevice['device_type'];
         $deviceKey = isset($telemetry['device_key']) ? (string) $telemetry['device_key'] : null;
         $sessionId = isset($telemetry['session_id']) ? (string) $telemetry['session_id'] : null;
+        $visibility = $this->resolveHeartbeatVisibility($user, $deviceKey, $sessionId, $visibility, $now);
 
         $currentStored = (string) ($user->staff_presence_status ?? self::STATUS_OFFLINE);
         $isManualBreakOrBusy = in_array($currentStored, [self::STATUS_ON_BREAK, self::STATUS_AWAY], true);
@@ -3105,5 +3112,35 @@ class StaffPresenceService
         }
 
         return $user->last_seen_at->greaterThan(Carbon::now()->subSeconds($this->offlineThresholdSeconds()));
+    }
+
+    private function resolveHeartbeatVisibility(
+        User $user,
+        ?string $deviceKey,
+        ?string $sessionId,
+        string $visibility,
+        CarbonInterface $now
+    ): string {
+        $cacheKey = $this->visibleHeartbeatCacheKey($user, $deviceKey, $sessionId);
+
+        if ($visibility === 'visible') {
+            Cache::put($cacheKey, $now->getTimestamp(), 120);
+
+            return 'visible';
+        }
+
+        $lastVisibleAt = Cache::get($cacheKey);
+        if (is_numeric($lastVisibleAt) && ($now->getTimestamp() - (int) $lastVisibleAt) <= self::VISIBLE_TAB_GRACE_SECONDS) {
+            return 'visible';
+        }
+
+        return $visibility === 'hidden' ? 'hidden' : 'visible';
+    }
+
+    private function visibleHeartbeatCacheKey(User $user, ?string $deviceKey, ?string $sessionId): string
+    {
+        $device = trim((string) ($deviceKey ?: $sessionId ?: 'unknown'));
+
+        return 'staff_presence_visible:'.$user->id.':'.sha1($device);
     }
 }

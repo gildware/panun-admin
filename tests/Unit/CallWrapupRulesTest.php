@@ -2,6 +2,7 @@
 
 namespace Tests\Unit;
 
+use Illuminate\Http\Request;
 use Modules\LeadManagement\Entities\SuperfoneCall;
 use Modules\LeadManagement\Services\CallWrapupService;
 use Tests\TestCase;
@@ -20,6 +21,17 @@ class CallWrapupRulesTest extends TestCase
         ]]));
         $this->assertSame('Mehak Jan', $resolve([''], ['leads' => [['id' => 1, 'fields' => ['customer_full_name' => 'Mehak Jan']]]]));
         $this->assertSame('', $resolve(['', 'Unknown'], ['leads' => [['id' => 1, 'fields' => []]]]));
+    }
+
+    public function test_presence_heartbeat_is_allowed_during_wrapup(): void
+    {
+        $request = Request::create('/admin/staff-presence/heartbeat', 'POST');
+        $route = new \Illuminate\Routing\Route(['POST'], 'admin/staff-presence/heartbeat', []);
+        $route->name('admin.staff-presence.heartbeat');
+        $route->bind($request);
+        $request->setRouteResolver(fn () => $route);
+
+        $this->assertTrue(app(CallWrapupService::class)->requestAllowedDuringWrapup($request, new SuperfoneCall()));
     }
 
     public function test_linked_record_order_after_wrapup(): void

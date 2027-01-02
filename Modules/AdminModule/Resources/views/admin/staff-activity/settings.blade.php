@@ -45,7 +45,7 @@
                     </div>
                     <div class="sa-field">
                         <label>Offline Gap Start Timeout (minutes)</label>
-                        <input type="number" name="offline_timeout_minutes" min="1" max="60" value="{{ $settings->offline_timeout_minutes ?? 5 }}" class="sa-input" required>
+                        <input type="number" name="offline_timeout_minutes" min="1" max="60" value="{{ $settings->offline_timeout_minutes ?? 10 }}" class="sa-input" required>
                     </div>
                     <div class="sa-field">
                         <label>Tab Background Flag (minutes)</label>

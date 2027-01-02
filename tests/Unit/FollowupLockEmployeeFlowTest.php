@@ -3,7 +3,9 @@
 namespace Tests\Unit;
 
 use Illuminate\Http\Request;
+use Modules\AdminModule\Services\CallbackLockService;
 use Modules\AdminModule\Services\FollowupLockService;
+use Modules\LeadManagement\Entities\SuperfoneCall;
 use Tests\TestCase;
 
 class FollowupLockEmployeeFlowTest extends TestCase
@@ -57,6 +59,32 @@ class FollowupLockEmployeeFlowTest extends TestCase
             'kind' => 'lead',
             'id' => '33',
         ]));
+    }
+
+    public function test_presence_heartbeat_is_allowed_during_lock(): void
+    {
+        $service = app(FollowupLockService::class);
+        $request = Request::create('/admin/staff-presence/heartbeat', 'POST');
+        $route = new \Illuminate\Routing\Route(['POST'], 'admin/staff-presence/heartbeat', []);
+        $route->name('admin.staff-presence.heartbeat');
+        $route->bind($request);
+        $request->setRouteResolver(fn () => $route);
+
+        $this->assertTrue($service->requestAllowedDuringLock($request, [
+            'kind' => 'lead',
+            'id' => '33',
+        ]));
+    }
+
+    public function test_presence_heartbeat_is_allowed_during_callback_lock(): void
+    {
+        $request = Request::create('/admin/staff-presence/heartbeat', 'POST');
+        $route = new \Illuminate\Routing\Route(['POST'], 'admin/staff-presence/heartbeat', []);
+        $route->name('admin.staff-presence.heartbeat');
+        $route->bind($request);
+        $request->setRouteResolver(fn () => $route);
+
+        $this->assertTrue(app(CallbackLockService::class)->requestAllowedDuringLock($request, new SuperfoneCall()));
     }
 
     public function test_call_log_defaults_fill_direct_outbound_skip(): void

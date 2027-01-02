@@ -92,6 +92,7 @@ class CallbackLockService
             'admin.calls.wrap-up.modal',
             'admin.calls.wrap-up.whatsapp-templates',
             'admin.calls.wrap-up.whatsapp-draft',
+            'admin.staff-presence.heartbeat',
         )) {
             if ($request->routeIs('admin.calls.show', 'admin.calls.contact', 'admin.calls.recording', 'admin.calls.recording.download')) {
                 $routeCall = $request->route('call');

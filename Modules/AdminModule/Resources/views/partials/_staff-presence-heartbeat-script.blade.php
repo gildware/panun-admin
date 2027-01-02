@@ -9,6 +9,9 @@
     var TIMER_SYNC_KEY = 'pk_staff_presence_timer_sync';
     var URL_TRACK_KEY = 'pk_staff_same_url_track';
     var DEVICE_ID_KEY = 'pk_staff_device_id';
+    var TAB_INSTANCE_KEY = 'pk_staff_presence_tab_id';
+    var TABS_REGISTRY_KEY = 'pk_staff_presence_tabs';
+    var TAB_STALE_MS = 90000;
     var HEARTBEAT_URL = @json(route('admin.staff-presence.heartbeat'));
     var STATUS_URL = @json(route('admin.staff-presence.status'));
 
@@ -28,6 +31,78 @@
         }
     }
     var STAFF_DEVICE_KEY = getOrCreateDeviceKey();
+    var STAFF_TAB_ID = getOrCreateTabId();
+
+    function getOrCreateTabId() {
+        try {
+            var existing = sessionStorage.getItem(TAB_INSTANCE_KEY);
+            if (existing && existing.length >= 8) {
+                return existing;
+            }
+            var generated = (window.crypto && typeof window.crypto.randomUUID === 'function')
+                ? window.crypto.randomUUID()
+                : ('tab-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 12));
+            sessionStorage.setItem(TAB_INSTANCE_KEY, generated);
+            return generated;
+        } catch (e) {
+            return 'tab-' + Date.now().toString(36);
+        }
+    }
+
+    function readTabRegistry() {
+        try {
+            var parsed = JSON.parse(localStorage.getItem(TABS_REGISTRY_KEY) || '{}');
+            return parsed && typeof parsed === 'object' ? parsed : {};
+        } catch (e) {
+            return {};
+        }
+    }
+
+    function writeTabRegistry(tabs) {
+        try {
+            localStorage.setItem(TABS_REGISTRY_KEY, JSON.stringify(tabs || {}));
+        } catch (e) {}
+    }
+
+    function pruneTabRegistry(tabs, now) {
+        Object.keys(tabs).forEach(function (id) {
+            if (!tabs[id] || (now - (parseInt(tabs[id].ts, 10) || 0)) > TAB_STALE_MS) {
+                delete tabs[id];
+            }
+        });
+        return tabs;
+    }
+
+    function publishTabState() {
+        var now = Date.now();
+        var tabs = pruneTabRegistry(readTabRegistry(), now);
+        tabs[STAFF_TAB_ID] = {
+            visible: !document.hidden,
+            ts: now
+        };
+        writeTabRegistry(tabs);
+        return tabs;
+    }
+
+    function removeTabState() {
+        var tabs = pruneTabRegistry(readTabRegistry(), Date.now());
+        delete tabs[STAFF_TAB_ID];
+        writeTabRegistry(tabs);
+    }
+
+    function siblingTabVisible() {
+        var tabs = pruneTabRegistry(readTabRegistry(), Date.now());
+        return Object.keys(tabs).some(function (id) {
+            return id !== STAFF_TAB_ID && tabs[id] && tabs[id].visible;
+        });
+    }
+
+    function effectiveVisibility() {
+        if (!document.hidden || siblingTabVisible()) {
+            return 'visible';
+        }
+        return 'hidden';
+    }
 
     var STATUS_LABELS = {
         online: @json(translate('Online')),
@@ -570,6 +645,13 @@
             return;
         }
 
+        publishTabState();
+
+        // A hidden tab must not overwrite the visible tab the employee is using.
+        if (document.hidden && siblingTabVisible()) {
+            return;
+        }
+
         var now = Date.now();
         if (!force) {
             try {
@@ -599,7 +681,7 @@
             data: Object.assign({
                 page: pkCurrentAdminPageLabel(),
                 url_path: window.location.pathname || '',
-                visibility: document.hidden ? 'hidden' : 'visible',
+                visibility: effectiveVisibility(),
                 idle_seconds: idleSec,
                 interval_seconds: intervalSec,
                 same_url_seconds: sameUrlSec
@@ -649,9 +731,11 @@
         lastInteractionAt = Date.now() - ((timerState.idleCutoffSeconds + timerState.baseElapsed + 5) * 1000);
     }
 
-    // Only send an immediate heartbeat on load if offline or if no heartbeat ran recently,
-    // and never call recordInteraction() automatically so a page refresh preserves the live timer.
-    var needsBootHeartbeat = timerState.status === 'offline';
+    // A newly opened visible tab must claim Online immediately. The previous tab
+    // may have just reported itself hidden, and waiting for the shared lock would
+    // leave the employee in Background/Offline while they keep working.
+    publishTabState();
+    var needsBootHeartbeat = timerState.status === 'offline' || !document.hidden;
     if (!needsBootHeartbeat) {
         try {
             var lastSharedHb = parseInt(localStorage.getItem(HEARTBEAT_LOCK_KEY) || '0', 10);
@@ -676,6 +760,7 @@
     }
     window.__pkPresenceTimerInterval = setInterval(function () {
         renderPresenceTimer();
+        publishTabState();
 
         if (
             timerState.status === 'online'
@@ -695,6 +780,7 @@
 
     function markUnloading() {
         isUnloading = true;
+        removeTabState();
         if (hiddenDebounceTimer) {
             clearTimeout(hiddenDebounceTimer);
             hiddenDebounceTimer = null;
@@ -718,6 +804,7 @@
         }
         // Switching tabs alone does NOT count as active work interaction
         engagementCounters.tabSwitches++;
+        publishTabState();
         if (document.hidden) {
             if (hiddenDebounceTimer) {
                 clearTimeout(hiddenDebounceTimer);
@@ -725,7 +812,7 @@
             // Debounce hidden state so page refresh / navigation / quick tab switch does not reset the live timer
             hiddenDebounceTimer = setTimeout(function () {
                 hiddenDebounceTimer = null;
-                if (document.hidden && !isUnloading) {
+                if (document.hidden && !isUnloading && !siblingTabVisible()) {
                     sendStaffHeartbeat(true);
                 }
             }, 2500);
@@ -734,9 +821,7 @@
                 clearTimeout(hiddenDebounceTimer);
                 hiddenDebounceTimer = null;
             }
-            if (timerState.status === 'background' || timerState.status === 'offline') {
-                sendStaffHeartbeat(true);
-            }
+            sendStaffHeartbeat(true);
         }
     });
 

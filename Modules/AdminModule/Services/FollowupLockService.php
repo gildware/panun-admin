@@ -231,6 +231,7 @@ class FollowupLockService
             'admin.callback-lock.modal',
             'admin.callback-lock.snooze',
             'admin.callback-lock.resume',
+            'admin.staff-presence.heartbeat',
         )) {
             return true;
         }

@@ -351,7 +351,7 @@ class EmployeeShiftService
         if (! Schema::hasTable('staff_shift_settings')) {
             return $this->cachedSettings = new StaffShiftSetting([
                 'idle_cutoff_minutes' => 5,
-                'offline_timeout_minutes' => 5,
+                'offline_timeout_minutes' => 10,
                 'background_flag_minutes' => 15,
                 'away_modal_min_minutes' => 5,
                 'away_modal_allow_snooze' => true,
@@ -391,7 +391,7 @@ class EmployeeShiftService
                 $defaults['mobile_shift_alert_minutes'] = 15;
             }
             if (Schema::hasColumn('staff_shift_settings', 'offline_timeout_minutes')) {
-                $defaults['offline_timeout_minutes'] = 5;
+                $defaults['offline_timeout_minutes'] = 10;
             }
             $row = StaffShiftSetting::query()->create($defaults);
         }

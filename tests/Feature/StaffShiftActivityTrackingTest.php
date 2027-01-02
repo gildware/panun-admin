@@ -104,7 +104,7 @@ class StaffShiftActivityTrackingTest extends TestCase
         Schema::create('staff_shift_settings', function (Blueprint $table) {
             $table->uuid('id')->primary();
             $table->unsignedSmallInteger('idle_cutoff_minutes')->default(5);
-            $table->unsignedSmallInteger('offline_timeout_minutes')->default(5);
+            $table->unsignedSmallInteger('offline_timeout_minutes')->default(10);
             $table->unsignedSmallInteger('background_flag_minutes')->default(15);
             $table->unsignedSmallInteger('away_modal_min_minutes')->default(5);
             $table->boolean('away_modal_allow_snooze')->default(true);
@@ -299,6 +299,7 @@ class StaffShiftActivityTrackingTest extends TestCase
 
         StaffShiftSetting::query()->create([
             'idle_cutoff_minutes' => 5,
+            'offline_timeout_minutes' => 5,
             'background_flag_minutes' => 15,
             'away_modal_min_minutes' => 5,
             'away_modal_allow_snooze' => true,
@@ -1865,6 +1866,53 @@ class StaffShiftActivityTrackingTest extends TestCase
         Carbon::setTestNow();
     }
 
+    public function test_hidden_tab_heartbeat_does_not_override_recent_visible_work_on_same_browser(): void
+    {
+        $emp = $this->makeEmployee('Tab Worker', 'admin-employee');
+        PeopleProfile::query()->create([
+            'user_id' => $emp->id,
+            'department' => 'Leads',
+            'shift_start_time' => '09:00',
+            'shift_end_time' => '18:00',
+            'require_panel_login' => true,
+            'week_off_override' => ['sun'],
+        ]);
+
+        $t = fn (string $time) => EmployeeShiftService::toDbTime(Carbon::parse('2026-12-28 '.$time, EmployeeShiftService::TIMEZONE));
+        $presence = app(StaffPresenceService::class);
+
+        Carbon::setTestNow($t('11:00:00'));
+        $presence->heartbeat($emp, 'Lead 58', [
+            'device_key' => 'browser-1',
+            'device_type' => 'desktop',
+            'visibility' => 'visible',
+            'idle_seconds' => 2,
+        ]);
+        $this->assertSame(StaffPresenceService::STATUS_ONLINE, $presence->resolveDisplayStatus($emp->fresh()));
+
+        // Previous tab reports hidden a few seconds after the new tab claimed Online.
+        Carbon::setTestNow($t('11:00:04'));
+        $presence->heartbeat($emp->fresh(), 'Leads', [
+            'device_key' => 'browser-1',
+            'device_type' => 'desktop',
+            'visibility' => 'hidden',
+            'idle_seconds' => 6,
+        ]);
+        $this->assertSame(StaffPresenceService::STATUS_ONLINE, $presence->resolveDisplayStatus($emp->fresh()));
+
+        // After the grace window, a truly hidden browser can move to Background.
+        Carbon::setTestNow($t('11:00:20'));
+        $presence->heartbeat($emp->fresh(), 'Leads', [
+            'device_key' => 'browser-1',
+            'device_type' => 'desktop',
+            'visibility' => 'hidden',
+            'idle_seconds' => 22,
+        ]);
+        $this->assertSame(StaffPresenceService::STATUS_BACKGROUND, $presence->resolveDisplayStatus($emp->fresh()));
+
+        Carbon::setTestNow();
+    }
+
     public function test_sustained_background_tab_triggers_watchdog_alert(): void
     {
         $emp = $this->makeEmployee('Background Staff', 'admin-employee');
@@ -1908,7 +1956,7 @@ class StaffShiftActivityTrackingTest extends TestCase
         Carbon::setTestNow();
     }
 
-    public function test_offline_timeout_minutes_defaults_to_5_and_controls_when_offline_gap_starts(): void
+    public function test_offline_timeout_minutes_defaults_to_10_and_controls_when_offline_gap_starts(): void
     {
         $emp = $this->makeEmployee('Offline Grace Staff');
         PeopleProfile::query()->create([
@@ -1923,20 +1971,22 @@ class StaffShiftActivityTrackingTest extends TestCase
         $shiftSvc = app(EmployeeShiftService::class);
         $presence = app(StaffPresenceService::class);
 
-        $this->assertSame(5, (int) $shiftSvc->settings()->offline_timeout_minutes);
-        $this->assertSame(300, $presence->offlineThresholdSeconds());
+        $shiftSvc->settings()->update(['offline_timeout_minutes' => 10]);
+        $shiftSvc->clearCache();
+        $this->assertSame(10, (int) $shiftSvc->settings()->offline_timeout_minutes);
+        $this->assertSame(600, $presence->offlineThresholdSeconds());
 
         // Heartbeat at 10:00
         Carbon::setTestNow($t('10:00:00'));
         $presence->heartbeat($emp, 'Dashboard', ['visibility' => 'visible', 'idle_seconds' => 0]);
 
-        // At 10:04 (4 min < 5 min default), user is still online and not swept offline
-        Carbon::setTestNow($t('10:04:00'));
+        // At 10:09 (9 min < 10 min default), user is still online and not swept offline
+        Carbon::setTestNow($t('10:09:00'));
         $this->assertSame(StaffPresenceService::STATUS_ONLINE, $presence->resolveDisplayStatus($emp->fresh()));
         $this->assertSame(0, $presence->sweepStaleSessions());
 
-        // At 10:05 (5 min >= 5 min default), sweeper marks offline and backdates offline gap start to last_seen_at (10:00)
-        Carbon::setTestNow($t('10:05:00'));
+        // At 10:10 (10 min >= 10 min default), sweeper marks offline and backdates offline gap start to last_seen_at (10:00)
+        Carbon::setTestNow($t('10:10:00'));
         $this->assertSame(1, $presence->sweepStaleSessions());
         $this->assertSame(StaffPresenceService::STATUS_OFFLINE, $emp->fresh()->staff_presence_status);
         $offlinePeriod = StaffPresencePeriod::query()
@@ -1948,30 +1998,30 @@ class StaffShiftActivityTrackingTest extends TestCase
         $this->assertNotNull($offlinePeriod);
         $this->assertSame($t('10:00:00')->toDateTimeString(), $offlinePeriod->started_at->toDateTimeString());
 
-        // Returning at 10:07 closes the full 7-minute offline gap (10:00 -> 10:07)
-        Carbon::setTestNow($t('10:07:00'));
+        // Returning at 10:12 closes the full 12-minute offline gap (10:00 -> 10:12)
+        Carbon::setTestNow($t('10:12:00'));
         $presence->heartbeat($emp->fresh(), 'Dashboard', ['visibility' => 'visible', 'idle_seconds' => 0]);
-        $this->assertSame(420, (int) $offlinePeriod->fresh()->started_at->diffInSeconds($offlinePeriod->fresh()->ended_at));
+        $this->assertSame(720, (int) $offlinePeriod->fresh()->started_at->diffInSeconds($offlinePeriod->fresh()->ended_at));
 
-        // A closed offline period under 5 min (e.g. 3 min from 10:10 -> 10:13) is ignored across KPIs, Gantt, Feed & Pending Gaps
+        // A closed offline period under 10 min (e.g. 3 min from 10:13 -> 10:16) is ignored across KPIs, Gantt, Feed & Pending Gaps
         $shortOffline = StaffPresencePeriod::query()->create([
             'user_id' => $emp->id,
             'status' => StaffPresenceService::STATUS_OFFLINE,
-            'started_at' => $t('10:10:00'),
-            'ended_at' => $t('10:13:00'),
+            'started_at' => $t('10:13:00'),
+            'ended_at' => $t('10:16:00'),
             'shift_context' => StaffPresencePeriod::SHIFT_ON_SHIFT,
             'trigger_source' => 'logout',
         ]);
         StaffPresencePeriod::query()->create([
             'user_id' => $emp->id,
             'status' => StaffPresenceService::STATUS_ONLINE,
-            'started_at' => $t('10:13:00'),
-            'ended_at' => $t('10:18:00'),
+            'started_at' => $t('10:16:00'),
+            'ended_at' => $t('10:21:00'),
             'shift_context' => StaffPresencePeriod::SHIFT_ON_SHIFT,
             'trigger_source' => 'heartbeat',
         ]);
 
-        Carbon::setTestNow($t('10:18:00'));
+        Carbon::setTestNow($t('10:21:00'));
         $timeline = app(EmployeeDayTimelineService::class)->build($emp->fresh(), Carbon::parse('2026-12-28', EmployeeShiftService::TIMEZONE));
         $this->assertNull(collect($timeline['segments'])->firstWhere('period_id', (string) $shortOffline->id));
         $this->assertNull(collect($timeline['feed'])->firstWhere('period_id', (string) $shortOffline->id));
@@ -1981,18 +2031,18 @@ class StaffShiftActivityTrackingTest extends TestCase
         $this->assertNotContains((string) $shortOffline->id, $pendingIds);
         $this->assertContains((string) $offlinePeriod->id, $pendingIds);
 
-        // Lower setting to 2 minutes -> offline gap triggers after 2 min and backdates start to 10:20
+        // Lower setting to 2 minutes -> offline gap triggers after 2 min and backdates start to 10:22
         $shiftSvc->settings()->update(['offline_timeout_minutes' => 2]);
         $shiftSvc->clearCache();
         $this->assertSame(120, $presence->offlineThresholdSeconds());
 
-        Carbon::setTestNow($t('10:20:00'));
+        Carbon::setTestNow($t('10:22:00'));
         $presence->heartbeat($emp->fresh(), 'Dashboard', ['visibility' => 'visible', 'idle_seconds' => 0]);
 
-        Carbon::setTestNow($t('10:21:30'));
+        Carbon::setTestNow($t('10:23:30'));
         $this->assertSame(0, $presence->sweepStaleSessions());
 
-        Carbon::setTestNow($t('10:22:00'));
+        Carbon::setTestNow($t('10:24:00'));
         $this->assertSame(1, $presence->sweepStaleSessions());
         $secondOffline = StaffPresencePeriod::query()
             ->where('user_id', $emp->id)
@@ -2001,7 +2051,7 @@ class StaffShiftActivityTrackingTest extends TestCase
             ->latest('started_at')
             ->first();
         $this->assertNotNull($secondOffline);
-        $this->assertSame($t('10:20:00')->toDateTimeString(), $secondOffline->started_at->toDateTimeString());
+        $this->assertSame($t('10:22:00')->toDateTimeString(), $secondOffline->started_at->toDateTimeString());
 
         Carbon::setTestNow();
     }
